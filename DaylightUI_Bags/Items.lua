@@ -245,18 +245,21 @@ local function windowOf(btn)
 end
 -- A mouse right-click on a bag item uses it through the game's secure item
 -- action ("bag slot", like /use), not through the slot's own click: the slot is
--- this addon's button, so the game's click code runs tainted, and the use left
--- the game's state tainted until a reload (the controller then refused its own
--- calls). One secure button follows the pointer: out of combat it sits on the
--- slot under it and takes right-clicks only; left clicks, drags and hovering go
--- through to the slot. It takes the pointer too (a frame that ignores the pointer
--- gets no clicks), so it shows the slot's tooltip and highlight while on it.
--- Only with the game's controller UI on, where the taint matters: with it off a
--- right-click stays exactly the game's. Also off (the slot's own click instead)
--- in a fight, with a modifier key down, with an item on the cursor, while a
--- spell is targeting (Disenchant goes through the slot, so a locked slot can
--- refuse it, see Guard.lua), on a locked slot, and where a right-click hands the
--- item over (Window.HandsOver: vendor, bank, mail, trade, auction house...).
+-- this addon's button, so the game's click code runs tainted. On Forever that
+-- left the game's controller state tainted until a reload; on Retail Midnight
+-- the use is blocked outright ("DaylightUI_Bags has been blocked from an action
+-- available only to the Blizzard UI"). One secure button follows the pointer:
+-- out of combat it sits on the slot under it and takes right-clicks only; left
+-- clicks, drags and hovering go through to the slot. It takes the pointer too
+-- (a frame that ignores the pointer gets no clicks), so it shows the slot's
+-- tooltip and highlight while on it.
+-- On Retail it covers every mouse right-click. Forever still only needs it with
+-- the game's controller UI on (with that off, Forever keeps the slot's own
+-- click). Also off (the slot's own click instead) in a fight, with a modifier
+-- key down, with an item on the cursor, while a spell is targeting (Disenchant
+-- goes through the slot, so a locked slot can refuse it, see Guard.lua), on a
+-- locked slot, and where a right-click hands the item over (Window.HandsOver:
+-- vendor, bank, mail, trade, auction house...).
 local useButton    -- the secure use button, made on the first hover
 local useSlot      -- the slot under the pointer, kept through a fight
 local enteringFromUseButton = false
@@ -280,6 +283,14 @@ end
 
 local function controllerUIOn()
     return DUI.Pad ~= nil and DUI.Pad.On() == true
+end
+
+-- Forever: only when the controller UI is on (taints its path otherwise).
+-- Retail Midnight: always — an addon bag button's own right-click is blocked
+-- from UseContainerItem ("action available only to the Blizzard UI").
+local function needSecureUse()
+    if DUI.Client and DUI.Client.Retail and DUI.Client.Retail() then return true end
+    return controllerUIOn()
 end
 
 local function spellTargeting()
@@ -415,7 +426,7 @@ function Items.UseOver(slotButton, fromEvent)
     if Items.InCombat() then return end
     local bag, slot = bagAndSlotOf(slotButton)
     local ours = ns.window and windowOf(slotButton) == ns.window
-    if not ours or not controllerUIOn() or type(bag) ~= "number" or type(slot) ~= "number"
+    if not ours or not needSecureUse() or type(bag) ~= "number" or type(slot) ~= "number"
         or slotButton.dluiGuarded or spellTargeting()
         or (IsModifierKeyDown and IsModifierKeyDown()) or Items.CursorBusy()
         or (ns.Window and ns.Window.HandsOver(Items.InfoAt(bag, slot)))

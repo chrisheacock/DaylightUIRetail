@@ -3622,16 +3622,27 @@ T.test("bags on a controller: a right-click goes through a secure use on the slo
     T.truthy(f)
 end)
 
--- With the controller UI off, a mouse player's right-click stays the game's own.
-T.test("bags: with the controller UI off, a right-click is the slot's own click", function()
+-- Forever kept the slot's own click with the controller UI off. Retail Midnight
+-- blocks that path ("action available only to the Blizzard UI"), so the secure
+-- overlay covers mouse right-clicks there even with no controller.
+T.test("bags: on Retail, a right-click goes through a secure use with the controller UI off", function()
     local ns = login()
     _G.GamepadMode, _G.InputUtil = nil, nil
+    T.truthy(DaylightUI.Client.Retail(), "this fork is Retail")
     open(ns)
     local slotButton = ns.Bags.buttons[0][1]
+    local did = {}
+    C_Container.UseContainerItem = function(bag, slot) did[#did + 1] = bag .. ":" .. slot end
     slotButton:GetScript("OnEnter")(slotButton)
     local useButton = _G.DaylightUIBagUse
-    T.falsy(useButton and useButton:IsShown(), "no secure button over the slot")
+    T.truthy(useButton and useButton:IsShown(), "secure use over the slot on Retail")
+    T.eq(useButton:GetAttribute("type2"), "macro")
+    T.eq(useButton:GetAttribute("macrotext"), "/use 0 1")
+    stub.SecureClick(useButton, "RightButton", true)
+    stub.SecureClick(useButton, "RightButton", false)
+    T.deq(did, { "0:1" }, "used by bag and slot, not the tainted slot click")
     slotButton:GetScript("OnLeave")(slotButton)
+    T.falsy(useButton:IsShown(), "off when the pointer leaves")
 end)
 
 -- A locked slot's clicks are off under Disenchant (Guard.lua). The secure use by

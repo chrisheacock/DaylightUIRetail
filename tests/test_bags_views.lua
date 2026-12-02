@@ -1311,10 +1311,10 @@ end
 -- so X keeps the item button's own right click there.
 
 -- In game: a mouse right-click on a usable item ran the slot's own click, the game's
--- click code ran tainted, and the use left the game's state tainted until a reload.
--- One secure button follows the pointer and uses the item by bag and slot.
-
--- With the controller UI off, a mouse player's right-click stays the game's own.
+-- click code ran tainted, and the use left the game's state tainted until a reload
+-- (Forever controller) or was blocked outright (Retail Midnight). One secure button
+-- follows the pointer and uses the item by bag and slot; on Retail it covers mouse
+-- right-clicks even with the controller UI off (see test_bags_more.lua).
 
 -- A locked slot's clicks are off under Disenchant (Guard.lua). The secure use by
 -- bag and slot would go around that and disenchant it.
