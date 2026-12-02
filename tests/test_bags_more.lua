@@ -202,7 +202,10 @@ end
 local function carryOn() DaylightUI.DB.Fill(DaylightUI.DB.Active()) end
 
 local function login(opts)
-    stub.Load({ bags = true, before = function() setup(opts) end })
+    stub.Load({ bags = true, before = function()
+        if opts and opts.screen then stub.SetScreen(opts.screen[1], opts.screen[2], 0.63) end
+        setup(opts)
+    end })
     stub.RunTimers()
     DaylightUI:Set("Bags", "view", opts and opts.view or "grid")
     stub.RunTimers()
@@ -253,7 +256,7 @@ local function headerFits(f, tabs)
         end
     end
     local subRel, subPoint = anchorOf(f.sub, "TOPLEFT")
-    T.eq(subRel, f.title, "the sub line hangs under the title")
+    T.eq(subRel, f.titleLine, "the sub line hangs under the title's line, which the tabs never squeeze")
     T.eq(subPoint, "BOTTOMLEFT")
     local _, _, titleX, titleY = anchorOf(f.title, "TOPLEFT")
     T.truthy(titleX >= DaylightUI.Win.EDGE + DaylightUI.Win.PORTRAIT, "the title starts right of the portrait")
@@ -1005,11 +1008,257 @@ T.test("bank: the bank bag strip shows its tabs and hovering one lights its slot
     local b = strip.slots[1]
     T.eq(b.icon:GetTexture(), ns.Slots.EMPTY_ICON, "no bag in it: the empty slot")
     b:GetScript("OnEnter")(b)
-    local slot = ns.Bank.set.buttons[6][1]
+    local slot = ns.Bank.set.buttons[7][1]
     local r = DaylightUI.Style.Accent()
     T.eq(ns.Items.Parts(slot).shell.opts.borderColor[1], r, "the tab's slots outlined in the accent")
     b:GetScript("OnLeave")(b)
     T.eq(ns.Items.Parts(slot).shell.opts.borderColor, ns.Items.Parts(slot).color, "back to its own outline")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- ---------------------------------------------------------------------
+-- What the game's own Forever bank does (Camelot/BankFrame.lua, Mainline
+-- BankFrameTemplates.lua) that Daylight UI's bank must do too. The game's
+-- BankPanel never shows here (writing its bank type tainted every bag
+-- right-click), so none of its OnShow, OnHide or events run.
+-- ---------------------------------------------------------------------
+
+local function pickBank(f, bankType)
+    for _, t in ipairs(f.bankTabs) do
+        if t.bankType == bankType then t:GetScript("OnClick")(t) end
+    end
+    stub.RunTimers()
+end
+
+local function atBank(ns)
+    stub.FireEvent("BANKFRAME_OPENED")
+    stub.RunTimers()
+    return ns.bank
+end
+
+-- The game's bag row starts at the second tab: "We skip the first bag as we
+-- start with the first bag purchased" (Camelot BankFrame.lua RefreshBagButtons).
+-- The first tab is the bank's own slots, not a bag slot.
+T.test("bank game: the bag strip starts at the second tab, the first is the bank itself", function()
+    local ns = bankLogin()
+    DaylightUI:Set("Bags", "bank.showSlots", true)
+    atBank(ns)
+    local strip = ns.Bank.strip
+    T.eq(#strip.slots, 5, "tabs 2 to 6: one button per bag slot")
+    T.eq(strip.slots[1].index, 2)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A bank bag swapped: the game's bag buttons refresh on BAG_CONTAINER_UPDATE.
+T.test("bank game: a bank bag swapped shows at once on the strip", function()
+    local ns = bankLogin()
+    DaylightUI:Set("Bags", "bank.showSlots", true)
+    atBank(ns)
+    local b = ns.Bank.strip.slots[1]
+    T.eq(b.icon:GetTexture(), ns.Slots.EMPTY_ICON)
+    world.items[-8] = { [2] = { iconFileID = 77, stackCount = 1, quality = 1, hyperlink = "|Hitem:77|h", itemID = 77 } }
+    stub.FireEvent("BAG_CONTAINER_UPDATE")
+    T.eq(b.icon:GetTexture(), 77, "the new bag's icon")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- BankAutoSortButtonMixin: UI_BAG_SORTING_01, and nothing to sort with no tab.
+T.test("bank game: Clean Up plays the sorting sound, and sorts nothing with no tab bought", function()
+    local ns, bank = bankLogin()
+    local played = {}
+    _G.SOUNDKIT = { UI_BAG_SORTING_01 = 55 }
+    _G.PlaySound = function(kit) played[#played + 1] = kit end
+    local f = atBank(ns)
+    f.sort:GetScript("OnClick")(f.sort, "LeftButton")
+    T.eq(bank.calls.sort, 0, "the character bank sorted")
+    T.deq(played, { 55 }, "the game's sorting sound")
+    bank.calls.sort = nil
+    bank.tabs[0] = {}
+    f.sort:GetScript("OnClick")(f.sort, "LeftButton")
+    T.isnil(bank.calls.sort, "no tab: nothing to sort")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The bank's Clean Up is the game's (SortBank), which reads the same direction
+-- flag as its bag sort. The flag didn't hold in game, so it's written right
+-- before each Clean Up from the switch, both ways (EllesmereUI does the same).
+T.test("bank game: Clean Up tells the game the switch's direction right before it sorts", function()
+    local ns, bank = bankLogin()
+    local flag, atSort = true, {}
+    C_Container.GetSortBagsRightToLeft = function() return flag end
+    C_Container.SetSortBagsRightToLeft = function(v) flag = v end
+    C_Container.SortBank = function(t) bank.calls.sort = t; atSort[#atSort + 1] = flag end
+    local f = atBank(ns)
+    DaylightUI:Set("Bags", "sortToEnd", true)
+    flag = true   -- the game lost it
+    f.sort:GetScript("OnClick")(f.sort, "LeftButton")
+    T.eq(atSort[1], false, "toward the end: right to left off as the bank sorts")
+    DaylightUI:Set("Bags", "sortToEnd", false)
+    f.sort:GetScript("OnClick")(f.sort, "LeftButton")
+    T.eq(atSort[2], true, "switch off: the game's normal fill")
+    C_Container.GetSortBagsRightToLeft, C_Container.SetSortBagsRightToLeft = nil, nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The account bank's gold: Daylight UI's own gold box (never the game's
+-- BANK_MONEY_* pop-ups, opened from addon code they taint), a second click on
+-- the same button closes it, and leaving the bank closes it
+-- (BankPanelMixin:CloseAllBankPopups).
+T.test("bank game: Deposit and Withdraw ask in Daylight UI's gold box, toggle, and close with the bank", function()
+    local ns, bank = bankLogin()
+    local W = DaylightUI.Widgets
+    local moved, errors = {}, {}
+    C_Bank.DepositMoney = function(t, c) moved[#moved + 1] = { "in", t, c } end
+    C_Bank.WithdrawMoney = function(t, c) moved[#moved + 1] = { "out", t, c } end
+    local showError = DaylightUI.ShowError
+    DaylightUI.ShowError = function(text) errors[#errors + 1] = text end
+    _G.GetMoney = function() return 50000 end
+    local f = atBank(ns)
+    pickBank(f, 2)
+    stub.popup = nil
+    f.deposit:GetScript("OnClick")(f.deposit, "LeftButton")
+    stub.RunTimers()
+    T.isnil(stub.popup, "not the game's pop-up")
+    local spec = W.Asking()
+    T.truthy(spec and spec.money, "Daylight UI's gold box")
+    local box = _G.DaylightUIAsk
+    box.coins.gold:SetText("2")
+    W.Answer(true)
+    T.deq(moved, { { "in", 2, 20000 } }, "2 gold into the account bank")
+    -- More than you carry: the game's error, nothing moved.
+    f.deposit:GetScript("OnClick")(f.deposit, "LeftButton")
+    stub.RunTimers()
+    box.coins.gold:SetText("9")
+    W.Answer(true)
+    T.eq(#moved, 1); T.eq(#errors, 1, "said why")
+    -- Withdraw: more than the bank holds (5000) is refused too.
+    f.withdraw:GetScript("OnClick")(f.withdraw, "LeftButton")
+    stub.RunTimers()
+    box.coins.silver:SetText("60")
+    W.Answer(true)
+    T.eq(#moved, 1); T.eq(#errors, 2)
+    f.withdraw:GetScript("OnClick")(f.withdraw, "LeftButton")
+    stub.RunTimers()
+    box.coins.silver:SetText("40")
+    W.Answer(true)
+    T.deq(moved[2], { "out", 2, 4000 })
+    -- A second click on the same button closes the box.
+    f.withdraw:GetScript("OnClick")(f.withdraw, "LeftButton")
+    stub.RunTimers()
+    T.truthy(W.Asking())
+    f.withdraw:GetScript("OnClick")(f.withdraw, "LeftButton")
+    T.isnil(W.Asking(), "closed by the second click")
+    -- Walking away with it open closes it, nothing moved.
+    f.deposit:GetScript("OnClick")(f.deposit, "LeftButton")
+    stub.RunTimers()
+    T.truthy(W.Asking())
+    stub.FireEvent("BANKFRAME_CLOSED")
+    stub.RunTimers()
+    T.isnil(W.Asking(), "gone with the bank")
+    T.eq(#moved, 2)
+    DaylightUI.ShowError = showError
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- BankPanelLockPromptMixin: a locked bank says why instead of an empty window,
+-- and the gold buttons say why they're off.
+T.test("bank game: a locked bank says why", function()
+    local ns = bankLogin()
+    _G.Enum.BankLockedReason = { None = 0, BankDisabled = 1, BankConversionFailed = 2, NoAccountInventoryLock = 3 }
+    _G.BANK_LOCKED_REASON_NO_ACCOUNT_INVENTORY_LOCK = "Needs an authenticator."
+    C_Bank.FetchBankLockedReason = function(t) if t == 2 then return 3 end end
+    C_Bank.CanDepositMoney = function() return false end
+    local f = atBank(ns)
+    T.falsy(f.bankNote and f.bankNote:IsShown(), "the character bank isn't locked")
+    pickBank(f, 2)
+    T.truthy(f.bankNote and f.bankNote:IsShown(), "the reason shows")
+    T.truthy(string.find(f.bankNote:GetText() or "", "Needs an authenticator.", 1, true))
+    T.eq(ns.Bank.WhyOff(), "Needs an authenticator.", "the gold buttons say why they're off")
+    pickBank(f, 0)
+    T.falsy(f.bankNote:IsShown(), "gone on the character bank")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- BankPanelPurchasePromptMixin: an account bank with no tab bought explains
+-- itself with the game's own title and text, its cost red when you're short.
+T.test("bank game: the account bank with no tab says what it is; a cost you can't pay is red", function()
+    local ns, bank = bankLogin()
+    bank.tabs[2] = {}
+    C_Bank.CanPurchaseBankTab = function() return true end
+    local afford = true
+    C_Bank.FetchNextPurchasableBankTabData = function()
+        return { tabCost = 10000, canAfford = afford, purchasePromptTitle = "Warband Bank",
+                 purchasePromptBody = "Share items between characters." }
+    end
+    local f = atBank(ns)
+    T.falsy(f.bankNote and f.bankNote:IsShown(), "the character bank has tabs")
+    local red = DaylightUI.Win.Parts.Hex(DaylightUI.Style.INK.BAD)
+    T.falsy(string.find(f.buyTab.text:GetText(), red, 1, true), "you can pay: not red")
+    afford = false
+    stub.FireEvent("PLAYER_MONEY")
+    T.truthy(string.find(f.buyTab.text:GetText(), red, 1, true), "short of gold: the cost in red")
+    pickBank(f, 2)
+    T.truthy(f.bankNote:IsShown(), "the account bank explains itself")
+    T.truthy(string.find(f.bankNote:GetText(), "Share items between characters.", 1, true))
+    T.truthy(string.find(f.bankNote:GetText(), "Warband Bank", 1, true))
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- BankPanelMoneyFrameMoneyDisplayMixin: the character bank shows your own gold
+-- (type PLAYER), the account bank its own. Title by the bank shown
+-- (RequestTitleRefresh: BANK or ACCOUNT_BANK_PANEL_TITLE).
+T.test("bank game: the character bank shows your gold, and the title names the bank", function()
+    local ns = bankLogin()
+    _G.BANK, _G.ACCOUNT_BANK_PANEL_TITLE = "Bank", "Warband Bank"
+    local f = atBank(ns)
+    local d = DaylightUI.Motion.Driver()
+    if d then stub.RunOnUpdate(d, 1) end
+    local sum = 0
+    for n in f.money:GetText():gmatch("money:(%d+)") do sum = sum + tonumber(n) end
+    T.eq(sum, 9592, "your own gold")
+    T.eq(f.title:GetText(), "Bank")
+    pickBank(f, 2)
+    if d then stub.RunOnUpdate(d, 1) end
+    T.eq(f.money:GetText(), "money:5000", "the account's gold")
+    T.eq(f.title:GetText(), "Warband Bank")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- ItemButtonUtil.GetItemContext: with the bank open the bags dim what can't go
+-- into the bank shown (BankDepositing, C_Bank.IsItemAllowedInBankType).
+T.test("bank game: at the account bank the bags dim what can't go there", function()
+    local ns = bankLogin()
+    local made = _G.ItemLocation
+    _G.ItemLocation = { CreateFromBagAndSlot = function(_, bag, slot) return { bag = bag, slot = slot } end }
+    C_Bank.IsItemAllowedInBankType = function(t, loc) return not (t == 2 and loc.bag == 0 and loc.slot == 1) end
+    local f = atBank(ns)
+    local one = ns.Bags.buttons[0][1]
+    T.truthy(ns.window:IsShown())
+    T.eq(one.calls.SetMatchesSearch[1], true, "the character bank takes it")
+    pickBank(f, 2)
+    T.eq(one.calls.SetMatchesSearch[1], false, "soulbound: dimmed at the account bank")
+    T.eq(ns.Bags.buttons[0][2].calls.SetMatchesSearch[1], true, "the rest stays lit")
+    stub.FireEvent("BANKFRAME_CLOSED")
+    stub.RunTimers()
+    T.eq(one.calls.SetMatchesSearch[1], true, "lit again once the bank closes")
+    _G.ItemLocation = made
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The game's bank window makes no sound of its own: the bags it opens play
+-- theirs. Under the game's sounds Daylight UI's bank played the character
+-- window's.
+T.test("bank game: under the game's window sounds the bank plays none of its own", function()
+    local ns = bankLogin()
+    DaylightUI:Set("general", "soundKinds.windows", "game")
+    stub.RunTimers()
+    local kits = {}
+    _G.SOUNDKIT = { IG_CHARACTER_INFO_OPEN = 1, IG_CHARACTER_INFO_CLOSE = 2, IG_BACKPACK_OPEN = 3, IG_BACKPACK_CLOSE = 4 }
+    _G.PlaySound = function(kit) kits[#kits + 1] = kit end
+    stub.Advance(1)
+    atBank(ns)
+    for _, k in ipairs(kits) do T.truthy(k ~= 1, "never the character window's open") end
+    T.truthy(#kits > 0 and kits[#kits] == 3, "the bags opening with it play theirs")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -1345,6 +1594,170 @@ local function bagChanged(bag)
     stub.FireEvent("BAG_UPDATE_DELAYED")
 end
 
+-- An item taken from the mailbox can land before the client has its picture:
+-- the slot sat blank under Recent (hover still showed the item) until it moved.
+T.test("bags: an item that arrives before its icon loads is drawn when the icon does", function()
+    local ns = login({ view = "categories" })
+    local f = open(ns)
+    -- An item the client hasn't loaded has no picture from any of the item calls yet.
+    local instant, loaded = C_Item.GetItemInfoInstant, false
+    C_Item.GetItemInfoInstant = function(item)
+        if (item == 4241 or item == "|Hitem:4241|h") and not loaded then return nil end
+        return instant(item)
+    end
+    world.items[0][3] = { stackCount = 1, quality = 1, itemID = 4241, hyperlink = "|Hitem:4241|h" }
+    bagChanged(0)
+    stub.RunTimers()
+    local btn = ns.Bags.buttons[0][3]
+    T.eq(btn.dluiShown, nil, "no icon yet")
+    world.items[0][3].iconFileID = 133639
+    loaded = true
+    stub.FireEvent("ITEM_DATA_LOAD_RESULT", 4241, true)
+    stub.RunTimers()
+    T.eq(btn.dluiShown, 133639, "drawn once it loaded")
+    T.eq(btn.calls.SetItemButtonTexture[1], 133639)
+    T.truthy(f:IsShown())
+    C_Item.GetItemInfoInstant = instant
+end)
+
+-- Seen in game: loot in a fight, open the bag at once, and the new item's slot
+-- sat blank (its BoE tag and tooltip there) for as long as it stayed open. The
+-- item was already known to the client, so no load answer ever came: only its
+-- picture arrived a moment later, with no event at all.
+T.test("bags: loot opened at once gets its picture even when no load answer comes", function()
+    for _, fight in ipairs({ false, true }) do
+        local ns = login({ view = "categories" })
+        local instant, known = C_Item.GetItemInfoInstant, false
+        C_Item.GetItemInfoInstant = function(item)
+            if (item == 4241 or item == "|Hitem:4241|h") and not known then return nil end
+            return instant(item)
+        end
+        stub.combat = fight
+        world.items[0][3] = { stackCount = 1, quality = 2, itemID = 4241, hyperlink = "|Hitem:4241|h" }
+        world.bind["|Hitem:4241|h"] = 2
+        bagChanged(0)
+        local f = open(ns)
+        local btn = ns.Bags.buttons[0][3]
+        T.eq(btn.dluiShown, nil, "no picture yet")
+        T.eq(ns.Items.Parts(btn).bind:GetText(), "BoE", "the rest of the slot is there")
+        -- The picture arrives, and the game says nothing.
+        world.items[0][3].iconFileID = 133639
+        known = true
+        stub.RunTimers()
+        T.truthy(f:IsShown())
+        T.eq(btn.dluiShown, 133639, "drawn while the bag stays open" .. (fight and " (in a fight)" or ""))
+        T.eq(btn.icon:GetAlpha(), 1, "and seen")
+        stub.combat = false
+        C_Item.GetItemInfoInstant = instant
+    end
+end)
+
+-- Ticket (reopened): a quest item looted with full bags sat as a blank square
+-- under Recent, its tooltip there on a hover, until Recent was cleared. Its
+-- bag's update came before the item did and the item had no picture yet, so the
+-- slot read the same as the empty one it fell into: the next layout put it under
+-- Recent but never filled it, and nothing waited for its picture.
+T.test("bags: loot that lands after its bag's update with no picture yet still gets it (full bags, Recent, its twin)", function()
+    for _, twin in ipairs({ false, true }) do
+        local ns = login({ view = "categories" })
+        DaylightUI:Set("Bags", "emptySlots", "grouped")
+        DaylightUI:Set("Bags", "recentInGroup", twin)
+        stub.RunTimers()
+        -- The bags full but for 0:3, their free tile.
+        for s = 7, 16 do world.items[0][s] = { iconFileID = 120, stackCount = 1, quality = 1, itemID = 20, hyperlink = "|Hitem:20|h" } end
+        for s = 1, 12 do world.items[1][s] = { iconFileID = 120, stackCount = 1, quality = 1, itemID = 20, hyperlink = "|Hitem:20|h" } end
+        bagChanged(0)
+        bagChanged(1)
+        local f = open(ns)
+        stub.RunTimers()
+        local btn = ns.Bags.buttons[0][3]
+        T.isnil(btn.dluiKey, "the last free slot")
+        local instant, known = C_Item.GetItemInfoInstant, false
+        C_Item.GetItemInfoInstant = function(item)
+            if (item == 4251 or item == "|Hitem:4251|h") and not known then return nil end
+            return instant(item)
+        end
+        _G.C_NewItems = { IsNewItem = function(bag, slot) return bag == 0 and slot == 3 end }
+        -- The quest item is in the slot, its bag's update long gone; another bag
+        -- changes and the open bag lays out again.
+        world.items[0][3] = { stackCount = 1, quality = 1, itemID = 4251, hyperlink = "|Hitem:4251|h" }
+        world.items[5][1].stackCount = 3
+        bagChanged(5)
+        stub.RunTimers()
+        local label = twin and " (also in its own group)" or ""
+        T.eq(groupOf(ns, btn), "recent", "laid out under Recent" .. label)
+        T.truthy(btn:IsShown())
+        -- Its picture arrives, and the game says nothing.
+        world.items[0][3].iconFileID = 133640
+        known = true
+        stub.RunTimers()
+        T.truthy(f:IsShown())
+        T.eq(btn.dluiShown, 133640, "drawn under Recent" .. label)
+        T.eq(btn.icon:GetAlpha(), 1, "and seen" .. label)
+        if twin then
+            local copy = btn.dluiTwin
+            T.truthy(copy and copy:IsShown(), "its copy in its own group")
+            T.eq(copy and copy.dluiShown, 133640, "drawn there too")
+        end
+        _G.C_NewItems = nil
+        C_Item.GetItemInfoInstant = instant
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The picture can come long after a slot's tries ran out (seen in game: blank
+-- until something else refilled it). The slot keeps waiting: the game's answer
+-- for the item, the pointer on it, and the bag opening again each draw it.
+T.test("bags: a slot whose picture comes after its tries ran out still gets it", function()
+    local ns = login({ view = "categories" })
+    local f = open(ns)
+    local instant, known = C_Item.GetItemInfoInstant, {}
+    C_Item.GetItemInfoInstant = function(item)
+        local id = type(item) == "number" and item or tonumber(tostring(item):match("item:(%d+)"))
+        if id and id >= 4261 and id <= 4264 and not known[id] then return nil end
+        return instant(item)
+    end
+    local btn = ns.Bags.buttons[0][3]
+    local function lands(id)
+        world.items[0][3] = { stackCount = 1, quality = 1, itemID = id, hyperlink = "|Hitem:" .. id .. "|h" }
+        bagChanged(0)
+        for _ = 1, ns.Items.ICON_TRIES + 5 do stub.RunTimersOnce() end
+        T.isnil(btn.dluiShown, id .. ": no picture, and its tries used up")
+        T.truthy(btn:IsShown())
+    end
+    local function arrives(id)
+        world.items[0][3].iconFileID = 130000 + id
+        known[id] = true
+    end
+    -- The game's answer to the slot's own request, late.
+    lands(4261)
+    arrives(4261)
+    stub.FireEvent("ITEM_DATA_LOAD_RESULT", 4261, true)
+    T.eq(btn.dluiShown, 134261, "drawn on the game's answer")
+    -- Something else asked for the item (its tooltip): that answer counts too.
+    lands(4262)
+    arrives(4262)
+    stub.FireEvent("GET_ITEM_INFO_RECEIVED", 4262, true)
+    T.eq(btn.dluiShown, 134262, "drawn when the item's info arrives")
+    -- No answer at all: the pointer on the blank slot looks again.
+    lands(4263)
+    arrives(4263)
+    btn:GetScript("OnEnter")(btn)
+    T.eq(btn.dluiShown, 134263, "drawn on a hover")
+    btn:GetScript("OnLeave")(btn)
+    -- Or the bag closed and opened again.
+    lands(4264)
+    CloseAllBags()
+    stub.RunTimers()
+    stub.FinishFade(f)
+    T.falsy(f:IsShown())
+    arrives(4264)
+    open(ns)
+    T.eq(btn.dluiShown, 134264, "drawn when the bag opens again")
+    C_Item.GetItemInfoInstant = instant
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("bags: made ready quietly after login; the first open fills nothing", function()
     local ns = login()
     local c = countFills(ns)
@@ -1367,12 +1780,12 @@ T.test("bags: categories view open, a change refills that bag and moved stack to
     T.eq(c.n, 12, "bag 1's 12 slots, not every slot")
     T.eq(ns.Bags.buttons[1][3].calls.SetItemButtonTexture[1], 113)
     c.n = 0
-    -- More Bread. The combined total sits on the backpack's Bread, so the backpack
-    -- refills too.
-    world.items[1][3] = { iconFileID = 108, stackCount = 2, quality = 1, hyperlink = "|Hitem:8|h", itemID = 8, itemName = "Bread" }
-    bagChanged(1)
-    T.eq(c.n, 12 + 16, "bag 1 and the backpack")
-    T.eq(ns.Bags.buttons[0][8].calls.count, 14, "5 + 7 + 2 Bread on one tile")
+    -- More Bread in the backpack. The combined total sits on bag 1's fuller
+    -- Bread, so bag 1 refills too.
+    world.items[0][3] = { iconFileID = 108, stackCount = 2, quality = 1, hyperlink = "|Hitem:8|h", itemID = 8, itemName = "Bread" }
+    bagChanged(0)
+    T.eq(c.n, 16 + 12, "the backpack and bag 1")
+    T.eq(ns.Bags.buttons[1][1].calls.count, 14, "5 + 7 + 2 Bread on one tile")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -1404,17 +1817,17 @@ end)
 T.test("bags: categories view open, a combined stack sold: the next stack takes its spot", function()
     local ns = catLogin()
     local B = ns.Bags
-    local first, other = B.buttons[0][8], B.buttons[1][1]
+    local first, other = B.buttons[1][1], B.buttons[0][8]   -- 7 Bread shows, 5 folded in
     local x, y = spot(first)
-    world.items[0][8] = nil
-    bagChanged(0)
+    world.items[1][1] = nil
+    bagChanged(1)
     T.truthy(other:IsShown(), "the other bread shows")
     T.deq({ spot(other) }, { x, y }, "in the same spot")
     T.falsy(first:IsShown())
-    T.eq(other.calls.count, 7, "with what's left")
+    T.eq(other.calls.count, 5, "with what's left")
     -- That one sold too, and the spot stays, empty.
-    world.items[1][1] = nil
-    bagChanged(1)
+    world.items[0][8] = nil
+    bagChanged(0)
     T.truthy(other:IsShown())
     T.deq({ spot(other) }, { x, y })
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
@@ -1539,7 +1952,7 @@ T.test("bags: categories view changed while closed is grouped right on open, lai
     T.eq(relayouts, 0, "opening doesn't lay it out again")
     T.eq(c.n, 0)
     T.eq(groupOf(ns, B.buttons[0][3]), "consumable")
-    T.eq(B.buttons[0][3].calls.count or B.buttons[0][8].calls.count, 15, "the total of all the bread")
+    T.eq(B.buttons[1][1].calls.count, 15, "the total of all the bread, on the fullest stack")
 end)
 
 T.test("bags: closed, a burst of loot is laid out once, a moment after the last", function()
@@ -1827,8 +2240,8 @@ end)
 T.test("bags: categories view open, something else sold: a stack folded into another stays hidden", function()
     local ns = catLogin()
     local B = ns.Bags
-    local other = B.buttons[1][1]
-    T.falsy(other:IsShown(), "folded into the first bread")
+    local other = B.buttons[0][8]   -- the 5 Bread, folded into the 7
+    T.falsy(other:IsShown(), "folded into the fuller bread")
     world.items[0][1] = nil
     bagChanged(0)
     T.falsy(other:IsShown(), "still folded, not shown at an old spot")
@@ -1994,19 +2407,25 @@ T.test("bags: categories view, an item whose stack size loads late combines once
         return { IsItemEmpty = function() return false end,
                  ContinueOnItemLoad = function(_, fn) loaded[#loaded + 1] = fn end }
     end }
-    world.maxStack[8] = nil
+    -- Two stacks of an item just looted, its data not loaded yet (once loaded,
+    -- an item's data stays: Daylight UI keeps it per item).
+    world.class[80] = world.class[8]
+    for _, at in ipairs({ { 0, 8 }, { 1, 1 } }) do
+        local it = world.items[at[1]][at[2]]
+        it.itemID, it.hyperlink = 80, "|Hitem:80|h"
+    end
     ns.Relayout()
     ns.FillAll()
-    local first, other = B.buttons[0][8], B.buttons[1][1]
+    local full, other = B.buttons[1][1], B.buttons[0][8]
     T.truthy(other:IsShown(), "not known to stack yet: shown apart")
     T.truthy(#loaded >= 1, "asked to be told when it loads")
-    world.maxStack[8] = 20
+    world.maxStack[80] = 20
     local now = {}
     for i, fn in ipairs(loaded) do now[i] = fn end
     for _, fn in ipairs(now) do fn() end
     stub.RunTimers()
-    T.falsy(other:IsShown(), "folded into the first once loaded")
-    T.eq(first.dluiCount, 12)
+    T.falsy(other:IsShown(), "folded into the fuller one once loaded")
+    T.eq(full.dluiCount, 12)
     _G.Item = nil
 end)
 
@@ -2059,6 +2478,32 @@ T.test("bags: a locked item: the menu locks it, a padlock shows, never junk, nev
     T.falsy(ns.Items.Parts(gray).lock:IsShown(), "unlocked: the padlock goes")
     DaylightUI.Widgets.OpenMenu = openMenu
     C_Item.GetItemInfo = getInfo
+end)
+
+T.test("bags: a slot's padlock is as big a part of the slot on a 4K screen as at 1080p", function()
+    local share = {}
+    for _, screen in ipairs({ { 1920, 1080 }, { 3840, 2160 } }) do
+        local ns = login({ view = "categories", screen = screen })
+        categoryWorld()
+        open(ns)
+        ns.Relayout()
+        ns.FillAll()
+        local btn = ns.Bags.buttons[0][2]
+        ns.Categories.ToggleLock(C_Container.GetContainerItemInfo(0, 2).itemID)
+        stub.RunTimers()
+        local lock = ns.Items.Parts(btn).lock
+        T.truthy(lock:IsShown(), "the padlock shows")
+        T.truthy(tostring(lock:GetTexture()):find("ui-lock.png", 1, true), "Daylight UI's own lock, not the game's dark padlock")
+        local r, g, b = lock:GetVertexColor()
+        local gray = DaylightUI.Style.ACCENT
+        T.near(r + g + b, gray[1] + gray[2] + gray[3], 1e-3, "light gray whatever the accent")
+        local shade = ns.Items.Parts(btn).lockShade
+        T.truthy(shade and shade:IsShown(), "a black outline behind it")
+        local sr, sg, sb, sa = shade:GetVertexColor()
+        T.eq(sr + sg + sb, 0, "solid black"); T.eq(sa, 1, "not see-through")
+        share[#share + 1] = lock:GetWidth() / btn:GetWidth()
+    end
+    T.near(share[2], share[1], 0.02, "4K padlock share " .. share[2] .. " vs 1080p " .. share[1])
 end)
 
 T.test("bags: a locked item's slot takes no clicks at a vendor or under Disenchant; Alt-right-click still unlocks it", function()
@@ -2252,12 +2697,12 @@ T.test("bags: Clean Up puts items marked as junk at the end, with the gray junk"
     ns.Categories.ToggleJunk(10, "Apple")
 end)
 
-T.test("bags: with the game's clean up toward the end on, kept-slot Clean Up fills from the last slot back", function()
+T.test("bags: with Clean up toward the end on, kept-slot Clean Up fills from the last slot back", function()
     local ns = login({ view = "grid" })
     keepWorld()
-    -- The game's right-to-left flag off is what packs toward the end.
-    local rev = false
-    C_Container.GetSortBagsRightToLeft = function() return rev end
+    DaylightUI:Set("Bags", "sortToEnd", true)
+    -- The game's flag says the normal fill: the switch decides, not this.
+    C_Container.GetSortBagsRightToLeft = function() return true end
     local f = open(ns)
     ns.Keep.Toggle(0, 3, 30)
     f.sort:GetScript("OnClick")(f.sort)
@@ -2268,6 +2713,32 @@ T.test("bags: with the game's clean up toward the end on, kept-slot Clean Up fil
     T.eq(world.items[1][last - 1].itemName, "Banana")
     T.isnil(world.items[0][1], "the front left empty")
     C_Container.GetSortBagsRightToLeft = nil
+end)
+
+-- Ticket (2.4.0): with the switch on, "Clean Up in bags: it doesn't work". In
+-- game the game's direction flag didn't hold what was written, so its sort
+-- can't be trusted to pack toward the end: Daylight UI's own moves do it.
+T.test("bags: Clean up toward the end packs every item into the last slots, nothing kept", function()
+    local ns = login({ view = "grid" })
+    keepWorld()
+    local writes = {}
+    C_Container.GetSortBagsRightToLeft = function() return true end
+    C_Container.SetSortBagsRightToLeft = function(v) writes[#writes + 1] = v end
+    DaylightUI:Set("Bags", "sortToEnd", true)
+    local f = open(ns)
+    T.falsy(ns.Keep.Any(), "no kept slots")
+    f.sort:GetScript("OnClick")(f.sort)
+    for _ = 1, 10 do stub.RunTimers() end
+    local last = ns.Bags.NumSlots(1)
+    T.eq(world.sorted, 0, "not left to the game's sort")
+    T.eq(world.items[1][last].itemName, "Apple", "the first item in the very last slot")
+    T.eq(world.items[1][last - 1].itemName, "Banana")
+    T.eq(world.items[1][last - 2].itemName, "Cherry")
+    T.eq(world.items[1][last - 3].itemName, "Date")
+    for slot = 1, ns.Bags.NumSlots(0) do T.isnil(world.items[0][slot], "the backpack left empty") end
+    T.eq(writes[#writes], false, "the game is told too, for anything that reads it")
+    C_Container.GetSortBagsRightToLeft, C_Container.SetSortBagsRightToLeft = nil, nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("bags: a kept item that wandered off comes back; a kept slot with its item gone stays free", function()
@@ -3784,5 +4255,234 @@ T.test("bags: the Feed Pet button: shown to hunters who know it, beside the othe
     stub.EnterCombat()
     T.falsy(o:IsShown(), "hidden as the fight starts")
     stub.LeaveCombat()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The Auction House addon takes a bag item on its Sell tab. A plain right
+-- click and an Alt-left-click both reach it, each saying which click it was;
+-- Alt-right-click stays the group menu and other modifiers reach nothing.
+T.test("bags: right-click and Alt-click hand the item to the Auction House", function()
+    local ns = login()
+    open(ns)
+    local got = {}
+    DaylightUI.AuctionHouseSell = function(bag, slot, click) got[#got + 1] = { bag, slot, click }; return true end
+    local menu = ns.Categories.Menu
+    local menus = 0
+    ns.Categories.Menu = function() menus = menus + 1 end
+    local btn = ns.Bags.buttons[0][1]
+    local click = btn:GetScript("OnClick")
+    click(btn, "RightButton")
+    stub.alt = true
+    click(btn, "LeftButton")
+    click(btn, "RightButton")
+    stub.shift = true
+    click(btn, "LeftButton")
+    stub.alt, stub.shift = false, false
+    click(btn, "LeftButton")
+    ns.Categories.Menu = menu
+    DaylightUI.AuctionHouseSell = nil
+    T.eq(#got, 2, "a right click and an Alt-left-click")
+    T.eq(got[1][3], "right"); T.eq(got[1][1], 0); T.eq(got[1][2], 1)
+    T.eq(got[2][3], "alt")
+    T.eq(menus, 1, "Alt-right-click is the group menu")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Seen in game: Shift-clicking Disenchant keeps it on, and its hint then has
+-- nothing to say. Hovering it again errored in the tooltip.
+T.test("bags: hovering a tool whose hint has nothing to say shows no hint and no error", function()
+    local ns = login()
+    local DE = ns.Disenchant
+    _G.IsPlayerSpell = function(id) return id == DE.SPELL end
+    stub.FireEvent("SPELLS_CHANGED")
+    local f = open(ns)
+    local b = f.disenchantButton
+    T.truthy(b and b:IsShown(), "an enchanter has the button")
+    local said = {}
+    local add = GameTooltip.AddLine
+    GameTooltip.AddLine = function(self, text, ...)
+        said[#said + 1] = tostring(text)
+        return add(self, text, ...)
+    end
+    DE.on = true
+    b:GetScript("OnEnter")(b)
+    GameTooltip.AddLine = add
+    T.truthy(#said > 0, "the tooltip still shows")
+    for _, t in ipairs(said) do
+        T.falsy(t:find("Shift%-click"), "no Shift-click hint while it is already kept on")
+    end
+    DE.on = false
+    b:GetScript("OnEnter")(b)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Quest items no quest still needs (QuestNeed.lua). A fake quest log with the
+-- game's own rules: SetAbandonQuest picks the selected quest, and
+-- GetAbandonQuestItems lists what abandoning that quest would destroy
+-- (QuestMapQuestOptions_AbandonQuest). quests: { id, items, objectives }.
+local function questLog(quests, done)
+    local log = { selected = 0, abandon = 0, quests = quests, done = done or {} }
+    local QL = _G.C_QuestLog or {}
+    _G.C_QuestLog = QL
+    local function find(id) for _, q in ipairs(log.quests) do if q.id == id then return q end end end
+    QL.GetNumQuestLogEntries = function() return #log.quests, #log.quests end
+    QL.GetInfo = function(i) local q = log.quests[i]; return q and { questID = q.id, isHeader = false } or nil end
+    QL.GetQuestObjectives = function(id)
+        local out, q = {}, find(id)
+        for i, text in ipairs(q and q.objectives or {}) do
+            out[i] = { text = text, type = "item", finished = false, numFulfilled = 0, numRequired = 1 }
+        end
+        return out
+    end
+    QL.GetSelectedQuest = function() return log.selected end
+    QL.SetSelectedQuest = function(id) log.selected = id end
+    QL.SetAbandonQuest = function() log.abandon = log.selected end
+    QL.GetAbandonQuest = function() return log.abandon end
+    QL.GetAbandonQuestItems = function() local q = find(log.abandon); return q and q.items or {} end
+    QL.IsQuestFlaggedCompleted = function(id) return log.done[id] == true end
+    return log
+end
+
+-- Four quest items in the backpack: a Murloc Fin (item 701), a Gnoll Paw (702),
+-- a Sealed Letter that starts quest 900 (703), a Strange Totem (704), beside the
+-- plain items of the bag world. Each slot's quest info is the game's.
+local function questItems(ns)
+    world.items[0][7] = { iconFileID = 107, stackCount = 3, quality = 1, hyperlink = "|Hitem:701|h", itemID = 701, isBound = true }
+    world.items[0][8] = { iconFileID = 108, stackCount = 2, quality = 1, hyperlink = "|Hitem:702|h", itemID = 702, isBound = true }
+    world.items[0][9] = { iconFileID = 109, stackCount = 1, quality = 1, hyperlink = "|Hitem:703|h", itemID = 703, isBound = true }
+    world.items[0][10] = { iconFileID = 110, stackCount = 1, quality = 1, hyperlink = "|Hitem:704|h", itemID = 704, isBound = true }
+    world.quest = { ["0:7"] = { isQuestItem = true, isActive = false }, ["0:8"] = { isQuestItem = true, isActive = false },
+                    ["0:9"] = { isQuestItem = false, questID = 900, isActive = false }, ["0:10"] = { isQuestItem = true, isActive = false } }
+    C_Container.GetContainerItemQuestInfo = function(bag, slot)
+        return world.quest[bag .. ":" .. slot] or { isQuestItem = false, isActive = false }
+    end
+    local names = { ["|Hitem:701|h"] = "Murloc Fin", ["|Hitem:702|h"] = "Gnoll Paw", ["|Hitem:703|h"] = "Sealed Letter",
+                    ["|Hitem:704|h"] = "Strange Totem" }
+    local plain = C_Item.GetItemInfo
+    C_Item.GetItemInfo = function(link)
+        if names[link] then return names[link], link, 1, 10, 1, "Quest", "Quest", 20, "", 1, 0, 12, 0, 4 end
+        return plain(link)
+    end
+    ns.QuestNeed.Forget()
+end
+
+local function faded(btn) return btn.icon:GetAlpha() < 1 end
+
+T.test("bags: a quest item no quest in the log needs fades with a check; the ones still needed don't", function()
+    local ns = login()
+    questLog({ { id = 10, items = { 701 }, objectives = { "Murloc Fin: 1/8" } },
+               { id = 11, items = {}, objectives = { "Gnoll Paw: 2/6" } } }, { [900] = true })
+    questItems(ns)
+    local f = open(ns)
+    ns.FillAll()
+    local fin, paw, letter, totem = buttonOf(f, "|Hitem:701|h"), buttonOf(f, "|Hitem:702|h"), buttonOf(f, "|Hitem:703|h"), buttonOf(f, "|Hitem:704|h")
+    T.falsy(fin.dluiQuestDone, "the quest owns the fin")
+    T.falsy(faded(fin))
+    T.falsy(paw.dluiQuestDone, "an objective names the paw")
+    T.eq(letter.dluiQuestDone, 703, "the letter's quest is done")
+    T.truthy(faded(letter))
+    T.falsy(letter.IconQuestTexture:IsShown(), "no quest mark on it")
+    T.eq(totem.dluiQuestDone, 704, "no quest asks for the totem")
+    T.truthy(faded(totem))
+    -- Plain items are never judged.
+    T.falsy(buttonOf(f, "|Hitem:1|h").dluiQuestDone)
+    T.falsy(buttonOf(f, "|Hitem:2|h").dluiQuestDone)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: taking the quest that wants a done-looking item brings it back at once", function()
+    local ns = login()
+    local log = questLog({}, {})
+    questItems(ns)
+    local f = open(ns)
+    ns.FillAll()
+    local totem = buttonOf(f, "|Hitem:704|h")
+    T.truthy(totem.dluiQuestDone, "no quests yet")
+    log.quests[1] = { id = 12, items = { 704 }, objectives = { "Bring the totem to Grek" } }
+    stub.FireEvent("QUEST_ACCEPTED", 12)
+    stub.RunTimers()
+    T.falsy(totem.dluiQuestDone, "the new quest owns it")
+    T.falsy(faded(totem))
+    -- Turned in: no quest needs it again.
+    table.remove(log.quests, 1)
+    stub.FireEvent("QUEST_REMOVED", 12)
+    stub.RunTimers()
+    T.truthy(totem.dluiQuestDone)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: a quest log that arrives after the bag filled refills it", function()
+    local ns = login()
+    local log = questLog({}, {})
+    questItems(ns)
+    local f = open(ns)
+    ns.FillAll()
+    T.truthy(buttonOf(f, "|Hitem:701|h").dluiQuestDone, "read before the log came")
+    log.quests = { { id = 10, items = { 701 }, objectives = {} } }
+    stub.FireEvent("QUEST_LOG_UPDATE")
+    stub.RunTimers()
+    T.falsy(buttonOf(f, "|Hitem:701|h").dluiQuestDone, "the log came: the fin is needed")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: reading what quests need leaves the game's Abandon box on the quest the player chose", function()
+    local ns = login()
+    local log = questLog({ { id = 10, items = { 701 } }, { id = 11, items = { 702 } }, { id = 12, items = {} } }, {})
+    questItems(ns)
+    -- The player asked to abandon quest 11 in the game's quest log; its box is up.
+    log.selected = 11
+    C_QuestLog.SetAbandonQuest()
+    log.selected = 12
+    open(ns)
+    ns.QuestNeed.Forget()
+    ns.FillAll()
+    T.eq(log.abandon, 11, "accepting the box still abandons quest 11")
+    T.eq(log.selected, 12, "the selected quest is put back")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: a done quest item's tooltip says no quest needs it, and search 'done' finds only those", function()
+    local ns = login()
+    questLog({ { id = 10, items = { 701 }, objectives = {} } }, {})
+    questItems(ns)
+    local f = open(ns)
+    ns.FillAll()
+    local fin, totem = buttonOf(f, "|Hitem:701|h"), buttonOf(f, "|Hitem:704|h")
+    local function tip(owner, id)
+        local rows, add, own = {}, GameTooltip.AddLine, GameTooltip.GetOwner
+        GameTooltip.AddLine = function(_, text) rows[#rows + 1] = text end
+        GameTooltip.GetOwner = function() return owner end
+        ns.QuestNeed.OnTip(GameTooltip, { id = id })
+        GameTooltip.AddLine, GameTooltip.GetOwner = add, own
+        return rows
+    end
+    local r = tip(totem, 704)
+    T.eq(#r, 1)
+    T.truthy(r[1]:find("No quest you have needs this.", 1, true))
+    T.eq(#tip(fin, 701), 0, "the fin is needed")
+    T.eq(#tip(totem, 701), 0, "another item's tooltip on that slot says nothing")
+    local match = ns.Search.Parse("done")
+    T.truthy(ns.Search.Matches(0, 10, world.items[0][10], match), "the totem")
+    T.falsy(ns.Search.Matches(0, 7, world.items[0][7], match), "the fin")
+    T.falsy(ns.Search.Matches(0, 1, world.items[0][1], match), "a plain item")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("bags: with the done quest mark off, nothing fades, the tooltip is quiet and 'done' finds nothing", function()
+    local ns = login()
+    questLog({ { id = 10, items = { 701 }, objectives = {} } }, { [900] = true })
+    questItems(ns)
+    DaylightUI:Set("Bags", "questDone", false)
+    local f = open(ns)
+    ns.FillAll()
+    local letter, totem = buttonOf(f, "|Hitem:703|h"), buttonOf(f, "|Hitem:704|h")
+    T.falsy(totem.dluiQuestDone, "no mark on the totem")
+    T.falsy(faded(totem))
+    T.falsy(letter.dluiQuestDone, "nor on the done quest's letter")
+    T.truthy(letter.IconQuestTexture:IsShown(), "the game's own quest mark stays")
+    T.falsy(ns.Search.Matches(0, 10, world.items[0][10], ns.Search.Parse("done")))
+    DaylightUI:Set("Bags", "questDone", true)
+    ns.FillAll()
+    T.eq(totem.dluiQuestDone, 704, "switched back on, it marks again")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

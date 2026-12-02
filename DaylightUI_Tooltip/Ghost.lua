@@ -64,13 +64,18 @@ end
 
 -- The ghost's copy of a box (the tooltip's shell or its tab's): same look,
 -- same colors, at the same moment.
-local function paintShell(gs, src)
+-- owner: the ghost's frame the box dresses. Very simple's thinner border and
+-- its top light come along.
+local function paintShell(gs, src, owner)
     local o, so = gs.opts, src.opts
-    if o.bgAlpha ~= so.bgAlpha then
+    local very = ns.Tooltip.VerySimple()
+    if o.bgAlpha ~= so.bgAlpha or gs.very ~= very then
         o.bgAlpha = so.bgAlpha
+        gs.very = very
         Style.LayoutShell(gs)
     end
     Style.SetShellColors(gs, so.borderColor, nil, so.borderPair)
+    ns.Tooltip.PaintLight(gs, owner, src.lightPair)
 end
 
 local function text(g, i)
@@ -191,7 +196,7 @@ local function copyTab(g, tip, n, l0, t0)
     g.tab:ClearAllPoints()
     g.tab:SetPoint("TOPLEFT", g, "TOPLEFT", l - l0, t - t0)
     g.tab:SetSize(w, hh)
-    paintShell(g.tab.shell, hs)
+    paintShell(g.tab.shell, hs, g.tab)
     g.tab:Show()
     return copyText(g, n, h.Label, l0, t0)
 end
@@ -231,7 +236,7 @@ local function copyLook(g, tip)
     for i = k + 1, #g.icons do g.icons[i]:Hide() end
     local s = ns.Tooltip.Shell(tip)
     g.box:SetShown(s ~= nil and s:IsShown())
-    if s then paintShell(g.shell, s) end
+    if s then paintShell(g.shell, s, g.box) end
     copyBar(g, tip)
     return true
 end
@@ -273,6 +278,22 @@ local function done(g)
     giveBack(g)
 end
 
+-- A bag slot (or DialogueUI's reward) refills its tooltip every 0.2 s by
+-- hiding it and showing it again at once (its SetOwner), the mouse still on
+-- it. That hide is no goodbye: copying every line, or lending the card out
+-- and back, five times a second cost frames. The world's own owners (the
+-- screen) are always under the mouse, so they never count.
+function Ghost.Refilling(tip)
+    local owner = tip.GetOwner and tip:GetOwner()
+    if isSecret(owner) or type(owner) ~= "table" or owner == UIParent or owner == rawget(_G, "WorldFrame") then
+        return false
+    end
+    -- A compare tooltip goes and comes back with the tooltip it belongs to.
+    if type(owner.shoppingTooltips) == "table" and owner ~= tip then return Ghost.Refilling(owner) end
+    if type(owner.IsMouseOver) ~= "function" or type(owner.IsVisible) ~= "function" then return false end
+    return owner:IsVisible() == true and owner:IsMouseOver() == true
+end
+
 -- The tooltip is going: from its OnHide, or as it's muted when the mouse
 -- leaves something in the world.
 function Ghost.Take(tip)
@@ -282,6 +303,7 @@ function Ghost.Take(tip)
     if tip.IsForbidden and tip:IsForbidden() then return end
     -- Shown and gone in one frame: it was never drawn.
     if shownAt[tip] == GetTime() then return end
+    if Ghost.Refilling(tip) then return end
     local a = tip:GetAlpha()
     if not num(a) or a < Ghost.MIN_ALPHA then return end
     local n = notes[tip]

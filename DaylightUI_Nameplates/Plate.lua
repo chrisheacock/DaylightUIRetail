@@ -37,7 +37,53 @@ Plate.BORDER = function(px, h)
     end
     return t
 end
-Plate.SLANT = 0.6 -- angled end cut, as a fraction of bar height
+Plate.SLANT = 0.6 -- angled end cut, as a fraction of bar height (the slantAngle default)
+-- The health bar's angled end, as a share of its height: the player's Slant angle.
+function Plate.Slant(c)
+    local v = tonumber(c and c.slantAngle)
+    return (v and v > 0) and v or Plate.SLANT
+end
+
+-- How each end of an enemy plate's health bar is cut: nil (straight), "usual"
+-- (its top corner out) or "flip" (its bottom corner out). Left end first.
+-- Friendly plates stay square.
+function Plate.EndsOf(c, friendly)
+    if friendly or not c then return nil, nil end
+    local left = c.slantLeft == true and (c.slantUnderLeft == true and "flip" or "usual") or nil
+    local right = c.slant ~= false and (c.slantUnder == true and "flip" or "usual") or nil
+    return left, right
+end
+
+-- An end's cut in from its edge at the bar's top and bottom.
+local function endCuts(mode, cut)
+    if mode == "usual" then return 0, cut end
+    if mode == "flip" then return cut, 0 end
+    return 0, 0
+end
+
+-- A bar hung under the health bar (power, cast) carries each angled end on: its
+-- line at the same slope from the health bar's top corner, or from its bottom
+-- corner under a flipped end, so the two lean back in like a chevron (the unit
+-- frames' UF.HangEnds way). top, bottom: the bar's top and bottom, down from the
+-- health bar's top. ref: the bar's own table for a see-through border's shell.
+-- Returns the right end's cuts at the bar's top and bottom, then the left's.
+function Plate.Hang(p, top, bottom, ref)
+    local e, hh = p.ends, p.hp:GetHeight()
+    local k = (e and type(hh) == "number" and hh > 0) and (e.cut or 0) / hh or 0
+    ref.frame, ref.height, ref.cut = p.hp, bottom, k * bottom
+    local drop = ref.drop or {}
+    ref.drop = drop
+    drop.left = (e and e.left == "flip") and hh or nil
+    drop.right = (e and e.right == "flip") and hh or nil
+    local function along(mode)
+        if not mode or k <= 0 then return 0, 0 end
+        local d = mode == "flip" and hh or 0
+        return k * (top - d), k * (bottom - d)
+    end
+    local rT, rB = along(e and e.right)
+    local lT, lB = along(e and e.left)
+    return rT, rB, lT, lB
+end
 Plate.NAME_GAP = 2 -- gap between the bar and the name
 Plate.HOVER = 0.15 -- mouseover brighten
 Plate.MARKER = 16
@@ -90,9 +136,10 @@ Plate.NAME_LIGHTEN = 0.45 -- NPC names: reaction color, lightened to stand out f
 -- orange when it's about to switch. Where it shows is a setting (threatBar,
 -- threatBorder, threatGlow, any combination; bar color alone is the default).
 -- Each state has a color setting, plus a pair for threatFill "pair":
-Plate.THREAT = { aggro = { 0.92, 0.2, 0.18 }, warn = { 1.0, 0.55, 0.12 }, lost = { 0.98, 0.84, 0.26 } }
-Plate.THREAT_KEY = { aggro = "threatAggro", warn = "threatWarn", lost = "threatLost" }
-Plate.THREAT_PAIR = { aggro = "THREAT_ON", warn = "THREAT_WARN", lost = "THREAT_LOST" }
+Plate.THREAT = { aggro = { 0.92, 0.2, 0.18 }, warn = { 1.0, 0.55, 0.12 }, lost = { 0.98, 0.84, 0.26 },
+                 offtank = { 0.19, 0.76, 0.81 } }
+Plate.THREAT_KEY = { aggro = "threatAggro", warn = "threatWarn", lost = "threatLost", offtank = "threatOffTank" }
+Plate.THREAT_PAIR = { aggro = "THREAT_ON", warn = "THREAT_WARN", lost = "THREAT_LOST", offtank = "THREAT_OFFTANK" }
 Plate.THREAT_BAND_DIM = 0.45 -- border band strength, as a fraction of the threat color
 -- Threat pulse (threatPulse): a light over the fill in the threat color (peak
 -- alpha), and the glow ring dimming to glowLow. Seconds per brighten or dim,
@@ -183,9 +230,9 @@ function Plate.SoftOnly(p)
 end
 
 -- The plate is shown unless it's on a corpse, only there as your soft target,
--- or hidden for a test.
+-- outside your group with Only my group's players on, or hidden for a test.
 function Plate.ShowNow(p)
-    p:SetShown(not p.corpse and not p.softOnly and not (ns.Manager and ns.Manager.testHidden))
+    p:SetShown(not p.corpse and not p.softOnly and not p.groupHidden and not (ns.Manager and ns.Manager.testHidden))
 end
 
 -- Once hidden it stays hidden until the plate goes, unless recheck is set (a show
@@ -423,12 +470,15 @@ function Plate.Create(parent, sample)
     -- over one.
     p.threatGlow = Plate.Ring(p, hp, Plate.GLOW, "ADD", "BACKGROUND")
     -- Threat pulse: a light on the fill itself (clipped to its shape, like the cast
-    -- bar's interrupt hit), plus the glow ring's own alpha.
+    -- bar's interrupt hit), plus the glow ring's own alpha. It wears every mask the
+    -- fill wears, kept in step as they change: with only the moving edge's, an
+    -- angled left end showed a square corner of light past the border.
     local P = Plate.THREAT_PULSE
     p.threatLight = bar:CreateTexture(nil, "ARTWORK", nil, 3)
     p.threatLight:SetTexture(Plate.LINE)
     p.threatLight:SetBlendMode("ADD")
-    p.threatLight:SetAllPoints(bar:GetStatusBarTexture())
+    Style.FollowFill(bar, p.threatLight)
+    Style.SameMasks(p.threatLight, bar:GetStatusBarTexture())
     p.threatLight:Hide()
     p.threatPulse = p.threatLight:CreateAnimationGroup()
     p.threatPulseAnim = p.threatPulse:CreateAnimation("Alpha")
@@ -654,12 +704,15 @@ end
 -- radius (outline only): the border's corner curve. A square end's corners become
 -- curved pieces around it (an angled end's stay sharp like the border's);
 -- ring.round records which.
-function Plate.LayoutRing(ring, frame, depth, topCut, bottomCut, radius)
+function Plate.LayoutRing(ring, frame, depth, topCut, bottomCut, radius, leftTop, leftBottom)
     topCut, bottomCut = topCut or 0, bottomCut or 0
+    leftTop, leftBottom = leftTop or 0, leftBottom or 0
     local e = ring.pieces
     local angled = topCut ~= 0 or bottomCut ~= 0
+    local leftAngled = leftTop ~= 0 or leftBottom ~= 0
     local function curve(key)
-        if not radius or radius <= 0 or (angled and key:find("RIGHT")) then return 0 end
+        if not radius or radius <= 0 then return 0 end
+        if (angled and key:find("RIGHT")) or (leftAngled and key:find("LEFT")) then return 0 end
         return radius
     end
     ring.round = ring.round or {}
@@ -671,28 +724,35 @@ function Plate.LayoutRing(ring, frame, depth, topCut, bottomCut, radius)
         if radius then Style.RingCorner(t, key, r, Plate.LINE) end
         ring.round[key] = r > 0
     end
-    corner("TOPLEFT", -1, 1)
+    corner("TOPLEFT", -1, 1, leftTop)
     corner("TOPRIGHT", 1, 1, -topCut)
-    corner("BOTTOMLEFT", -1, -1)
+    corner("BOTTOMLEFT", -1, -1, leftBottom)
     corner("BOTTOMRIGHT", 1, -1, -bottomCut)
     -- Sides start a little inside the corner curves. A curve's ends fade (its edge is
     -- soft, the line's isn't), which showed as a step where they met. A quarter of the
     -- way in, the curve is still within a fifth of a pixel of the straight line (at
     -- the default rounding), so the overlap doesn't show.
     local rl, rr = curve("TOPLEFT") * 0.75, curve("TOPRIGHT") * 0.75
-    ring.edges = { frame = frame, left = rl, topEnd = topCut + rr, bottomEnd = bottomCut + rr }
+    ring.edges = { frame = frame, topStart = leftTop + rl, bottomStart = leftBottom + rl,
+                   topEnd = topCut + rr, bottomEnd = bottomCut + rr }
     e.TOP:ClearAllPoints()
-    e.TOP:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", rl, 0)
+    e.TOP:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", leftTop + rl, 0)
     e.TOP:SetPoint("BOTTOMRIGHT", frame, "TOPRIGHT", -topCut - rr, 0)
     e.TOP:SetHeight(depth)
     e.BOTTOM:ClearAllPoints()
-    e.BOTTOM:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", rl, 0)
+    e.BOTTOM:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", leftBottom + rl, 0)
     e.BOTTOM:SetPoint("TOPRIGHT", frame, "BOTTOMRIGHT", -bottomCut - rr, 0)
     e.BOTTOM:SetHeight(depth)
     e.LEFT:ClearAllPoints()
-    e.LEFT:SetPoint("TOPRIGHT", frame, "TOPLEFT", 0, -rl)
-    e.LEFT:SetPoint("BOTTOMRIGHT", frame, "BOTTOMLEFT", 0, rl)
+    e.LEFT:SetPoint("TOPRIGHT", frame, "TOPLEFT", leftTop, -rl)
+    e.LEFT:SetPoint("BOTTOMRIGHT", frame, "BOTTOMLEFT", leftTop, rl)
     e.LEFT:SetWidth(depth)
+    -- The left side leans the same way: its lower corners moved along the cut.
+    local leftLean = leftBottom - leftTop
+    if e.LEFT.SetVertexOffset then
+        DUI.SafeCall(e.LEFT.SetVertexOffset, e.LEFT, 2, leftLean, 0)
+        DUI.SafeCall(e.LEFT.SetVertexOffset, e.LEFT, 4, leftLean, 0)
+    end
     e.RIGHT:ClearAllPoints()
     e.RIGHT:SetPoint("TOPLEFT", frame, "TOPRIGHT", -topCut, -rr)
     e.RIGHT:SetPoint("BOTTOMLEFT", frame, "BOTTOMRIGHT", -topCut, rr)
@@ -709,11 +769,14 @@ function Plate.LayoutRing(ring, frame, depth, topCut, bottomCut, radius)
     if ring.wipeDir and Plate.WipeStep then Plate.WipeStep(ring, ring.wipeP or 0) end
 end
 
-function Plate.LayoutMarks(p, cut)
-    p.cut = cut
-    Plate.LayoutRing(p.glow, p.hp, Plate.GLOW_REACH, 0, cut)
-    Plate.LayoutRing(p.outline, p.hp, Pixel.Px(p.hp, Plate.OUTLINE_PX), 0, cut, p.body.radius)
-    Plate.LayoutRing(p.threatGlow, p.hp, Plate.GLOW_REACH, 0, cut)
+-- The target and threat marks round the health bar, following both its ends
+-- (p.ends, set by Plate.Layout).
+function Plate.LayoutMarks(p)
+    local e = p.ends or {}
+    local rT, rB, lT, lB = e.rT or 0, e.rB or 0, e.lT or 0, e.lB or 0
+    Plate.LayoutRing(p.glow, p.hp, Plate.GLOW_REACH, rT, rB, nil, lT, lB)
+    Plate.LayoutRing(p.outline, p.hp, Pixel.Px(p.hp, Plate.OUTLINE_PX), rT, rB, p.body.radius, lT, lB)
+    Plate.LayoutRing(p.threatGlow, p.hp, Plate.GLOW_REACH, rT, rB, nil, lT, lB)
 end
 
 -- A plate's scale: the UI scale times the Scale setting, times its size group's
@@ -898,14 +961,29 @@ function Plate.Layout(p)
             return math.min(Plate.BORDER(px, h), maxBorder)
         end
     end
-    local cut = (friendly or c.slant == false) and 0 or Pixel.Snap(hp, h * Plate.SLANT)
-    ns.Body.Layout(p.body, 0, cut)
+    local leftEnd, rightEnd = Plate.EndsOf(c, friendly)
+    local cut = (leftEnd or rightEnd) and Pixel.Snap(hp, h * Plate.Slant(c)) or 0
+    local ends = p.ends or {}
+    p.ends = ends
+    ends.left, ends.right, ends.cut = leftEnd, rightEnd, cut
+    local rT, rB = endCuts(rightEnd, cut)
+    local lT, lB = endCuts(leftEnd, cut)
+    ends.rT, ends.rB, ends.lT, ends.lB = rT, rB, lT, lB
+    ns.Body.Layout(p.body, rT, rB, lT, lB)
     local T = p.body.T
-    -- Fill inside the border, its moving edge leaning with the cut (its one mask).
-    -- The background and mouseover light are leaned without a mask.
-    local fillCut = ns.Body.FitBar(p.body, p.health, { p.hover })
+    -- Fill inside the border, its moving edge leaning with the right end (its one
+    -- mask) and an angled left end cut by one more, on the layers over it too. The
+    -- background and mouseover light are leaned without a mask.
+    local clips = p.leftClips
+    if not clips then
+        clips = { p.dotVeil.bar:GetStatusBarTexture(), p.dotVeil.wedge }
+        for _, tex in pairs(p.classLayers or {}) do clips[#clips + 1] = tex end
+        p.leftClips = clips
+    end
+    local fillCut, fillUnder, leftCut, leftUnder = ns.Body.FitBar(p.body, p.health, { p.hover }, clips)
+    ends.leftCut, ends.leftUnder = leftCut, leftUnder
     Plate.BackAlpha(p.health)
-    Plate.LayoutMarks(p, cut)
+    Plate.LayoutMarks(p)
     -- Heals, then a shield, starting where the health fill (or the previous bar)
     -- ends, their moving edges leaning like the fill's. Each is as wide as the whole
     -- health bar so an amount draws at the same scale as health; the heal
@@ -918,7 +996,7 @@ function Plate.Layout(p)
         s:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 0, 0)
         s:SetPoint("BOTTOMLEFT", anchor, "BOTTOMRIGHT", 0, 0)
         s:SetWidth(full)
-        Style.AngleFill(s, fillCut > 0 and "right" or nil, fillCut)
+        Style.AngleFill(s, fillCut > 0 and "right" or nil, fillCut, fillUnder)
         anchor = s:GetStatusBarTexture()
     end
     -- Your DoTs' veil from the fill's moving edge back, and the skull's size (placed
@@ -978,8 +1056,8 @@ function Plate.Layout(p)
     Plate.PlaceStack(p)
     p.hpCut = cut
     -- Power bar first, since the cast bar drops below it.
-    if p.powerOn then ns.Power.Layout(p, cut) end
-    ns.Cast.Layout(p, cut)
+    if p.powerOn then ns.Power.Layout(p) end
+    ns.Cast.Layout(p)
     ns.Auras.Layout(p)
     local ms = c.markerSize or Plate.MARKER
     p.marker:SetSize(ms, ms)
@@ -1117,19 +1195,17 @@ function Plate.NewExecute(bar)
     return e
 end
 
--- "Whole bar": a light over the health fill itself, clipped to its shape (the
--- fill's one mask, like the threat light). Created on first use.
+-- "Whole bar": a light over the health fill itself, clipped to its shape (every
+-- mask the fill wears, its angled left end too, like the threat light). Created
+-- on first use.
 function Plate.ExecuteFill(p)
     local e = p.exec
     if not e.fill then
         local bar = p.health
         e.fill = bar:CreateTexture(nil, "ARTWORK", nil, 4)
-        e.fill:SetAllPoints(bar:GetStatusBarTexture())
+        Style.FollowFill(bar, e.fill)
+        Style.SameMasks(e.fill, bar:GetStatusBarTexture())
         e.fill:SetAlpha(0)
-    end
-    local fm = Style.GetFillMask(p.health)
-    if fm and e.fillMask ~= fm then
-        if DUI.SafeCall(e.fill.AddMaskTexture, e.fill, fm) then e.fillMask = fm end
     end
     return e.fill
 end
@@ -1152,7 +1228,7 @@ function Plate.PaintExecute(tex, alpha, c, fade)
     local lo, hi = Plate.ExecuteColors(c)
     if (fade or lo ~= hi) and tex.SetGradient and CreateColor then
         tex:SetVertexColor(1, 1, 1, alpha)
-        tex:SetGradient("HORIZONTAL", CreateColor(lo[1], lo[2], lo[3], fade and 0 or alpha), CreateColor(hi[1], hi[2], hi[3], alpha))
+        Style.Gradient(tex, "HORIZONTAL", lo[1], lo[2], lo[3], fade and 0 or alpha, hi[1], hi[2], hi[3], alpha)
         return
     end
     tex:SetVertexColor(lo[1], lo[2], lo[3], alpha)
@@ -1309,9 +1385,15 @@ function Plate.LayoutExecute(p, show)
     local x = Pixel.Snap(bar, bar:GetWidth() * pct)
     -- Its right edge leans like the fill's moving edge: top corner at the %,
     -- bottom pulled back. Leaned the other way it read a slant's width past it.
-    local side, cut = Style.GetFillAngle(bar)
+    -- Flipped, the top corner is the one pulled back. Its left end is cut like the
+    -- fill's (Body.FitBar), so the band never pokes past an angled left end.
+    local side, cut, under = Style.GetFillAngle(bar)
     local lean = side == "right" and cut or side == "left" and -cut or 0
     lean = math.min(lean, x)
+    local ends = p.ends or {}
+    local lc = math.min(ends.leftCut or 0, x)
+    local ul, ll = ends.leftUnder and lc or 0, ends.leftUnder and 0 or lc
+    local ur, lr = under and -lean or 0, under and 0 or -lean
     local file, tiled = Plate.ExecuteFile(c)
     local fade = c.executeTexture == "fade"
     for _, t in ipairs({ e.band, e.lit }) do
@@ -1320,7 +1402,7 @@ function Plate.LayoutExecute(p, show)
         t:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", 0, 0)
         t:SetWidth(math.max(x, 1))
         Plate.SetExecuteTexture(t, file, tiled)
-        if t.SetVertexOffset then DUI.SafeCall(t.SetVertexOffset, t, 4, -lean, 0) end
+        ns.Body.Shape(t, ul, ll, ur, lr)
     end
     local l = e.line
     local px = tonumber(c.executeLineSize) or 2
@@ -1374,7 +1456,8 @@ function Plate.LayoutExecute(p, show)
     local _, hi = Plate.ExecuteColors(c)
     if c.executeGlow == true then
         e.glow = e.glow or Plate.Ring(e.hot, p.hp, Plate.GLOW, "ADD", "BACKGROUND")
-        Plate.LayoutRing(e.glow, p.hp, Plate.GLOW_REACH, 0, p.cut or 0)
+        local ends = p.ends or {}
+        Plate.LayoutRing(e.glow, p.hp, Plate.GLOW_REACH, ends.rT, ends.rB, nil, ends.lT, ends.lB)
         for _, t in pairs(e.glow.pieces) do t:SetVertexColor(hi[1], hi[2], hi[3], Plate.EXECUTE_GLOW) end
         e.glow:Show()
         lights[#lights + 1] = e.glow
@@ -1592,7 +1675,8 @@ function Plate.UpdateClassText(p)
 end
 
 -- Your standing on a mob: "aggro" (attacking you), "warn" (about to switch),
--- "lost" (you're on its list, it's on someone else), or nil (normal color). Only
+-- "lost" (you're on its list, it's on someone else), "offtank" (a tank only:
+-- another tank in the group holds it), or nil (normal color). Only
 -- in a group or with a pet (solo, every mob you fight is on you anyway), and only
 -- while the game reports it (DUI.Threat reads plain answers only). One rule for
 -- every role except who "about to switch" means: for a tank, losing it; for
@@ -1621,6 +1705,8 @@ function Plate.ThreatStateOf(u)
     if DUI.Threat.IsTank() then
         if status == 3 then return "aggro" end
         if status == 2 then return "warn" end
+        -- A mob the other tank holds is fine; a loose one on a healer isn't.
+        if DUI.Threat.OtherTankHolds(u) then return "offtank" end
         return "lost"
     end
     if level == "aggro" then return "aggro" end
@@ -1824,10 +1910,6 @@ function Plate.ApplyThreatPulse(p, t)
             p.threatPulse:Stop()
             p.threatGlowPulse:Stop()
         end
-        local fm = Style.GetFillMask(p.health)
-        if fm and p.threatLightMask ~= fm then
-            if DUI.SafeCall(p.threatLight.AddMaskTexture, p.threatLight, fm) then p.threatLightMask = fm end
-        end
         p.threatLight:SetVertexColor(t[1], t[2], t[3], P.strength)
         p.threatLight:Show()
         if not p.threatPulse:IsPlaying() then p.threatPulse:Play() end
@@ -1998,6 +2080,24 @@ local function paintNameColor(p, c, u)
     end
 end
 
+-- With friendly.groupOnly on, a friendly player outside your party or raid gets no
+-- plate and no click area. Friendly NPCs are left to the game's own switch.
+function Plate.GroupHidden(p)
+    if not p.friendly or p.isSample or p.object or not p.unit then return false end
+    if Plate.Cfg(p).groupOnly ~= true or plain(UnitIsPlayer, p.unit) ~= true then return false end
+    return not Plate.InGroup(p)
+end
+
+-- Returns true if the answer changed.
+function Plate.UpdateGroupHidden(p)
+    local now = Plate.GroupHidden(p)
+    if now == (p.groupHidden == true) then return false end
+    p.groupHidden = now
+    Plate.ShowNow(p)
+    if ns.Manager then ns.Manager.OwnClicks(p) end
+    return true
+end
+
 function Plate.UpdateNameColor(p)
     local u = p.unit
     local c = Plate.Cfg(p)
@@ -2105,9 +2205,39 @@ function Plate.UpdateLevel(p)
     Plate.PaintLevel(p, lvl, plain(UnitClassification, u), u)
 end
 
+-- A friendly unit's level says nothing about danger, so it never takes the
+-- difficulty colors (a low-level friend read gray). Class and reaction like the
+-- name, white, the accent or one color. The preview has no unit, only its
+-- sample's class and reaction.
+function Plate.PaintFriendLevel(p, unit, sample)
+    local c = Plate.Cfg(p)
+    local mode, t = c.levelColor, c.levelCustom
+    if mode == "white" then
+        Style.InkText(p.level, "VALUE")
+    elseif mode == "accent" then
+        Style.InkText(p.level, "pop")
+    elseif mode == "custom" and type(t) == "table" then
+        p.level:SetTextColor(t[1], t[2], t[3])
+    else
+        local token, reaction
+        if sample then
+            token, reaction = sample.class, sample.reaction
+        elseif unit then
+            if plain(UnitIsPlayer, unit) == true then token = select(2, UnitClass(unit)) end
+            reaction = plain(UnitReaction, unit, "player")
+        end
+        if token then
+            p.level:SetTextColor(Style.ClassTextColor(token))
+        else
+            local r, g, b = Style.ReactionColor(reaction)
+            p.level:SetTextColor(Style.Lighten(r, g, b, Plate.NAME_LIGHTEN))
+        end
+    end
+end
+
 -- A plain level and classification ("elite"...) into the level text. Also used by
--- the preview's sample, which has no unit token, just its level.
-function Plate.PaintLevel(p, lvl, classification, unit)
+-- the preview's sample, which has no unit token, just its level and the sample.
+function Plate.PaintLevel(p, lvl, classification, unit, sample)
     local text, r, g, b
     if lvl <= 0 then
         text = "??"
@@ -2120,7 +2250,10 @@ function Plate.PaintLevel(p, lvl, classification, unit)
     end
     p.level:SetText(text)
     -- A plugin's level (DaylightUI.API's Paint) keeps its color.
-    if not Plate.Owned("level") then
+    local owned = Plate.Owned("level")
+    if not owned and p.friendly then
+        Plate.PaintFriendLevel(p, unit, sample)
+    elseif not owned then
         -- "??" keeps its skull red whatever the setting: danger is what the glance needs.
         local mode = lvl > 0 and Plate.Cfg(p).levelColor or "difficulty"
         local t = mode == "custom" and Plate.Cfg(p).levelCustom
@@ -2259,7 +2392,10 @@ function Plate.SpotBox(p, into)
     local box, hp = into or {}, p.hp
     local T = p.body and p.body.T or 0
     box.w, box.h = hp:GetWidth(), hp:GetHeight()
-    box.padX, box.padY, box.cutR = T + 3, T, p.hpCut or 0
+    local ends = p.ends or {}
+    box.padX, box.padY = T + 3, T
+    box.cutR = ends.right and ends.cut or 0
+    box.cutL = ends.left and ends.cut or 0
     box.above, box.below, box.outL, box.outR = 0, 0, 0, 0
     return box
 end
@@ -2566,7 +2702,7 @@ end
 -- The name and its guild or title line as one block: above the bar the line sits
 -- closest to it, anywhere else under the name. Justified to the spot's side; on
 -- the bar as wide as the space there.
-local function placeName(p, L, rel, spot, nameOnly, w)
+local function placeName(p, L, rel, spot, nameOnly, nx, ny)
     local name, sub = p.name, p.sub
     name:ClearAllPoints()
     sub:ClearAllPoints()
@@ -2578,7 +2714,7 @@ local function placeName(p, L, rel, spot, nameOnly, w)
         p.nameJustify = "CENTER"
         name:SetJustifyH("CENTER")
         sub:SetJustifyH("CENTER")
-        name:SetPoint("CENTER", p, "CENTER", 0, 0)
+        name:SetPoint("CENTER", p, "CENTER", nx, ny)
         sub:SetPoint("TOP", name, "BOTTOM", 0, -1)
         if p.groupMarkOn then Plate.PlaceGroupMark(p) end
         if p.classIconOn then Plate.PlaceClassIcon(p) end
@@ -2629,7 +2765,13 @@ end
 
 local function place(p, x, piece)
     local spot, grow, nx, ny = Plate.SpotOf(p, piece)
-    if piece == "name" and x.nameOnly then spot, grow, nx, ny = "above", "center", 0, 0 end
+    -- A name-only plate has no bar to place the name around, so it stays centered,
+    -- but a friendly plate's name nudges still move it: the game puts the plate high
+    -- over some models.
+    if piece == "name" and x.nameOnly then
+        spot, grow = "above", "center"
+        if not p.friendly then nx, ny = 0, 0 end
+    end
     local on, across, up = room(p, piece, x.c, x.w, x.h)
     local box = x.box
     box.above, box.below, box.outL, box.outR = 0, 0, 0, 0
@@ -2658,7 +2800,7 @@ local function place(p, x, piece)
                                               line = Plate.ROWS[piece] and x.w or nil })
     box.cutR = cutR
     if piece == "name" then
-        placeName(p, L, rel, spot, x.nameOnly, x.w)
+        placeName(p, L, rel, spot, x.nameOnly, nx, ny)
     elseif piece == "quest" then
         placeQuest(p, L, rel)
     elseif SINGLE[piece] then
@@ -2700,8 +2842,8 @@ local function place(p, x, piece)
             -- A name-only plate's name sits on the plate's middle, not over the bar: the
             -- class icon reaches up from it, the guild line down.
             local half = Plate.NameSize(p, x.c) / 2 - x.h / 2
-            r.up = math.max(r.up, half + Plate.ClassIconRoom(p, x.c, "above"))
-            r.down = math.max(r.down, half + (p.sub:IsShown() and 1 + p.subPx or 0))
+            r.up = math.max(r.up, half + Plate.ClassIconRoom(p, x.c, "above") + math.max(0, ny))
+            r.down = math.max(r.down, half + (p.sub:IsShown() and 1 + p.subPx or 0) + math.max(0, -ny))
         elseif r then
             if Plate.ABOVE[spot] then r.up = math.max(r.up, far + math.max(0, ny))
             else r.down = math.max(r.down, far + math.max(0, -ny)) end
@@ -3168,7 +3310,7 @@ function Plate.UpdateTarget(p)
                 local a = sweep == "daylight" and Style.GRADIENT[right and 2 or 1] or (right and hi or lo)
                 if long and lo and tex.SetGradient then
                     tex:SetVertexColor(1, 1, 1, 1)
-                    tex:SetGradient("HORIZONTAL", CreateColor(lo[1], lo[2], lo[3], 1), CreateColor(hi[1], hi[2], hi[3], 1))
+                    Style.Gradient(tex, "HORIZONTAL", lo[1], lo[2], lo[3], 1, hi[1], hi[2], hi[3], 1)
                 else
                     if long and sweep == "daylight" then a = WHITE end
                     tex:SetVertexColor(a[1], a[2], a[3], 1)
@@ -3191,6 +3333,26 @@ end
 -- An animated light on your target's outline in the picked style (on = its key),
 -- the main buttons' glow laid round the bar's angled end. They take the threat color when the border shows threat,
 -- else the accent's two ends, or the outline color with the accent off.
+-- The health bar's corners for W.GlowAround: how far in each sits (p.ends).
+function Plate.GlowCuts(p)
+    local e, t = p.ends or {}, p.glowCuts or {}
+    p.glowCuts = t
+    t.tl, t.tr, t.br, t.bl = e.lT or 0, e.rT or 0, e.rB or 0, e.lB or 0
+    return t
+end
+
+-- Which outline corners are curved (Plate.LayoutRing) and how much, so the lights
+-- turn them on the curve. Filled in place: the light reads it every frame.
+function Plate.GlowRound(p)
+    local round, r, t = p.outline.round or {}, p.body and p.body.radius or 0, p.glowRound or {}
+    p.glowRound = t
+    t.tl = round.TOPLEFT and r or 0
+    t.tr = round.TOPRIGHT and r or 0
+    t.br = round.BOTTOMRIGHT and r or 0
+    t.bl = round.BOTTOMLEFT and r or 0
+    return t
+end
+
 function Plate.ShowCircle(p, on, c, threat)
     local W = DUI.Widgets
     if not W or not W.GlowAround then return end
@@ -3200,7 +3362,8 @@ function Plate.ShowCircle(p, on, c, threat)
     elseif not c.targetAccent then lo = c.targetOutline end
     local depth = Pixel.Px(p.hp, Plate.OUTLINE_PX)
     W.GlowAround(p.outline, true, {
-        style = on, frame = p.hp, inset = -depth, thick = depth, cut = p.cut or 0, scale = Plate.CIRCLE_SCALE,
+        style = on, frame = p.hp, inset = -depth, thick = depth, cuts = Plate.GlowCuts(p), round = Plate.GlowRound(p),
+        scale = Plate.CIRCLE_SCALE,
         lo = lo, parent = p.outline, layer = "OVERLAY", sub = 4,
     })
 end
@@ -3221,11 +3384,11 @@ local function wipeStep(ring, p)
     if not g then return end
     local w = g.frame:GetWidth()
     e.TOP:ClearAllPoints()
-    e.TOP:SetPoint("BOTTOMLEFT", g.frame, "TOPLEFT", g.left, 0)
-    e.TOP:SetWidth(math.max(0.001, (w - g.left - g.topEnd) * p))
+    e.TOP:SetPoint("BOTTOMLEFT", g.frame, "TOPLEFT", g.topStart, 0)
+    e.TOP:SetWidth(math.max(0.001, (w - g.topStart - g.topEnd) * p))
     e.BOTTOM:ClearAllPoints()
-    e.BOTTOM:SetPoint("TOPLEFT", g.frame, "BOTTOMLEFT", g.left, 0)
-    e.BOTTOM:SetWidth(math.max(0.001, (w - g.left - g.bottomEnd) * p))
+    e.BOTTOM:SetPoint("TOPLEFT", g.frame, "BOTTOMLEFT", g.bottomStart, 0)
+    e.BOTTOM:SetWidth(math.max(0.001, (w - g.bottomStart - g.bottomEnd) * p))
     if not ring.soft then
         -- A gradient edge keeps its colors in place: cropped, not squeezed.
         e.TOP:SetTexCoord(0, p, 0, 1); e.BOTTOM:SetTexCoord(0, p, 0, 1)
@@ -3245,10 +3408,10 @@ local function wipeDone(ring)
     if not g then return end
     if not ring.soft then e.TOP:SetTexCoord(0, 1, 0, 1); e.BOTTOM:SetTexCoord(0, 1, 0, 1) end
     e.TOP:ClearAllPoints()
-    e.TOP:SetPoint("BOTTOMLEFT", g.frame, "TOPLEFT", g.left, 0)
+    e.TOP:SetPoint("BOTTOMLEFT", g.frame, "TOPLEFT", g.topStart, 0)
     e.TOP:SetPoint("BOTTOMRIGHT", g.frame, "TOPRIGHT", -g.topEnd, 0)
     e.BOTTOM:ClearAllPoints()
-    e.BOTTOM:SetPoint("TOPLEFT", g.frame, "BOTTOMLEFT", g.left, 0)
+    e.BOTTOM:SetPoint("TOPLEFT", g.frame, "BOTTOMLEFT", g.bottomStart, 0)
     e.BOTTOM:SetPoint("TOPRIGHT", g.frame, "BOTTOMRIGHT", -g.bottomEnd, 0)
 end
 
@@ -3526,6 +3689,7 @@ function Plate.UpdateFriendly(p)
     if now == p.friendly then return false end
     p.friendly = now
     Plate.UpdateSoftOnly(p, true)
+    Plate.UpdateGroupHidden(p)
     listen(p, unit)
     if now then ns.Cast.Stop(p, true) end
     Plate.Layout(p)
@@ -3547,6 +3711,7 @@ function Plate.Install(p, unit)
     Plate.PlaceStack(p)
     p.corpse = Plate.IsCorpse(unit)
     p.softOnly = Plate.SoftOnly(p)
+    p.groupHidden = Plate.GroupHidden(p)
     Plate.ShowNow(p)
 end
 
@@ -3556,7 +3721,7 @@ function Plate.Uninstall(p)
     -- The next unit starts clean: no size group, no known color or mark, nothing of
     -- this unit left showing. Its level, guild or title line, quest mark and raid
     -- marker arrive the frame after it's shown (Plate.UpdateFirst).
-    p.sizeGroup, p.colored, p.corpse, p.softOnly, p.threatSize = nil, nil, nil, nil, nil
+    p.sizeGroup, p.colored, p.corpse, p.softOnly, p.threatSize, p.groupHidden = nil, nil, nil, nil, nil, nil
     p.guild, p.questShownNow, p.questTextNow, p.questUnit = nil, nil, nil, nil
     p.questKindNow, p.questRNow = nil, nil
     p.level:SetText("")
@@ -3590,6 +3755,7 @@ function Plate.Uninstall(p)
     ns.Auras.SetUnit(p, nil)
     ns.Cast.Stop(p, true)
     ns.Cast.Unkick(p)
+    DUI.BarFx.ClearReaction(p.health)
     DUI.Motion.KickTagOff(p.kickTag)
     ns.Minion.Clear(p)
     DUI.Motion.Tween(p, 1, 1, 0) -- stops a fade in progress

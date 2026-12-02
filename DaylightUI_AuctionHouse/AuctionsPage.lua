@@ -27,6 +27,35 @@ local Parts = DUI.Win.Parts
 local A = {}
 ns.AuctionsPage = A
 
+-- Who bid on an auction of yours, or bought a sold one, named on its hover as
+-- the game's My auctions does. The game sends the name as "" until it's asked
+-- for (RequestOwnedAuctionBidderInfo), then in OWNED_AUCTION_BIDDER_INFO_RECEIVED.
+-- Names are kept by auction, so each is asked for once a visit.
+local bidders, askedBidder, hovered = {}, {}, nil
+function A.BidderLine(b, d)
+    local id = d.auctionID
+    if type(id) ~= "number" or d.bidder == nil then return end
+    hovered = { b = b, id = id }
+    local name = bidders[id] or (d.bidder ~= "" and d.bidder or nil)
+    if not name and not askedBidder[id] and C_AuctionHouse and C_AuctionHouse.RequestOwnedAuctionBidderInfo then
+        askedBidder[id] = true
+        local got = C_AuctionHouse.RequestOwnedAuctionBidderInfo(id)
+        if type(got) == "string" and got ~= "" then bidders[id], name = got, got end
+    end
+    if not (name and DUI.Tips) then return end
+    DUI.Tips.Clear()
+    DUI.Tips.Gap()
+    DUI.Tips.Text(string.format(d.sold and L["Bought by %s"] or L["Highest bid from %s"], name))
+    DUI.Tips.Flush(GameTooltip)
+end
+ns.RegisterEvent("OWNED_AUCTION_BIDDER_INFO_RECEIVED", function(_, id, name)
+    if type(id) ~= "number" or type(name) ~= "string" or name == "" then return end
+    bidders[id] = name
+    local h = hovered
+    if h and h.id == id and GameTooltip and GameTooltip:IsOwned(h.b) and A.page then A.page.table.tip(h.b) end
+end)
+ns.On("AHClosed", function() bidders, askedBidder, hovered = {}, {}, nil end)
+
 A.TITLE_TOP = 14
 A.META_TOP = 36
 A.CHIPS_TOP = 60
@@ -166,16 +195,49 @@ local function statusOf(r)
 end
 A.StatusOf = function(r) return statusOf(r) end
 
+-- What the game said about each item, kept: the client can forget an item it
+-- knew for a moment, and a sold one is no longer in the bags to keep it
+-- loaded. An item not in yet is asked for once a visit, its row shows the
+-- icon meanwhile (the client knows it without loading), and the list is drawn
+-- again when that item's data comes (ITEM_DATA_LOAD_RESULT for it, not for
+-- every item the game loads: a full scan loads thousands).
+local known, askedLoad, waiting = {}, {}, {}
+
+local function infoOf(id)
+    local info = known[id]
+    if info then return info end
+    info = ns.Items.Info(id, true)
+    if info then
+        known[id] = info
+        return info
+    end
+    if type(id) ~= "number" then return nil end
+    waiting[id] = true
+    if not askedLoad[id] then
+        askedLoad[id] = true
+        ns.Items.Request(id)
+    end
+    return nil
+end
+
+-- A row's name, icon and quality.
+local function looks(o)
+    local info = infoOf(o.itemID)
+    local name = info and ns.Items.KeyName(o.key, info.name) or ns.Items.KeyName(o.key)
+    return name or string.format(L["Item %d"], o.itemID or 0),
+        info and info.icon or ns.Items.Icon(o.itemID), info and info.quality
+end
+
 local function build()
     rows = {}
+    waiting = {}
     for _, o in ipairs(ns.Post.Mine()) do
-        local info = ns.Items.Info(o.itemID)
+        local name, icon, quality = looks(o)
         local c = A.checked[o.itemID]
         local r = {
             kind = "line", auctionID = o.auctionID, key = o.key, itemID = o.itemID, qty = o.qty, unit = o.unit,
-            buyout = o.buyout, sold = o.sold, left = o.left, bid = o.bid,
-            name = (info and ns.Items.KeyName(o.key, info.name)) or string.format(L["Item %d"], o.itemID or 0),
-            icon = info and info.icon, quality = info and info.quality,
+            buyout = o.buyout, sold = o.sold, left = o.left, bid = o.bid, bidder = o.bidder,
+            name = name, icon = icon, quality = quality,
         }
         if c and c.auctions then
             r.lowest, r.lowQty, r.cheaper = lowestOther(o, c.auctions)
@@ -186,12 +248,11 @@ local function build()
         rows[#rows + 1] = r
     end
     for _, o in ipairs(ns.Post.MyBids()) do
-        local info = ns.Items.Info(o.itemID)
+        local name, icon, quality = looks(o)
         local r = {
             kind = "line", isBid = true, auctionID = o.auctionID, key = o.key, itemID = o.itemID, qty = 1,
             unit = o.buyout, buyout = o.buyout, bid = o.bid, minBid = o.minBid, band = o.band, high = o.high,
-            name = (info and ns.Items.KeyName(o.key, info.name)) or string.format(L["Item %d"], o.itemID or 0),
-            icon = info and info.icon, quality = info and info.quality,
+            name = name, icon = icon, quality = quality,
         }
         r.status, r.text, r.role = statusOf(r)
         rows[#rows + 1] = r
@@ -761,6 +822,7 @@ function A.Build(p)
             if d.kind ~= "line" or not GameTooltip then return end
             GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
             ns.Items.SetTip(GameTooltip, d.key, d.itemID)
+            A.BidderLine(b, d)
             GameTooltip:Show()
         end,
         onLeave = function(b)
@@ -835,10 +897,14 @@ end
 
 local function reset()
     A.checked, A.readAt, A.picked, A.forcedAt, A.costAsked = {}, nil, nil, nil, nil
-    checking, busy, whyFor = nil, false, nil
+    checking, busy, whyFor, askedLoad = nil, false, nil, {}
 end
 
 ns.On("OwnedChanged", refresh)
+-- A row's item came in: one repaint for a burst of them (refresh waits a frame).
+ns.RegisterEvent("ITEM_DATA_LOAD_RESULT", function(_, itemID)
+    if type(itemID) == "number" and waiting[itemID] and visible() then refresh() end
+end)
 -- A Cancel click that would have been refused can go now (or no longer can).
 ns.On("LineChanged", function() if visible() and not moving then paintFooter() end end)
 ns.On("AHOpened", function()

@@ -515,6 +515,43 @@ T.test("data texts: gold on another ruleset is never listed or added", function(
     _G.GetRealmName = was
 end)
 
+-- Forever's megaservers: the realm name is empty, only the game's rules say
+-- which ruleset you're on. Each character's is saved at login, so a character
+-- on RP PvP stays out of a PvE character's gold even with no realm to go by.
+T.test("data texts: gold from another ruleset is left out without realm names", function()
+    local was = { _G.GetRealmName, _G.RegionalUniqueNamesEnabled, _G.C_GameRules, _G.Enum.GameRule }
+    local DUI = login(nil, function()
+        _G.GetRealmName = function() return "" end
+        _G.RegionalUniqueNamesEnabled = function() return true end
+        _G.Enum.GameRule = { PvPRuleset = 1, RPRuleset = 2, HardcoreRuleset = 3 }
+        _G.C_GameRules = { IsGameRuleActive = function() return false end }   -- PvE
+    end)
+    local chars = DUI.DB.Root().characters
+    T.eq(DUI.DB.Character().ruleset, "PvE", "this character's ruleset is saved")
+    chars["Spam Bank-"] = { money = 980000, class = "PRIEST", ruleset = "PvE" }
+    chars["Rudimentary Bipedal-"] = { money = 72, class = "PALADIN", ruleset = "RPvP" }
+    chars["Hard Case-"] = { money = 5000, class = "ROGUE", ruleset = "Hardcore" }
+    chars["Not Seen-"] = { money = 300, class = "MAGE" }
+    hover(1)
+    local t = tipText()
+    T.truthy(t:find("Spam Bank", 1, true), "the same ruleset is listed: " .. t)
+    T.falsy(t:find("Rudimentary", 1, true), "RP PvP isn't PvE: " .. t)
+    T.falsy(t:find("Hard Case", 1, true), "nor is Hardcore: " .. t)
+    T.truthy(t:find("Not Seen", 1, true), "a character not logged in since can't be told apart: " .. t)
+    for _, c in ipairs(DT().Characters()) do
+        T.truthy(c.key ~= "Rudimentary Bipedal-" and c.key ~= "Hard Case-", "not in the total either: " .. c.key)
+    end
+    for _, c in ipairs(DUI.Alts.List()) do T.truthy(c.name ~= "Rudimentary Bipedal", "nor in Remove a character") end
+    DT().slots[1]:GetScript("OnLeave")(DT().slots[1])
+    -- The game moving you to another ruleset saves the new one.
+    _G.C_GameRules = { IsGameRuleActive = function(rule) return rule == 1 or rule == 2 end }
+    stub.FireEvent("GAME_RULES_CHANGED")
+    T.eq(DUI.DB.Character().ruleset, "RPvP")
+    T.truthy(DUI.Alts.Reachable("Rudimentary Bipedal-"), "now the paladin is on yours")
+    T.falsy(DUI.Alts.Reachable("Spam Bank-"))
+    _G.GetRealmName, _G.RegionalUniqueNamesEnabled, _G.C_GameRules, _G.Enum.GameRule = was[1], was[2], was[3], was[4]
+end)
+
 -- A right-click on the gold text: the menu it opens, as asked for.
 local function goldMenu(DUI)
     local menu
@@ -836,6 +873,59 @@ T.test("data texts: on a controller nothing opens a game window from addon code,
     clearGameWindows()
 end)
 
+-- The game's minimap clock (Blizzard_TimeManager, loaded at login): a click
+-- turns a ringing alarm off, else opens or closes the Clock window.
+local function gameClock()
+    local clock = { ringing = false }
+    _G.ToggleTimeManager = function() stub.opened[#stub.opened + 1] = "clock" end
+    _G.TimeManager_IsAlarmFiring = function() return clock.ringing end
+    _G.TimeManager_TurnOffAlarm = function()
+        clock.ringing = false
+        stub.opened[#stub.opened + 1] = "alarm off"
+    end
+    local b = CreateFrame("Button", "TimeManagerClockButton", UIParent)
+    b:SetScript("OnClick", function()
+        if clock.ringing then _G.TimeManager_TurnOffAlarm() else _G.ToggleTimeManager() end
+    end)
+    b:Hide()   -- its minimap cluster is hidden under Daylight UI's map
+    return clock
+end
+local function clearGameClock()
+    _G.ToggleTimeManager, _G.TimeManager_IsAlarmFiring, _G.TimeManager_TurnOffAlarm = nil, nil, nil
+    _G.TimeManagerClockButton = nil
+end
+
+T.test("data texts: a click on the time opens the game's Clock, or turns a ringing alarm off", function()
+    local DUI = login()
+    gameWindows()
+    local clock = gameClock()
+    DUI:Set("InfoPanel", "data.slot3", "time")
+    stub.RunTimers()
+    stub.opened = {}
+    playerClick(3, "LeftButton")
+    T.deq(stub.opened, { "clock" }, "the alarm and stopwatch window opens")
+    hover(3)
+    T.truthy(tipText():find("Click: alarm and stopwatch", 1, true), "the tooltip says so: " .. tipText())
+    DT().slots[3]:GetScript("OnLeave")(DT().slots[3])
+    clock.ringing = true
+    hover(3)
+    T.truthy(tipText():find("Click: turn the alarm off", 1, true), "ringing: " .. tipText())
+    DT().slots[3]:GetScript("OnLeave")(DT().slots[3])
+    stub.opened = {}
+    playerClick(3, "LeftButton")
+    T.deq(stub.opened, { "alarm off" }, "a ringing alarm stops, the window stays as it was")
+    -- In a fight no secure button is laid: the text's own click opens it (the
+    -- Clock isn't a protected window).
+    stub.EnterCombat()
+    stub.opened = {}
+    playerClick(3, "LeftButton")
+    T.deq(stub.opened, { "clock" }, "opens in a fight too")
+    stub.LeaveCombat()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    clearGameClock()
+    clearGameWindows()
+end)
+
 T.test("data texts: clicks open the matching window; character and social wait out combat", function()
     socialIn4(login())
     local S = DT().slots
@@ -1102,8 +1192,10 @@ T.test("data bar: angled ends are a switch, the border a slider from none", func
     T.eq(shell.opts.noBorder, false, "a border")
     T.near(shell.border.LEFT.__vertex[4], 0.4)
     barOn(DUI, "databar.angled", false)
+    barOn(DUI, "databar.angledRight", false)
     T.eq(DUI.Style.GetSlant(bar().body).side, nil, "straight ends")
     barOn(DUI, "databar.angled", true)
+    barOn(DUI, "databar.angledRight", true)
     T.eq(DUI.Style.GetSlant(bar().body).side, "both", "angled again")
 end)
 
@@ -1312,6 +1404,27 @@ T.test("data texts: shards show the soul bag's size beside them, the tooltip its
     stub.FireEvent("BAG_UPDATE_DELAYED")
     stub.RunTimers()
     T.eq(shown()[3], "Shards 12", "no soul bag: the count alone")
+    _G.GetItemCount = nil
+end)
+
+T.test("data texts: with soul bag size on and no soul bag worn, the shards tooltip says so", function()
+    -- A player turned the switch on with no soul bag in the bag slots: the
+    -- text stayed "Shards 4" and nothing told them why, so the switch read as broken.
+    local DUI = login({ bags = { [0] = { 16, 4, 0 }, [1] = { 20, 8, 0 }, [2] = { 12, 12, 0 } } }, function()
+        _G.GetItemCount = function(id) return id == 6265 and 4 or 0 end
+    end)
+    DUI:Set("InfoPanel", "data.slot3", "shards")
+    stub.RunTimers()
+    measureLikeTheGame()
+    hover(3)
+    T.falsy(tipText():find("No soul bag", 1, true), "off as shipped: the tooltip is as it was")
+    DUI:Set("InfoPanel", "data.soulBag", true)
+    stub.RunTimers()
+    measureLikeTheGame()
+    T.eq(shown()[3], "Shards 4", "no size to show: the count alone")
+    hover(3)
+    T.truthy(tipText():find("No soul bag equipped", 1, true), tipText())
+    T.falsy(tipText():find("Soul bag slots", 1, true), tipText())
     _G.GetItemCount = nil
 end)
 
@@ -1686,4 +1799,132 @@ T.test("data texts: with no equipment sets the text says so and a click does not
     T.isnil(DUI.Widgets.menuOwner, "no empty menu")
     hover(4)
     T.truthy(tipText():find("No equipment sets yet.", 1, true), tipText())
+end)
+
+T.test("bar ends: the data bar's ends each on their own; the tab leans the same way", function()
+    local DUI = login()
+    barOn(DUI)
+    local S = DUI.Style
+    T.eq(S.GetSlant(bar().body).side, "both")
+    barOn(DUI, "databar.flipLeft", true)
+    T.eq(S.GetSlant(bar().body).under, "left", "/--/")
+    T.eq(S.GetSlant(bar().tab).under, "left", "the tab too")
+    barOn(DUI, "databar.angledRight", false)
+    T.eq(S.GetSlant(bar().body).side, "left", "the right end straight on its own")
+end)
+
+-- Seen in game: White picked for the data bar, its numbers stayed in the accent.
+T.test("data bar: its own number color reaches every text on both sides and the clock", function()
+    local DUI = login()
+    local S, Hex = DUI.Style, DUI.Win.Parts.Hex
+    barOn(DUI)
+    barOn(DUI, "databar.numberColor", "white")
+    local white = Hex(S.INK.VALUE)
+    local left, right = bar().left.slots[3].text:GetText(), bar().right.slots[1].text:GetText()
+    T.truthy(left:find(white, 1, true), "left side white: " .. left)
+    T.truthy(right:find(white, 1, true), "right side white: " .. right)
+    T.eq(bar().center.slots[1].ink, "white", "the clock too")
+    barOn(DUI, "databar.numberCustom", { 0.9, 0.3, 0.6 })
+    barOn(DUI, "databar.numberColor", "custom")
+    T.truthy(bar().right.slots[1].text:GetText():find(Hex({ 0.9, 0.3, 0.6 }), 1, true), "one color: the picked one")
+    T.eq(DUI:Get("InfoPanel", "data.numberColor"), "accent", "the panel's strip keeps its own")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("data bar: its Slant angle sets how far the ends and the middle tab reach in, never past 45 degrees", function()
+    local DUI = login()
+    barOn(DUI)
+    local S = DUI.Style
+    T.eq(S.GetSlant(bar().body).cut, 12, "12 px by default, as ever")
+    T.eq(S.GetSlant(bar().tab).cut, 12)
+    barOn(DUI, "databar.cut", 20)
+    T.eq(S.GetSlant(bar().body).cut, 20, "the ends")
+    T.eq(S.GetSlant(bar().tab).cut, 20, "and the middle tab with them")
+    barOn(DUI, "databar.cut", 40)
+    T.eq(S.GetSlant(bar().body).cut, DUI:Get("InfoPanel", "databar.height"), "never longer than the bar is tall")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The framerate is polled twice a second and changes on nearly every poll. It
+-- used to build four color tables a poll and measure both its versions twice
+-- (an extra SetText and GetStringWidth each) even when only a digit changed.
+local function systemSlot()
+    local D = DT()
+    for i, k in ipairs(D.keys) do if k == "system" then return D.slots[i] end end
+end
+
+T.test("data texts: the framerate's poll writes its text once and measures nothing while only digits change", function()
+    login()
+    local D = DT()
+    local fps = 58
+    _G.GetFramerate = function() return fps end
+    D.Update(true)
+    D.Layout()
+    local s = systemSlot()
+    T.truthy(s, "the framerate is in the default strip")
+    local writes, widths = 0, 0
+    local set, width = s.text.SetText, s.text.GetStringWidth
+    s.text.SetText = function(...) writes = writes + 1; return set(...) end
+    s.text.GetStringWidth = function(...) widths = widths + 1; return width(...) end
+    fps = 61
+    D.Update(true)
+    T.truthy(plain(s.text:GetText()):find("61 fps", 1, true), plain(s.text:GetText()))
+    T.eq(writes, 1, "the new number written once")
+    T.eq(widths, 0, "only a digit changed: nothing measured")
+    writes = 0
+    D.Update(true)
+    T.eq(writes, 0, "the same number: nothing written")
+    fps = 120
+    D.Update(true)
+    T.truthy(widths > 0, "a digit more: measured again")
+    T.truthy(plain(s.text:GetText()):find("120 fps", 1, true), plain(s.text:GetText()))
+    s.text.SetText, s.text.GetStringWidth = nil, nil
+    _G.GetFramerate = function() return 119.6 end
+end)
+
+T.test("data texts: polling the same framerate makes next to no garbage", function()
+    login()
+    local D = DT()
+    _G.GetFramerate = function() return 60 end
+    D.Update(true)
+    local kb = require("helpers").garbageMadeBy(function() D.Update(true) end, 100)
+    T.truthy(kb < 2, "100 polls made " .. kb .. " KB (four color tables a poll before)")
+    _G.GetFramerate = function() return 119.6 end
+end)
+
+T.test("data texts: a broker object nobody put in a slot changing redraws nothing", function()
+    login()
+    local lib = fakeBroker()
+    stub.FireEvent("PLAYER_ENTERING_WORLD")   -- the look for the library and its callbacks
+    local obj = lib:NewDataObject("Busy", { type = "data source", label = "Busy", text = "1" })
+    stub.RunTimers()
+    T.truthy(DT().TEXTS["ldb:Busy"], "known, but in no slot")
+    local updates = 0
+    local saved = {}
+    for i, S in ipairs(DT().strips) do
+        saved[i] = S.Update
+        S.Update = function(...) updates = updates + 1; return saved[i](...) end
+    end
+    for n = 2, 20 do obj.text = tostring(n) end
+    stub.RunTimers()
+    T.eq(updates, 0, "no strip went through its texts for it")
+    for i, S in ipairs(DT().strips) do S.Update = saved[i] end
+    _G.LibStub = nil
+end)
+
+T.test("data texts: the speed read gives back the same table while nothing changed", function()
+    login(nil, function()
+        _G.GetUnitSpeed = function() return 0, 7, 0, 4.72 end
+        _G.IsSwimming = function() return false end
+        _G.IsFlying = function() return false end
+    end)
+    local a = DT().ReadSpeed()
+    T.eq(a.run, 100)
+    T.eq(DT().ReadSpeed(), a, "polled: no new table for the same speeds")
+    _G.GetUnitSpeed = function() return 0, 11.2, 0, 4.72 end
+    local b = DT().ReadSpeed()
+    T.truthy(b ~= a, "a new table once a number changed")
+    T.eq(b.run, 160)
+    T.eq(a.run, 100, "the old one is never written again")
+    _G.GetUnitSpeed, _G.IsSwimming, _G.IsFlying = nil, nil, nil
 end)

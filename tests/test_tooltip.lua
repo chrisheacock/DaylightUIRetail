@@ -286,6 +286,46 @@ T.test("tooltip: a changed text size keeps its titles and small text where they 
     T.isnil(fresh.modules.Tooltip.titleSize, "a text size changed later leaves the titles alone")
 end)
 
+T.test("tooltip: a clicked link's X sits on the rich card's corner, not the tooltip's", function()
+    login()
+    local close = ItemRefTooltip.CloseButton
+    local card = stub.tooltip.RichPanel.For(ItemRefTooltip)
+    ItemRefTooltip:Show()
+    ItemRefTooltip:GetScript("OnShow")(ItemRefTooltip)
+    -- The card is filled and shown after the tooltip shows; the next frame sees it.
+    card:Show()
+    stub.RunTimers()
+    local point, rel, relPoint, x, y = close:GetPoint(1)
+    T.eq(point, "TOPRIGHT")
+    T.eq(rel, card, "anchored to the card")
+    T.eq(x, DaylightUI.Win.CLOSE_X, "the windows' X spot")
+    T.eq(y, DaylightUI.Win.CloseY(true))
+    -- Simple style, or a link the card doesn't draw: the card is hidden, with the
+    -- size of the last link, so the X stays on the tooltip.
+    card:Hide()
+    ItemRefTooltip:GetScript("OnShow")(ItemRefTooltip)
+    stub.RunTimers()
+    T.eq(select(2, close:GetPoint(1)), ItemRefTooltip, "a hidden card is left alone")
+end)
+
+T.test("tooltip: a second link clicked with the tooltip open moves the X with the card", function()
+    login()
+    local close = ItemRefTooltip.CloseButton
+    local card = stub.tooltip.RichPanel.For(ItemRefTooltip)
+    ItemRefTooltip:Show()
+    -- The game refills a shown tooltip for the next link and doesn't show it
+    -- again: only the card comes and goes, so the X follows the card.
+    card:Show()
+    T.eq(select(2, close:GetPoint(1)), card, "a link with a card: the X is on the card")
+    card:Hide()
+    T.eq(select(2, close:GetPoint(1)), ItemRefTooltip, "the next link has none: the X is back on the tooltip")
+    card:Show()
+    T.eq(select(2, close:GetPoint(1)), card, "and a link with a card again: on the card")
+    local _, _, _, x, y = close:GetPoint(1)
+    T.eq(x, DaylightUI.Win.CLOSE_X, "the windows' X spot")
+    T.eq(y, DaylightUI.Win.CloseY(true))
+end)
+
 T.test("tooltip: a rich card's title and small lines take their own size and font", function()
     login()
     local Panel = stub.tooltip.RichPanel
@@ -381,6 +421,30 @@ T.test("tooltip: a secret unit is left alone", function()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- In a dungeon the game hands a unit frame's tooltip its unit secret; the frame
+-- under the mouse still knows which unit it shows.
+T.test("tooltip: a party frame in a dungeon (secret unit token) still takes its class colors", function()
+    login()
+    stub.units.party1 = { name = "Zozo", class = "HUNTER", isPlayer = true }
+    local owner = CreateFrame("Button", nil, UIParent)
+    owner.unitToken = "party1"
+    GameTooltip:SetOwner(owner, "ANCHOR_NONE")
+    GameTooltipTextLeft1.__textColor = nil
+    show(GameTooltip, Enum.TooltipDataType.Unit, function(t) t.__unit = stub.Secret("party1") end)
+    local r = DaylightUI.Style.ClassColor("HUNTER")
+    T.truthy(GameTooltipTextLeft1.__textColor, "the name is dressed")
+    T.near(GameTooltipTextLeft1.__textColor[1], r, 1e-6, "in its class color")
+    T.near(GameTooltipStatusBar.__color[1], r, 1e-6, "and the health bar")
+    -- A button that only says its unit by attribute (any secure unit button).
+    local other = CreateFrame("Button", nil, UIParent)
+    other:SetAttribute("unit", "party1")
+    GameTooltip:SetOwner(other, "ANCHOR_NONE")
+    GameTooltipTextLeft1.__textColor = nil
+    show(GameTooltip, Enum.TooltipDataType.Unit, function(t) t.__unit = stub.Secret("party1") end)
+    T.truthy(GameTooltipTextLeft1.__textColor, "read from its unit attribute too")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("tooltip: class colors can be turned off; the health bar still colors", function()
     login()
     DaylightUI:Set("Tooltip", "classColors", false)
@@ -462,6 +526,54 @@ T.test("tooltip: items of uncommon quality and up get a border in their color", 
     stub.RunTimers()
     show(GameTooltip, Enum.TooltipDataType.Item, function(t) t.__link = "rare" end)
     T.isnil(s.opts.bandColor, "option off")
+end)
+
+T.test("tooltip: Very simple keeps a thin plain border and puts the color in a line along the top", function()
+    local Tip = login(function() stub.qualities = { rare = 3, common = 1 } end)
+    local Style = DaylightUI.Style
+    local s = Tip.Shell(GameTooltip)
+    DaylightUI:Set("Tooltip", "style", "verysimple")
+    stub.RunTimers()
+    T.eq(Style.BorderPx(GameTooltip), 1, "a one pixel border")
+    show(GameTooltip, Enum.TooltipDataType.Item, function(t) t.__link = "rare" end)
+    T.isnil(s.opts.borderColor, "the border stays plain")
+    T.isnil(s.opts.borderPair)
+    T.truthy(s.tipLight and s.tipLight:IsShown(), "the top line shows")
+    T.near(s.lightPair[2][1], 0.3, 1e-6, "ending in rare's color")
+    local light = s.lightPair
+    show(GameTooltip, Enum.TooltipDataType.Item, function(t) t.__link = "rare" end)
+    T.eq(s.lightPair, light, "the same item again makes no new tables")
+    show(GameTooltip, Enum.TooltipDataType.Item, function(t) t.__link = "common" end)
+    T.eq(s.lightPair, Tip.AccentLight(), "a common item: the accent, as a Rich card has")
+    show(GameTooltip, Enum.TooltipDataType.Unit, function(t) t.__unit = "mouseover" end)
+    local lo, hi = DaylightUI.Gradients.PaintRGB(DaylightUI.Gradients.KeyFor("mouseover"))
+    T.eq(s.lightPair[1], hi, "a unit: its class or reaction gradient, from the light end")
+    T.eq(s.lightPair[2], lo)
+    T.isnil(s.opts.borderColor, "still a plain border")
+    -- Back to Simple while it's shown: the color returns to the border.
+    show(GameTooltip, Enum.TooltipDataType.Item, function(t) t.__link = "rare" end)
+    DaylightUI:Set("Tooltip", "style", "simple")
+    stub.RunTimers()
+    T.eq(Style.BorderPx(GameTooltip), 3)
+    T.near(s.opts.borderColor[1], 0.3, 1e-6, "Simple: rare's border again")
+    T.falsy(s.tipLight:IsShown(), "and no top line")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("tooltip: Very simple's compare tab is plain with its own top line", function()
+    local Tip = login(function() stub.qualities = { rare = 3 } end)
+    DaylightUI:Set("Tooltip", "style", "verysimple")
+    stub.RunTimers()
+    local tip = CreateFrame("GameTooltip", "ShoppingTooltip1", UIParent)
+    tip.NineSlice = CreateFrame("Frame", nil, tip)
+    tip.CompareHeader = CreateFrame("Frame", nil, tip)
+    Tip.Skin(tip)
+    local hs = Tip.HeaderShell(tip)
+    T.truthy(hs, "the tab is dressed")
+    Tip.Tint(tip, 0.3, 0.5, 1)
+    T.isnil(hs.opts.borderColor, "the tab's border stays plain")
+    T.truthy(hs.tipLight and hs.tipLight:IsShown(), "it gets the line too")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("tooltip: the health bar sits under the tooltip and can be hidden", function()
@@ -956,6 +1068,40 @@ T.test("tooltip: leaving a unit in combat hides its tooltip at once, though its 
     stub.combat = false
 end)
 
+-- Seen by a player: in a fight, a world map icon's tooltip (and a bag item's)
+-- blinked on and off. Every owner reads secret then, so each world cursor
+-- update took it for a world tooltip the mouse had left, and muted it.
+T.test("tooltip: in combat a map pin's tooltip stays, though its owner reads secret", function()
+    login()
+    DaylightUI:Set("Tooltip", "fadeOut", false)
+    stub.RunTimers()
+    _G.C_TooltipInfo = { GetWorldCursor = function() return nil end }
+    stub.units.mouseover = nil
+    stub.combat = true
+    local pin = CreateFrame("Button", nil, UIParent)
+    local getOwner = GameTooltip.GetOwner
+    function GameTooltip:GetOwner() return stub.Secret(self.__owner) end
+    local foci = _G.GetMouseFoci
+    _G.GetMouseFoci = function() return { pin } end
+    GameTooltip:SetOwner(pin, "ANCHOR_RIGHT")
+    GameTooltip:Show()
+    GameTooltip:SetAlpha(1)
+    for _ = 1, 3 do
+        stub.FireEvent("WORLD_CURSOR_TOOLTIP_UPDATE", 0)  -- mobs moving behind the map
+        stub.RunTimers()
+        T.eq(GameTooltip:GetAlpha(), 1, "still shown over the pin")
+    end
+    -- Over the world again, it's the world's tooltip and goes at once.
+    _G.GetMouseFoci = function() return { WorldFrame } end
+    stub.FireEvent("WORLD_CURSOR_TOOLTIP_UPDATE", 0)
+    stub.RunTimers()
+    T.eq(GameTooltip:GetAlpha(), 0, "gone once the mouse is on the world")
+    GameTooltip:GetScript("OnHide")(GameTooltip)
+    _G.GetMouseFoci = foci
+    GameTooltip.GetOwner = getOwner
+    stub.combat = false
+end)
+
 T.test("tooltip: every tooltip the game already made is skinned at load, the buff bar's too", function()
     login(function()
         -- The buff bar's tooltip: the client fills it itself, so no data hook ever sees it.
@@ -1004,6 +1150,11 @@ T.test("tooltip: the aura buttons' tooltip (the client's own) gets our backdrop 
     DaylightUI:Set("Tooltip", "frameStyle.windowAlpha", 0.5)
     stub.RunTimers()
     T.eq(got.centerColor.a, 0.5, "follows the Background opacity setting")
+    -- On the global style it's as thin as the other tooltips, not General's thick window border.
+    DaylightUI:Set("Tooltip", "frameStyle.global", true)
+    DaylightUI:Set("general", "borderPx", 10)
+    stub.RunTimers()
+    T.eq(got.backdropInfo.edgeSize, DaylightUI.Pixel.Px(UIParent, 3), "the tooltips' 3 pixels")
     _G.AuraContainerInbound = nil
 end)
 
@@ -1360,6 +1511,42 @@ T.test("tooltip: short item stats, on out of the box, procs left alone", functio
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Pawn (and stat or price addons like it) fills a hidden tooltip of its own,
+-- owned by UIParent with ANCHOR_NONE and never placed, to read an item's
+-- stats from the game's sentences. Shortened lines there read as no stats.
+T.test("tooltip: another addon's hidden scanning tooltip keeps the game's lines", function()
+    local Tip = login(itemWorld)
+    local Item = Enum.TooltipDataType.Item
+    local scan = CreateFrame("GameTooltip", "PawnPrivateTooltip1", UIParent)
+    scan.NineSlice = CreateFrame("Frame", nil, scan)
+    local at = withLines(scan)
+    local HIT = "Equip: Improves your chance to hit by 1%."
+    local FOOD = "Use: Restores 530 health over 24 sec. Must remain seated while eating."
+    local lines = { "Sword", "+10 Stamina", HIT, FOOD }
+    scan:SetOwner(UIParent, "ANCHOR_NONE")
+    fill(scan, Item, { id = 1001, hyperlink = "sword" }, lines)
+    for i, t in ipairs(lines) do T.eq(at(i):GetText(), t, "line " .. i .. " as the game wrote it") end
+    T.eq(scan:NumLines(), #lines, "no lines added")
+    T.isnil(Tip.Shell(scan), "never skinned: no one sees it")
+    -- The same kind of tooltip placed on the screen is a tooltip people read.
+    local shown = CreateFrame("GameTooltip", "SomeAddonItemTooltip", UIParent)
+    shown.NineSlice = CreateFrame("Frame", nil, shown)
+    local seen = withLines(shown)
+    shown:SetOwner(UIParent, "ANCHOR_NONE")
+    shown:SetPoint("CENTER", UIParent, "CENTER")
+    fill(shown, Item, { id = 1001, hyperlink = "sword" }, { "Sword", HIT })
+    T.truthy(Tip.Shell(shown), "a placed one is skinned")
+    T.truthy(seen(2):GetText() ~= HIT, "and its stats shortened")
+    -- Tooltips the game positions itself (the cursor) have no points either.
+    local cursor = CreateFrame("GameTooltip", "SomeAddonCursorTooltip", UIParent)
+    cursor.NineSlice = CreateFrame("Frame", nil, cursor)
+    local held = withLines(cursor)
+    cursor:SetOwner(UIParent, "ANCHOR_CURSOR")
+    fill(cursor, Item, { id = 1001, hyperlink = "sword" }, { "Sword", HIT })
+    T.truthy(held(2):GetText() ~= HIT, "a cursor tooltip is shortened")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("tooltip: food, drink, potions and bandages in a few words, under the short stats switch", function()
     login(itemWorld)
     local at = withLines(GameTooltip)
@@ -1450,6 +1637,60 @@ T.test("tooltip: the game's money lines wear Daylight UI's coins, and Sell Price
         "Small Furry Paw", "Sell Price: " .. coin(76, "copper"),
     })
     T.eq(at(2):GetText(), "Vendor: " .. W.Money(76), "whatever the other switches")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The game's sell price is the whole stack's (TooltipDataRules.SellPrice prints
+-- lineData.price). Shift shows what one of them sells for, in both looks, and
+-- a quest reward's stack does the same.
+T.test("tooltip: Shift over a stack shows one item's vendor price", function()
+    login(itemWorld)
+    local at = withLines(GameTooltip)
+    local was = { Enum.TooltipDataLineType, C_Item.GetItemInfo, _G.GetQuestItemInfo, _G.IsShiftKeyDown }
+    _G.SELL_PRICE = "Sell Price"
+    Enum.TooltipDataLineType = { SellPrice = 11 }
+    local prices = { potion = 25, sword = 1554 }
+    C_Item.GetItemInfo = function(link)
+        if prices[link] then return link, link, 2, 10, 1, "", "", 20, "", 1, prices[link] end
+    end
+    local shift = false
+    _G.IsShiftKeyDown = function() return shift end
+    local W = DaylightUI.Widgets
+    local coin = function(n, what) return n .. "|A:coin-" .. what .. ":14:14:2:0|a" end
+    local function potions(n)
+        fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1003, hyperlink = "potion",
+            lines = { {}, { type = Enum.TooltipDataLineType.SellPrice, price = 25 * n } } },
+            { "Potion", "Sell Price: " .. coin(25 * n, "copper") })
+    end
+
+    potions(20)
+    T.eq(at(2):GetText(), "Vendor: " .. W.Money(500), "the stack, as the game says")
+    shift = true
+    potions(20)
+    T.eq(at(2):GetText(), "Vendor: " .. W.Money(25) .. " each", "Shift: one of them")
+    T.eq(GameTooltip:NumLines(), 2, "the line changes, none added")
+    potions(1)
+    T.eq(at(2):GetText(), "Vendor: " .. W.Money(25), "a single one has no 'each'")
+    shift = false
+    potions(20)
+    T.eq(at(2):GetText(), "Vendor: " .. W.Money(500), "let go: the stack again")
+
+    -- A quest reward of five potions.
+    GameTooltip.infoList = { { getterName = "GetQuestItem", getterArgs = { "reward", 1 } } }
+    _G.GetQuestItemInfo = function() return "Potion", 1, 5, 1, true, 1003 end
+    fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1003, hyperlink = "potion" }, { "Potion" })
+    T.eq(at(2):GetText(), "Vendor: " .. W.Money(125), "a reward: the five")
+    shift = true
+    fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1003, hyperlink = "potion" }, { "Potion" })
+    T.eq(at(2):GetText(), "Vendor: " .. W.Money(25) .. " each", "a reward with Shift: one")
+    GameTooltip.infoList = nil
+
+    -- A price the game hides keeps the game's line.
+    potions(20)
+    fill(GameTooltip, Enum.TooltipDataType.Item, { id = 1003, hyperlink = "potion",
+        lines = { {}, { type = 11, price = stub.Secret(500) } } }, { "Potion", "Sell Price: " .. coin(500, "copper") })
+    T.eq(at(2):GetText(), "Vendor: " .. W.Money(500), "a secret price: the stack's")
+    Enum.TooltipDataLineType, C_Item.GetItemInfo, _G.GetQuestItemInfo, _G.IsShiftKeyDown = unpack(was, 1, 4)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -1594,10 +1835,12 @@ end)
 -- In a fight (the global cooldown) a macro's lines and colors all read secret,
 -- like a spell's. Its data's lines say which one is the spell's description.
 T.test("tooltip: in a fight a macro's spell description still turns white", function()
-    local was = Enum.TooltipDataLineType
+    local was
     login(function()
         itemWorld()
         Enum.TooltipDataType.Macro = 25
+        -- Kept here, not before login: loading sets up the list again.
+        was = Enum.TooltipDataLineType
         Enum.TooltipDataLineType = { SpellName = 13, SpellDescription = 34 }   -- the game's TooltipInfoSharedDocumentation
     end)
     local at = withLines(GameTooltip)
@@ -1723,12 +1966,14 @@ T.test("tooltip: a recipe's item keeps the game's colors whole, white lines and 
     T.eq(at(6):GetText(), "Equip: Increases healing done by up to 9.")
     T.rgb(at(7).__textColor, { 1, 1, 1 })
     -- a common (white) item: found by the data's item name line
-    Enum.TooltipDataLineType = Enum.TooltipDataLineType or { ItemName = 22 }
+    local was = Enum.TooltipDataLineType
+    Enum.TooltipDataLineType = { ItemName = 22 }
     recipe("Copper Mace", { 1, 1, 1 }, { id = 3, lines = { { type = 22, leftText = "Copper Mace" } } })
     T.rgb(at(2).__textColor, INK.LABEL)
     T.rgb(at(3).__textColor, { 1, 1, 1 }, "a common item's name stays the game's white")
     T.eq(at(5):GetText(), "109 Armor")
     T.rgb(at(5).__textColor, { 1, 1, 1 })
+    Enum.TooltipDataLineType = was
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -1931,6 +2176,98 @@ T.test("tooltip: a finished Questie objective says Complete, dim, with no drop c
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Seen in game: Questie on Forever hides the game's own quest lines on a mob
+-- (a line pre-call, so the game gives them no lineIndex) and adds back only
+-- the quests its database links to that mob. A Forever quest it doesn't know
+-- was gone from the tooltip while the nameplate still said 0/5.
+local function satyrData(lines)
+    local data = { lines = {
+        { type = 2, leftText = "Legashi Satyr", lineIndex = 1 },
+        { type = 0, leftText = "Level 51", lineIndex = 2 },
+    } }
+    for _, l in ipairs(lines) do data.lines[#data.lines + 1] = l end
+    return data
+end
+local SATYR_QUEST = {
+    { type = 17, id = 5535, leftText = "Satyr Slaying!" },
+    { type = 8, leftText = "0/5 Legashi Satyr slain", completed = false },
+    { type = 8, leftText = "Legashi Rogue slain: 2/2", completed = true },
+}
+
+T.test("tooltip: a quest the game names on a mob that nothing drew is put back, once a fill", function()
+    login(itemWorld)
+    local at = withLines(GameTooltip)
+    local Parts, Style = DaylightUI.Win.Parts, DaylightUI.Style
+    local update = GameTooltip:GetScript("OnUpdate")
+    local shows = 0
+    local show = GameTooltip.Show
+    function GameTooltip:Show(...) shows = shows + 1; return show(self, ...) end
+    fill(GameTooltip, Enum.TooltipDataType.Unit, satyrData(SATYR_QUEST), { "Legashi Satyr", "Level 51" })
+    update(GameTooltip, 0.02)
+    T.eq(GameTooltip:NumLines(), 5, "the title and both objectives")
+    T.truthy(at(3):GetText():find("Satyr Slaying!", 1, true), "the quest's title")
+    T.eq(at(4):GetText(), "   " .. Parts.Hex(Style.INK.TEXT) .. "0/5 Legashi Satyr slain|r", "written as Questie's rows")
+    T.truthy(at(5):GetText():find(DaylightUI.L["Complete"], 1, true), "a finished one painted like Questie's")
+    T.eq(shows, 1, "the tooltip re-fits")
+    update(GameTooltip, 0.02)
+    T.eq(GameTooltip:NumLines(), 5, "once a fill")
+    -- A refill puts it back again.
+    fill(GameTooltip, Enum.TooltipDataType.Unit, satyrData(SATYR_QUEST), { "Legashi Satyr", "Level 51" })
+    update(GameTooltip, 0.02)
+    T.eq(GameTooltip:NumLines(), 5, "after a refill too")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("tooltip: a quest Questie or the game already shows is not put back", function()
+    login(itemWorld)
+    withLines(GameTooltip)
+    local update = GameTooltip:GetScript("OnUpdate")
+    -- Questie knows it: its rows land after Daylight UI's post-call, title with its level.
+    fill(GameTooltip, Enum.TooltipDataType.Unit, satyrData(SATYR_QUEST), { "Legashi Satyr", "Level 51" })
+    GameTooltip:AddLine("|cFF40C040[51] Satyr Slaying!|r")
+    GameTooltip:AddLine("   |cFFEEEEEE0/5 Legashi Satyr slain  |cFF999999[100%]|r")
+    update(GameTooltip, 0.02)
+    T.eq(GameTooltip:NumLines(), 4, "Questie's copy stays the only one")
+    -- No Questie: the game drew its own lines (they carry a lineIndex).
+    local drawn = {
+        { type = 17, id = 5535, leftText = "Satyr Slaying!", lineIndex = 3 },
+        { type = 8, leftText = "0/5 Legashi Satyr slain", lineIndex = 4 },
+    }
+    fill(GameTooltip, Enum.TooltipDataType.Unit, satyrData(drawn),
+        { "Legashi Satyr", "Level 51", "Satyr Slaying!", "0/5 Legashi Satyr slain" })
+    update(GameTooltip, 0.02)
+    T.eq(GameTooltip:NumLines(), 4, "the game's own lines stay the only ones")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("tooltip: in a group only your own objectives are put back; secret lines are left", function()
+    login(itemWorld)
+    local at = withLines(GameTooltip)
+    local update = GameTooltip:GetScript("OnUpdate")
+    local me = UnitName("player")
+    fill(GameTooltip, Enum.TooltipDataType.Unit, satyrData({
+        { type = 17, leftText = "Satyr Slaying!" },
+        { type = 18, leftText = me },
+        { type = 8, leftText = "1/5 Legashi Satyr slain" },
+        { type = 18, leftText = "Someone Else" },
+        { type = 8, leftText = "4/5 Legashi Satyr slain" },
+        { type = 17, leftText = "Their Quest Only" },
+        { type = 18, leftText = "Someone Else" },
+        { type = 8, leftText = "0/8 Legashi Hellcaller slain" },
+    }), { "Legashi Satyr", "Level 51" })
+    update(GameTooltip, 0.02)
+    T.eq(GameTooltip:NumLines(), 4, "your quest and your count")
+    T.truthy(at(4):GetText():find("1/5 Legashi Satyr slain", 1, true))
+    -- Under a restriction the lines come secret: nothing is read or added.
+    fill(GameTooltip, Enum.TooltipDataType.Unit, satyrData({
+        { type = 17, leftText = stub.Secret("Satyr Slaying!") },
+        { type = 8, leftText = stub.Secret("0/5 Legashi Satyr slain") },
+    }), { "Legashi Satyr", "Level 51" })
+    update(GameTooltip, 0.02)
+    T.eq(GameTooltip:NumLines(), 2, "secret quest lines are left alone")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- The game menu's performance tooltip is the one micro button tooltip the game
 -- sends to its default corner (MainMenuBarPerformanceBarFrame_OnEnter): every
 -- other one is ANCHOR_RIGHT on its button.
@@ -2073,6 +2410,40 @@ end)
 -- The game hides a tooltip itself (an owner's OnLeave) and it can't be held
 -- open, so a copy of it fades out where it was drawn. Never in combat, never
 -- with Motion off, never when its spots are secret.
+T.test("tooltip: a Very simple ghost keeps its top line and thin border", function()
+    local Tip = login()
+    local G = stub.tooltip.TipGhost
+    DaylightUI:Set("Tooltip", "style", "verysimple")
+    stub.RunTimers()
+    local tip = GameTooltip
+    local line = withLines(tip)
+    tip:Hide()
+    stub.Advance(1)
+    fill(tip, Enum.TooltipDataType.Item, {}, { "Linen Cloth" })
+    tip:Show()
+    function tip:GetLeft() return 400 end
+    function tip:GetTop() return 300 end
+    function tip:GetRect() return 400, 240, 160, 60 end
+    local l1 = line(1)
+    function l1:GetLeft() return 410 end
+    function l1:GetTop() return 290 end
+    function l1:GetWidth() return 80 end
+    function l1:GetHeight() return 14 end
+    stub.Advance(0.02)
+    tip:GetScript("OnUpdate")(tip, 0.02)
+    local d = DaylightUI.Motion.Driver()
+    if d then stub.RunOnUpdate(d, DaylightUI.Motion.NORMAL * 2) end
+    Tip.Tint(tip, 0.9, 0.1, 0.1)
+    tip:Hide()
+    local g = G.Of(tip)
+    T.truthy(g and g:IsShown(), "a ghost")
+    T.isnil(g.shell.opts.borderColor, "a plain border")
+    T.eq(DaylightUI.Style.BorderPx(g.box), 1, "as thin as the tooltip's")
+    T.truthy(g.shell.tipLight and g.shell.tipLight:IsShown(), "with the top line")
+    T.rgb(g.shell.lightPair[2], { 0.9, 0.1, 0.1 }, "in the color the tooltip had")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("tooltip: fades out as a ghost where it was, as the game hides it", function()
     local Tip = login()
     local G = stub.tooltip.TipGhost
@@ -2154,6 +2525,26 @@ T.test("tooltip: fades out as a ghost where it was, as the game hides it", funct
     tip:Hide()
     tip:Show()
     T.falsy(g:IsShown(), "a refill leaves no ghost")
+
+    -- A bag slot refills its tooltip every 0.2 s by hiding and showing it
+    -- again (its SetOwner), the mouse still on the slot: no copy is made at
+    -- all, as copying every line five times a second dropped the frame rate.
+    local slot = CreateFrame("Button", nil, UIParent)
+    up()
+    tip.__owner = slot
+    stub.MouseEnter(slot)
+    local made = 0
+    local show = g.Show
+    g.Show = function(self) made = made + 1; return show(self) end
+    tip:Hide()
+    tip:Show()
+    T.eq(made, 0, "a slot's refill copies nothing")
+    stub.MouseLeave(slot)
+    stub.Advance(0.1)
+    tip:Hide()
+    T.eq(made, 1, "the mouse gone from the slot: the ghost as before")
+    g.Show = nil
+    tip.__owner = nil
 
     up()
     stub.combat = true

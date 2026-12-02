@@ -4,7 +4,7 @@
 local stub = require("stub")
 local K = require("locale_keys")
 
-local ALL = { module = true, actionbars = true, buffs = true, bags = true, nameplates = true, tooltip = true,
+local ALL = { module = true, actionbars = true, buffs = true, bags = true, nameplates = true, tooltip = true, procs = true,
               qol = true, auctionhouse = true, chat = true, infopanel = true, skins = true, quests = true }
 
 local function withLocale(locale, fn)
@@ -126,7 +126,7 @@ T.test("every language draws the options, the setup guide and test mode", functi
     for locale, path in pairs(K.LanguageFiles()) do
         local lines = K.LoadLanguage(path, locale)
         local DUI = stub.Load{ module = true, actionbars = true, buffs = true, bags = true, nameplates = true,
-            tooltip = true, qol = true, auctionhouse = true, chat = true, infopanel = true, skins = true, quests = true,
+            tooltip = true, procs = true, qol = true, auctionhouse = true, chat = true, infopanel = true, skins = true, quests = true,
             locale = function(L) for k, v in pairs(lines) do L[k] = v end end }
         T.eq(DUI.L["Width"], lines["Width"] or "Width", locale .. " is in")
         for id in DUI.Options.Pages() do DUI.OptionsPanel.Show(id) end
@@ -159,6 +159,11 @@ T.test("the key set holds the options' and the guide's own text", function()
     T.truthy(keys["Reset page"], "an L literal")
     T.truthy(keys["Shows a sample of just this frame while you edit it, and every change "
         .. "as you make it. Stays on across pages until you switch it off; combat ends it."], "a split literal")
+    T.truthy(keys["Drop it on a line"], "a tooltip design hint lead")
+    T.truthy(keys[" move the picked piece."], "the tooltip design keys hint")
+    T.truthy(keys["Robe of the Evening Star"], "the tooltip sample item name")
+    T.truthy(keys["Daylight UI's own card, laid out in rows."], "a tooltip looks sample line")
+    T.truthy(keys["Cast, cost and range"], "a tooltip layout piece label")
 end)
 
 T.test("search finds a setting by its shown text and by its English", function()
@@ -244,7 +249,7 @@ end
 
 T.test("pseudo sweep: every options page outside NOT_YET draws only translated text", function()
     local DUI = stub.Load{ module = true, actionbars = true, buffs = true, bags = true, nameplates = true,
-        tooltip = true, qol = true, auctionhouse = true, chat = true, infopanel = true, skins = true, quests = true, locale = pseudo }
+        tooltip = true, procs = true, qol = true, auctionhouse = true, chat = true, infopanel = true, skins = true, quests = true, locale = pseudo }
     local bad = {}
     for id, page in DUI.Options.Pages() do
         if not K.NOT_YET[page.scope] then
@@ -266,7 +271,7 @@ T.test("a picked language reaches text the core reads while loading", function()
     local DUI
     withLocale("deDE", function()
         DUI = stub.Load{ module = true, actionbars = true, buffs = true, bags = true, nameplates = true,
-            tooltip = true, qol = true, auctionhouse = true, chat = true, infopanel = true, skins = true, quests = true,
+            tooltip = true, procs = true, qol = true, auctionhouse = true, chat = true, infopanel = true, skins = true, quests = true,
             before = function() DaylightUIDB = { language = "xxXX" } end,
             locale = function(_, D) D.AddLanguage("xxXX", pseudo) end }
     end)
@@ -293,7 +298,7 @@ end)
 
 T.test("pseudo sweep: every setup guide page draws only translated text", function()
     local DUI = stub.Load{ module = true, actionbars = true, buffs = true, bags = true, nameplates = true,
-        tooltip = true, qol = true, auctionhouse = true, chat = true, infopanel = true, skins = true, quests = true, locale = pseudo }
+        tooltip = true, procs = true, qol = true, auctionhouse = true, chat = true, infopanel = true, skins = true, quests = true, locale = pseudo }
     local I = DUI.Installer
     local bad = {}
     I.Show()
@@ -318,7 +323,7 @@ local WORLD_ALLOW = {
 
 T.test("pseudo sweep: our frames in the world draw only translated text", function()
     local DUI = stub.Load{ module = true, actionbars = true, buffs = true, bags = true, nameplates = true,
-        tooltip = true, qol = true, auctionhouse = true, chat = true, infopanel = true, skins = true, quests = true, locale = pseudo }
+        tooltip = true, procs = true, qol = true, auctionhouse = true, chat = true, infopanel = true, skins = true, quests = true, locale = pseudo }
     local before = {}
     for _, name in ipairs(WORLD_ALLOW) do before[name] = ALLOW[name]; ALLOW[name] = ALLOW[name] or "world sample" end
     DUI.SetTestMode(true)
@@ -462,6 +467,8 @@ T.test("pseudo sweep: the group finder window", function()
         for _, k in ipairs({ "fullName", "fullGuildName", "raceStr", "classStr", "area" }) do allow(w[k]) end
     end
     for i = 1, 4 do allow(_G["GROUP_FINDER_GENERAL_PLAYSTYLE" .. i]) end   -- the game's playstyle words
+    -- The note box's hint is the game's own words, set as its page sets them.
+    for _, k in ipairs({ "DESCRIPTION_OF_YOUR_GROUP", "DESCRIPTION_OF_YOUR_GROUP_MANDATORY", "LFG_AUTHENTICATOR_DESCRIPTION_BOX" }) do allow(_G[k]) end
     -- A member's level and class (the game's class word).
     for _, r in ipairs(LW.Sample()) do
         for _, m in ipairs(r.members) do
@@ -517,7 +524,7 @@ T.test("pseudo sweep: the social window", function()
     for _, a in ipairs(SW.Allies()) do allow(a.characterData.name) end
     allow("Bramblefoot#2231"); allow("Nyx#9810")
     for _, m in ipairs(SW.Roster()) do allow(m[1]); allow(m[1]:match("^(%S+)")) end
-    allow("Molten Core"); allow("Onyxia's Lair")
+    allow("Molten Core"); allow("Onyxia's Lair"); allow("40 Player")
     local bad = {}
     SW.Toggle()
     stub.RunTimers()

@@ -27,6 +27,10 @@ UI.HEADER = 76 -- from the top down to the rule: the title (with its step) and w
 UI.FOOTER = 52
 UI.BUTTON_H = 28 -- footer button height (as in Parts.Footer)
 UI.BANNER_H = 150
+-- A showpiece keeps a row this tall above its banner and pages for the X, so
+-- the window's close never sits on the banner, where it looked like it only
+-- closed the banner.
+UI.X_ROW = 28
 UI.BANNER_CROP = { 0.31, 0.74 } -- the vertical band of the banner shown: the sun and the title, close up
 UI.GLOW_ALPHA = 0.22
 UI.VEIL_ALPHA = 0.45
@@ -135,8 +139,12 @@ end
 -- The banner for the welcome (full) or for a bare page at its own height,
 -- crop and spot: spec = { height, crop = { top, bottom }, shift }, nil for
 -- the welcome's. The sky and the wash span the whole banner.
+-- How far a showpiece's banner and bare pages sit below the window's top.
+function UI.Drop() return handlers and handlers.xRow and UI.X_ROW or 0 end
+
 local function placeBanner(spec)
     local b = frame.banner
+    local d = UI.Drop()
     local crop = spec and spec.crop or UI.BANNER_CROP
     local key = crop[1] .. ":" .. crop[2]
     local sr = b.sunrises[key]
@@ -154,16 +162,16 @@ local function placeBanner(spec)
     sr:ClearAllPoints()
     if spec then
         -- The sky and art fill the banner corner to corner; the window's edge is round it.
-        b:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -12)
-        b:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -12, -12)
+        b:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -12 - d)
+        b:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -12, -12 - d)
         b:SetHeight(spec.height)
         b.back:SetAllPoints(b)
         b.glow:SetAllPoints(b)
         sr:SetSize(spec.height * 2 / (crop[2] - crop[1]), spec.height)
         sr:SetPoint("TOP", b, "TOP", spec.shift or 0, 0)
     else
-        b:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
-        b:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
+        b:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -d)
+        b:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, -d)
         b:SetHeight(UI.BANNER_H)
         local h = UI.BANNER_H - 16
         b.back:SetPoint("TOPLEFT", b, "TOPLEFT", 12, -8)
@@ -174,6 +182,24 @@ local function placeBanner(spec)
         sr:SetPoint("TOP", b, "TOP", 0, -8)
     end
     b.back:SetTexCoord(0, 1, crop[1], crop[2])
+end
+
+-- The highest frame level in the banner's art (its sunrises are made later,
+-- one per crop, so this is read each time, never kept).
+function UI.BannerTop()
+    local top = frame and frame:GetFrameLevel() or 0
+    local b = frame and frame.banner
+    if not b then return top end
+    local parts = { b, b.sky, b.over }
+    for _, sr in pairs(b.sunrises or {}) do
+        parts[#parts + 1] = sr
+        parts[#parts + 1] = sr.front
+        parts[#parts + 1] = sr.clip
+    end
+    for _, part in ipairs(parts) do
+        if type(part) == "table" and part.GetFrameLevel then top = math.max(top, part:GetFrameLevel()) end
+    end
+    return top
 end
 
 local function buildRail()
@@ -251,7 +277,9 @@ local function buildFooter()
     local later = W.Link(f)
     later:SetPoint("LEFT", f, "BOTTOMLEFT", UI.PAD, row)
     later:SetScript("OnClick", function()
-        if frame.laterPage and DUI.OptionsPanel then DUI.OptionsPanel.Show(frame.laterPage) end
+        if not (frame.laterPage and DUI.OptionsPanel) then return end
+        DUI.OptionsPanel.Show(frame.laterPage)
+        if frame.laterKey then DUI.OptionsPanel.JumpTo({ frame.laterKey }) end
     end)
     frame.later = later
     frame.next = W.Button(f, NEXT or L["Next"], UI.BUTTON_H)
@@ -359,7 +387,7 @@ end
 function UI.Open(h)
     if not frame then build() end
     handlers = h or {}
-    frame:SetSize(handlers.width or UI.WIDTH, handlers.height or UI.HEIGHT)
+    frame:SetSize(handlers.width or UI.WIDTH, (handlers.height or UI.HEIGHT) + UI.Drop())
     local s = Style.GetShell(frame)
     if s then
         local a, b = Style.GRADIENT_SHAPE[1], Style.GRADIENT_SHAPE[2]
@@ -456,7 +484,8 @@ end
 -- banner = { height, crop, shift } puts the sunrise over it), rail, veil,
 -- step and total ("Step 2 of 6"), over (a
 -- plugin's name before the step), title, desc,
--- later (an options page for "Change it later"), back (show Back), next
+-- later (an options page for "Change it later"; laterSay = other words for
+-- it, laterKey = a setting on that page to open on), back (show Back), next
 -- (Next's text, nil hides it), dir (1 forward, -1 back).
 function UI.SetPage(page, opts)
     if not frame then build() end
@@ -466,6 +495,11 @@ function UI.SetPage(page, opts)
     frame.rail:SetShown(rail)
     frame.banner:SetShown(banner)
     if banner then placeBanner(not opts.full and opts.banner or nil) end
+    -- A scroll frame clips what it holds, and the client draws those children
+    -- together at the scroll frame's own level: a page's piece on the banner's
+    -- edge (the opening's plaque) can't rise over the banner by its own level,
+    -- and the banner hid half of it. So the page area sits above the banner's art.
+    frame.scroll:SetFrameLevel(banner and UI.BannerTop() + 1 or frame:GetFrameLevel() + 1)
     frame.header:SetShown(not opts.full and not bare)
     frame.footer:SetShown(not opts.full and not bare)
     frame.scroll.bar:SetShown(not bare)
@@ -491,10 +525,12 @@ function UI.SetPage(page, opts)
         top = top + pin:GetHeight() + UI.PIN_GAP
     end
     frame.scroll:ClearAllPoints()
+    local drop = UI.Drop()
     if bare then
-        frame.scroll:SetAllPoints(frame)
+        frame.scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -drop)
+        frame.scroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
     elseif opts.full then
-        frame.scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", UI.PAD, -UI.BANNER_H)
+        frame.scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", UI.PAD, -UI.BANNER_H - drop)
         frame.scroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -UI.PAD, UI.PAD)
     else
         frame.scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", left, -top)
@@ -507,9 +543,9 @@ function UI.SetPage(page, opts)
     say(h.step, step)
     say(h.title, T(opts.title or ""))
     say(h.desc, T(opts.desc or ""))
-    frame.laterPage = opts.later
+    frame.laterPage, frame.laterKey = opts.later, opts.laterKey
     local where = opts.later and DUI.InstallerPages.Where(opts.later)
-    frame.later.SetLabel(where and string.format(L["Change it later: /dui > %s"], where) or "")
+    frame.later.SetLabel(where and (opts.laterSay or string.format(L["Change it later: /dui > %s"], where)) or "")
     frame.later:SetShown(where ~= nil)
     button(frame.back, opts.back == true)
     button(frame.next, opts.next ~= nil)

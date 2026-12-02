@@ -22,11 +22,16 @@ end)
 
 -- The group that opens beside Attributes, by role if known, else by class.
 Stats.ROLE_OPEN = { TANK = "defense", HEALER = "spell", MELEE = "attack" }
--- Damage specs of a caster class that fight in melee: Enhancement and Feral.
-Stats.MELEE_SPECS = { [263] = true, [103] = true }
+-- Damage specs of a caster class that fight in melee: Enhancement, Feral,
+-- Windwalker.
+Stats.MELEE_SPECS = { [263] = true, [103] = true, [269] = true }
 Stats.CLASS_OPEN = { WARRIOR = "attack", ROGUE = "attack", PALADIN = "attack", HUNTER = "ranged", MAGE = "spell",
-    WARLOCK = "spell", PRIEST = "spell", DRUID = "spell", SHAMAN = "spell" }
-Stats.NO_MANA = { WARRIOR = true, ROGUE = true }
+    WARLOCK = "spell", PRIEST = "spell", DRUID = "spell", SHAMAN = "spell",
+    DEATHKNIGHT = "attack", MONK = "attack", DEMONHUNTER = "attack", EVOKER = "spell" }
+Stats.NO_MANA = { WARRIOR = true, ROGUE = true, DEATHKNIGHT = true, DEMONHUNTER = true }
+-- Forever-only sheet rows (hit soft-cap era, expertise, armor pen, Spirit).
+local function foreverOnly() return DUI.Client.Forever() end
+local function retailOnly() return DUI.Client.Retail() end
 
 local isSecret = DUI.IsSecret
 
@@ -103,7 +108,9 @@ end
 local function noRanged() return call("IsRangedWeapon") == false end
 
 -- Forever has a single hit stat for melee, ranged and spells. The API still has
--- four calls, so show the biggest like PaperDollFrame_SetHitChance does.
+-- four calls, so show the biggest like PaperDollFrame_SetHitChance does. On
+-- Retail hit is gone from the sheet; mastery, versatility, leech and avoidance
+-- take its place under Attributes.
 -- The rows and their labels, once the picked language is on.
 DUI.WithLanguage(function()
     local function hitParts()
@@ -116,7 +123,14 @@ DUI.WithLanguage(function()
         return math.max(melee + (main or 0), melee + (off or 0), (ranged or 0) + (rangedMod or 0), (spell or 0) + (spellMod or 0))
     end
     local function hitRow()
-        return { id = "hit", label = L["Chance to hit"], fmt = "%.2f%%", read = hitParts, compute = bestHit, game = "PaperDollFrame_SetHitChance" }
+        return { id = "hit", label = L["Chance to hit"], fmt = "%.2f%%", read = hitParts, compute = bestHit,
+            game = "PaperDollFrame_SetHitChance", skip = function() return not foreverOnly() end }
+    end
+    -- Retail combat ratings (CR_* may be missing in older docs; fall back to the
+    -- live indices from the Midnight paper doll).
+    local CR_VERS_DONE = CR_VERSATILITY_DAMAGE_DONE or 29
+    local function versParts()
+        return call("GetCombatRatingBonus", CR_VERS_DONE), call("GetVersatilityBonus", CR_VERS_DONE)
     end
     -- A pet's own hit is added to its owner's melee and spell hit. Show the bigger.
     local function petHit()
@@ -153,10 +167,11 @@ DUI.WithLanguage(function()
             { id = "haste", label = L["Haste"], fmt = "%.2f%%", read = function() return call("GetMeleeHaste") end, game = "PaperDollFrame_SetHaste", hideAt = 0 },
             -- A percent on Forever. Dual wielding shows both hands, as the game does.
             { id = "expertise", label = L["Expertise"], fmt = "%.2f%%", read = function() return call("GetExpertise") end, show = 1, game = "PaperDollFrame_SetExpertise", gameArg = true,
-              hideAt = 0, skip = dual },
+              hideAt = 0, skip = function() return dual() or not foreverOnly() end },
             { id = "expertise", label = L["Expertise"], fmt = "%.2f%% / %.2f%%", read = function() return call("GetExpertise") end, show = 2, game = "PaperDollFrame_SetExpertise", gameArg = true,
-              skip = function() return not dual() end },
-            { id = "armorpen", label = L["Armor penetration"], fmt = "%.0f", read = function() return call("GetArmorPenetration") end, game = "PaperDollFrame_SetArmorPenetration", hideAt = 0 },
+              skip = function() return not dual() or not foreverOnly() end },
+            { id = "armorpen", label = L["Armor penetration"], fmt = "%.0f", read = function() return call("GetArmorPenetration") end, game = "PaperDollFrame_SetArmorPenetration",
+              hideAt = 0, skip = function() return not foreverOnly() end },
         },
         ranged = {
             { id = "rdmg", label = L["Damage"], fmt = "%.0f - %.0f", game = "PaperDollFrame_SetRangedDamage", skip = noRanged,
@@ -169,7 +184,8 @@ DUI.WithLanguage(function()
             { id = "rcrit", label = L["Critical strike"], fmt = "%.2f%%", read = function() return call("GetRangedCritChance") end, game = "PaperDollFrame_SetCritChance" },
             -- Ranged haste is the weapon's plus the quiver's.
             { id = "rhaste", label = L["Haste"], fmt = "%.2f%%", read = function() return call("GetRangedHaste") end, compute = sum, game = "PaperDollFrame_SetHaste", hideAt = 0 },
-            { id = "rarmorpen", label = L["Armor penetration"], fmt = "%.0f", read = function() return call("GetArmorPenetration") end, game = "PaperDollFrame_SetArmorPenetration", hideAt = 0 },
+            { id = "rarmorpen", label = L["Armor penetration"], fmt = "%.0f", read = function() return call("GetArmorPenetration") end, game = "PaperDollFrame_SetArmorPenetration",
+              hideAt = 0, skip = function() return not foreverOnly() end },
         },
         spell = {
             { id = "sp", label = L["Spell power"], fmt = "%.0f", read = overSchools("GetSpellBonusDamage"), compute = biggest, game = "PaperDollFrame_SetSpellPower" },
@@ -177,7 +193,8 @@ DUI.WithLanguage(function()
             { id = "scrit", label = L["Critical strike"], fmt = "%.2f%%", read = overSchools("GetSpellCritChance"), compute = biggest, game = "PaperDollFrame_SetCritChance" },
             hitRow(),
             { id = "shaste", label = L["Haste"], fmt = "%.2f%%", read = function() return call("UnitSpellHaste", "player") end, game = "PaperDollFrame_SetHaste", hideAt = 0 },
-            { id = "spen", label = L["Spell penetration"], fmt = "%.0f", read = function() return call("GetSpellPenetration") end, game = "PaperDollFrame_SetSpellPenetration", hideAt = 0 },
+            { id = "spen", label = L["Spell penetration"], fmt = "%.0f", read = function() return call("GetSpellPenetration") end, game = "PaperDollFrame_SetSpellPenetration",
+              hideAt = 0, skip = function() return not foreverOnly() end },
             -- The game shows the regen while casting, the one that counts in a fight.
             { id = "regen", label = L["Mana regen"], fmt = L["%.0f every 5 s"], game = "PaperDollFrame_SetManaRegen", read = function() return call("GetManaRegen") end,
               compute = function(_, casting) return math.floor((casting or 0) * 5) end, skip = function() return Stats.NO_MANA[className() or ""] == true end },
@@ -186,7 +203,9 @@ DUI.WithLanguage(function()
             { id = "armor", label = L["Armor"], fmt = "%.0f", show = 1, game = "PaperDollFrame_SetArmor",
               read = function() local base, eff = call("UnitArmor", "player"); return eff, base end,   -- base, effective, real, bonus
               buff = overBase },
-            { id = "defense", label = L["Defense"], fmt = "%.0f", game = "PaperDollFrame_SetDefense", read = function() return call("UnitDefenseSkill", "player") end, compute = sum },
+            { id = "defense", label = L["Defense"], fmt = "%.0f", game = "PaperDollFrame_SetDefense",
+              read = function() return call("UnitDefenseSkill", "player") end, compute = sum,
+              skip = function() return not foreverOnly() end },
             { id = "dodge", label = L["Dodge"], fmt = "%.2f%%", game = "PaperDollFrame_SetDodge", read = function() return call("GetDodgeChance") end, hideAt = 0 },
             { id = "parry", label = L["Parry"], fmt = "%.2f%%", game = "PaperDollFrame_SetParry", read = function() return call("GetParryChance") end, hideAt = 0 },
             { id = "block", label = L["Block"], fmt = "%.2f%%", game = "PaperDollFrame_SetBlock", read = function() return call("GetBlockChance") end, hideAt = 0,
@@ -196,11 +215,13 @@ DUI.WithLanguage(function()
         resistances = {},
     }
 
+    -- Spirit is Forever-only; Retail stops at Intellect (index 4).
     local ATTRIBUTES = { { "str", L["Strength"] }, { "agi", L["Agility"] }, { "sta", L["Stamina"] }, { "int", L["Intellect"] }, { "spi", L["Spirit"] } }
     for i, a in ipairs(ATTRIBUTES) do
         Stats.ROWS.attributes[i] = { id = a[1], label = a[2], fmt = "%.0f", show = 1, game = "PaperDollFrame_SetStat", gameArg = i,
             read = function() local _, total, plus, minus = call("UnitStat", "player", i); return total, plus, minus end,
-            buff = function(_, plus, minus) return buffOf(plus, minus) end }
+            buff = function(_, plus, minus) return buffOf(plus, minus) end,
+            skip = (i == 5) and function() return not foreverOnly() end or nil }
     end
     local function pct(base, rate) return (base or 0) / (rate or 1) * 100 end
 
@@ -239,6 +260,15 @@ DUI.WithLanguage(function()
     local A = Stats.ROWS.attributes
     A[#A + 1] = { id = "health", label = L["Health"], fmt = "%.0f", game = "PaperDollFrame_SetHealth", read = function() return call("UnitHealthMax", "player") end }
     A[#A + 1] = maxPower("player")
+    -- Retail enhancements sit with Attributes so they stay visible with General open.
+    A[#A + 1] = { id = "mastery", label = L["Mastery"], fmt = "%.2f%%", hideAt = 0, skip = function() return not retailOnly() end,
+        read = function() return call("GetMasteryEffect") end, show = 1 }
+    A[#A + 1] = { id = "versatility", label = L["Versatility"], fmt = "%.2f%%", hideAt = 0, skip = function() return not retailOnly() end,
+        read = versParts, compute = sum }
+    A[#A + 1] = { id = "leech", label = L["Leech"], fmt = "%.2f%%", hideAt = 0, skip = function() return not retailOnly() end,
+        read = function() return call("GetLifesteal") end }
+    A[#A + 1] = { id = "avoidance", label = L["Avoidance"], fmt = "%.2f%%", hideAt = 0, skip = function() return not retailOnly() end,
+        read = function() return call("GetAvoidance") end }
     A[#A + 1] = moveSpeed("player")
 
     local RESIST = { { 2, "fire", L["Fire"] }, { 3, "nature", L["Nature"] }, { 4, "frost", L["Frost"] }, { 5, "shadow", L["Shadow"] }, { 6, "arcane", L["Arcane"] } }
@@ -284,15 +314,15 @@ DUI.WithLanguage(function()
         { id = "pet_sp", label = L["Spell power"], fmt = "%.0f", unit = "pet", game = "PaperDollFrame_SetSpellPower",
           read = function() return call("GetPetSpellBonusDamage") end, hideAt = 0 },
         { id = "pet_hit", label = L["Chance to hit"], fmt = "%.2f%%", unit = "pet", game = "PaperDollFrame_SetHitChance",
-          read = petHit, compute = bestPetHit, hideAt = 0 },
+          read = petHit, compute = bestPetHit, hideAt = 0, skip = function() return not foreverOnly() end },
         { id = "pet_crit", label = L["Critical strike"], fmt = "%.2f%%", unit = "pet", game = "PaperDollFrame_SetCritChance",
           read = function() return call("GetPetCritChance") end, compute = biggest, hideAt = 0,
           skip = function() return type(GetPetCritChance) ~= "function" end },
         { id = "pet_haste", label = L["Haste"], fmt = "%.2f%%", unit = "pet", game = "PaperDollFrame_SetHaste",
           read = function() return call("GetPetMeleeHaste"), call("UnitSpellHaste", "pet") end, compute = biggest, hideAt = 0 },
-        -- A pet has its owner's expertise.
+        -- A pet has its owner's expertise (Forever).
         { id = "pet_expertise", label = L["Expertise"], fmt = "%.2f%%", unit = "pet", game = "PaperDollFrame_SetExpertise",
-          read = function() return call("GetExpertise") end, show = 1, hideAt = 0 },
+          read = function() return call("GetExpertise") end, show = 1, hideAt = 0, skip = function() return not foreverOnly() end },
         { id = "pet_dodge", label = L["Dodge"], fmt = "%.2f%%", unit = "pet", game = "PaperDollFrame_SetDodge",
           read = function() return call("GetPetDodgeChance") end, hideAt = 0,
           skip = function() return type(GetPetDodgeChance) ~= "function" end },

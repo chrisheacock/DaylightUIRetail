@@ -11,8 +11,9 @@
 -- the label tan, money as Daylight UI's coins, inline icons cropped, a blank
 -- line a gap.
 --
--- Where they go is a setting: their own area at the bottom of the card after a
--- rule, mixed in with the card's own rows, or not at all.
+-- Where they go on a card is the card's "addons" piece (Rich/Layout.lua): by
+-- default their own area at the bottom after a line, anywhere the player
+-- drags it, or hidden.
 
 local _, ns = ...
 local DUI = DaylightUI
@@ -27,11 +28,16 @@ Foreign.GAP = 4 -- a blank line between two of an addon's lines
 
 local function cfg() return ns.Tooltip.Config() or {} end
 
--- "own" (their own area, the default), "mixed" or "hidden".
-function Foreign.Where()
-    local w = cfg().addonLines
-    if w == "mixed" or w == "hidden" then return w end
-    return "own"
+-- Whether other addons' lines show on a card of this kind (Rich/Layout.lua's
+-- kinds). A card with no layout of its own (a mailbox, a node, anything
+-- else) shows them unless every card hides them.
+function Foreign.Shown(kind)
+    local Layout = ns.RichLayout
+    if kind then return Layout.Shown(kind, "addons") end
+    for _, k in ipairs(Layout.KINDS) do
+        if Layout.Shown(k, "addons") then return true end
+    end
+    return false
 end
 
 local function adapterOn(key)
@@ -273,29 +279,27 @@ end
 -- A card of a fixed width first widens as far as it may (Panel.GROW) to keep
 -- the two on one line: a price under a long label ("Region Market Value Avg")
 -- reads best beside it.
-local function row(p, left, right, rightColor, leftColor)
+-- The most room a card's rows can have inside it: its board's width at the
+-- player's card width, a fixed card widened as far as it may.
+function Foreign.Inner(p)
     local Panel = ns.RichPanel
-    Panel.Row(p, left, right, rightColor, leftColor)
-    local item = p.items[p.count]
-    if not (item and item.kind == "row" and item.value) then return end
-    local lw, rw = item.label:GetStringWidth(), item.value:GetStringWidth()
-    if type(lw) ~= "number" or type(rw) ~= "number" or isSecret(lw) or isSecret(rw) then return end
-    local most = Panel.WIDTH[p.kind] or Panel.WIDTH.other
-    if Panel.FIXED[p.kind] then most = math.floor(most * Panel.GROW) end
-    local inner = most - 2 * (p.padX or Panel.PAD_X)
-    local need = lw + Panel.ROW_GAP_X + rw
-    if need <= inner then
-        item.need = need
-        return
-    end
+    local most = (Panel.WIDTH[p.kind] or Panel.WIDTH.other) * Panel.WidthScale()
+    if Panel.FIXED[p.kind] then most = most * Panel.GROW end
+    return math.floor(most) - 2 * (p.padX or Panel.PAD_X)
+end
+
+-- The row just added, split: its words on a line of their own (none when
+-- blank), the right side under them at the right edge, or wrapped like a
+-- sentence when it's wider than the card on its own (a long list of zones, a
+-- quest's rewards): at the right it ran out past the card's left edge.
+local function split(p, item, left, right, rw, inner, rightColor, leftColor)
+    local Panel = ns.RichPanel
     -- Undo the row: its two texts were the last taken from the pool.
     item.label:Hide()
     item.value:Hide()
     p.used.text = p.used.text - 2
     p.items[p.count], p.count = nil, p.count - 1
     if not Foreign.Blank(left) then Panel.Text(p, left, leftColor) end
-    -- A right side wider than the card on its own (a long list of zones)
-    -- would run past the left edge at the right: it wraps like a sentence.
     if rw > inner then
         Panel.Text(p, right, rightColor)
     else
@@ -303,7 +307,47 @@ local function row(p, left, right, rightColor, leftColor)
         p.items[p.count].need = rw
     end
 end
+
+local function row(p, left, right, rightColor, leftColor)
+    local Panel = ns.RichPanel
+    Panel.Row(p, left, right, rightColor, leftColor)
+    local item = p.items[p.count]
+    if not (item and item.kind == "row" and item.value) then return end
+    local lw, rw = item.label:GetStringWidth(), item.value:GetStringWidth()
+    if type(lw) ~= "number" or type(rw) ~= "number" or isSecret(lw) or isSecret(rw) then return end
+    local inner = Foreign.Inner(p)
+    local need = lw + Panel.ROW_GAP_X + rw
+    if need <= inner then
+        item.need = need
+        return
+    end
+    split(p, item, left, right, rw, inner, rightColor, leftColor)
+end
 Foreign.Row = row
+
+-- A two-sided line of the card's own (an addon's own tooltip, whose lines all
+-- count as the card's: Polestar's quest rows). Its label wraps beside the
+-- right side, unless the right side leaves it too little room ("Leads to"
+-- one word a line) or is wider than the card itself (Polestar's "Choose: ...
+-- · 4,600 XP" with a blank label ran out past the card's left edge): then
+-- it's split as another addon's row is.
+Foreign.LABEL_ROOM = 0.4 -- the share of the room a wrapping label keeps at least
+function Foreign.OwnRow(p, left, right, rightColor, leftColor)
+    local Panel = ns.RichPanel
+    Panel.Row(p, left, right, rightColor, leftColor, nil, nil, true)
+    local item = p.items[p.count]
+    if not (item and item.kind == "row" and item.value) then return end
+    local rw = item.value:GetStringWidth()
+    if type(rw) ~= "number" or isSecret(rw) or isSecret(left) then return end
+    local inner = Foreign.Inner(p)
+    local blank = Foreign.Blank(left)
+    if rw <= inner and (blank or inner - Panel.ROW_GAP_X - rw >= inner * Foreign.LABEL_ROOM) then return end
+    if not blank then
+        local lw = item.label:GetStringWidth()
+        if type(lw) == "number" and not isSecret(lw) and lw + Panel.ROW_GAP_X + rw <= inner then return end
+    end
+    split(p, item, left, right, rw, inner, rightColor, leftColor)
+end
 
 -- One line, repainted. money: the money frame on it, if any.
 function Foreign.Line(p, line, money)
@@ -729,22 +773,21 @@ function Foreign.Blocks(f, taken)
     return f.blocks
 end
 
--- Whether a block goes at this spot: everything where the setting says; a
--- plugin's pieces (Daylight UI's own API) also when other addons are hidden;
--- a quest block not where the card has drawn it with its own quests.
-local function wanted(f, b, spot)
+-- Whether a block is drawn: every one when other addons' lines show; else
+-- only a plugin's pieces (Daylight UI's own API); never a quest block the card
+-- draws with its own quests.
+local function wanted(f, b, all)
     if b.kind == "drop" then return false end
     if b.adapter and b.adapter.quest and f.questsTaken then return false end
-    local where = Foreign.Where()
-    if where == spot then return true end
-    return where == "hidden" and spot == "own" and b.kind == "piece"
+    return all or b.kind == "piece"
 end
 
-function Foreign.Has(p, spot, taken)
+-- Whether there's anything to draw. all: other addons' lines show.
+function Foreign.Has(p, all, taken)
     local f = p.foreign
     if not f then return false end
     for _, b in ipairs(Foreign.Blocks(f, taken)) do
-        if b.kind ~= "gap" and wanted(f, b, spot) then return true end
+        if b.kind ~= "gap" and wanted(f, b, all) then return true end
     end
     return false
 end
@@ -767,22 +810,17 @@ function Foreign.QuestLines(p, taken)
     return notQuest, any
 end
 
--- Draws them at a card's spot: "mixed" (with its own rows, where the card
--- calls it) or "own" (their own area, at the bottom after a rule). Returns
--- whether anything was drawn.
-function Foreign.Place(p, spot, taken)
+-- Draws them where the card puts them. all: other addons' lines show (else
+-- only a plugin's pieces). Returns whether anything was drawn.
+function Foreign.Place(p, all, taken)
     local f = p.foreign
-    if not (f and Foreign.Has(p, spot, taken)) then return false end
+    if not (f and Foreign.Has(p, all, taken)) then return false end
     local Panel = ns.RichPanel
-    if spot == "own" then
-        local last = p.items[p.count]
-        if p.count > 0 and last.kind ~= "rule" then Panel.Rule(p) end
-    end
     local drew, gap, quest = false, false, false
     for _, b in ipairs(f.blocks) do
         if b.kind == "gap" then
             gap = drew
-        elseif wanted(f, b, spot) then
+        elseif wanted(f, b, all) then
             -- A quest block has a rule on each side, as the game's own quests.
             local isQuest = b.adapter ~= nil and b.adapter.quest == true
             if quest and not isQuest then
@@ -808,6 +846,24 @@ function Foreign.Place(p, spot, taken)
         end
     end
     return drew
+end
+
+-- A card's "addons" piece for Rich/Layout.lua. Hidden, it still draws a
+-- Daylight UI plugin's pieces (and the ID line) where the piece sits, so it
+-- decides that itself (keep).
+function Foreign.Part(p, kind, taken)
+    local all = Foreign.Shown(kind)
+    return { keep = true, has = Foreign.Has(p, all, taken), draw = function() Foreign.Place(p, all, taken) end }
+end
+
+-- Other addons' lines at the bottom of a card with no layout of its own,
+-- after a rule.
+function Foreign.Bottom(p)
+    local all = Foreign.Shown()
+    if not Foreign.Has(p, all) then return false end
+    local last = p.items[p.count]
+    if p.count > 0 and last.kind ~= "rule" then ns.RichPanel.Rule(p) end
+    return Foreign.Place(p, all)
 end
 
 -- ---------------------------------------------------------------------

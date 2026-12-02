@@ -50,6 +50,33 @@ Panel.LINE_SPACING = 3 -- between the lines of a wrapped sentence
 
 local panels = setmetatable({}, { __mode = "k" }) -- tooltip -> panel
 
+-- Whether a card switch is on (a missing one is: every one defaults on).
+function Panel.Wants(key)
+    local c = ns.Tooltip.Config()
+    return not (type(c) == "table" and DUI.DB.GetPath(c, key) == false)
+end
+
+-- Compact rows (the "Row spacing" setting): every card's rows and rules
+-- closer together.
+Panel.COMPACT_ROW_GAP, Panel.COMPACT_RULE_GAP = 3, 6
+function Panel.Compact()
+    local c = ns.Tooltip.Config()
+    return type(c) == "table" and c.cardRows == "compact"
+end
+
+-- The cards' width setting (times each kind's own width).
+function Panel.WidthScale()
+    local c = ns.Tooltip.Config()
+    local k = type(c) == "table" and tonumber(c.cardWidth) or 1
+    return math.max(0.8, math.min(1.3, k or 1))
+end
+
+-- The cut corner, unless switched off.
+function Panel.Cut(p)
+    local cut = Panel.Wants("cardCut") and Panel.CUT or 0
+    if Style.GetCut(p) ~= cut then Style.CutShell(p, cut) end
+end
+
 local function W() return DUI.Widgets end
 local function font() return ns.MEDIA and ns.MEDIA.font end
 
@@ -187,6 +214,9 @@ function Panel.For(tip)
     p:EnableMouse(false)
     p:Hide()
     p.tip = tip
+    -- The tooltip's own X (a clicked link) follows the card as it comes and goes.
+    p:HookScript("OnShow", function() ns.Tooltip.PlaceClose(tip, true) end)
+    p:HookScript("OnHide", function() ns.Tooltip.PlaceClose(tip, false) end)
     p.shell = Style.Shell(p, { look = ns.Tooltip.LOOK, cornerPx = 0, noBevel = true, bgAlpha = ns.Tooltip.BackAlpha("rich") })
     Style.CutShell(p, Panel.CUT)
     -- The top light: two pieces, so a quality light can fade out along its
@@ -436,6 +466,56 @@ function Panel.Begin(p, kind, light, fade)
     p.chrome = false
 end
 
+-- The client draws a unit's face only once its model is loaded (a corpse's
+-- often isn't yet when the card is built) and says so with
+-- UNIT_PORTRAIT_UPDATE or PORTRAITS_UPDATED, as the game's unit frames redraw
+-- on both. A shown card's face is drawn again then.
+-- only: the unit an event named; another unit's face leaves the card's alone.
+-- When the two can't be compared (a secret answer), it redraws as before.
+local function sameUnit(a, b)
+    if a == b then return true end
+    local ok, same = pcall(UnitIsUnit, a, b)
+    if not ok then return true end
+    if isSecret(same) then return true end
+    return same == true
+end
+
+function Panel.RedrawPortrait(p, only)
+    if not (p and p:IsShown() and p.tip and p.tip:IsShown()) then return end
+    local head = p.items[1]
+    local unit = head and head.kind == "header" and head.spec and head.spec.portrait
+    if not (unit and head.icon) or isSecret(unit) or UnitExists(unit) ~= true then return end
+    if type(only) == "string" and not isSecret(only) and not sameUnit(only, unit) then return end
+    DUI.SafeCall(SetPortraitTexture, head.icon.art, unit, true)
+end
+
+-- A face the client hasn't drawn yet can come back blank and be ready a moment
+-- later with no event at all. A living unit's card is rebuilt often enough to
+-- pick it up, but nothing rebuilds a corpse's card until it is looted, so its
+-- face stayed blank. The face is asked for again a few times after each card
+-- is built, one timer at a time per card.
+Panel.FACE_RETRY = { 0.1, 0.3, 1, 2.5 }
+
+function Panel.FaceLater(p)
+    p.faceStep = 1
+    if p.faceWaiting then return end
+    -- A card built again while a timer waits starts the steps over from there.
+    local function step()
+        local wait = Panel.FACE_RETRY[p.faceStep]
+        if not wait then
+            p.faceWaiting = nil
+            return
+        end
+        p.faceStep = p.faceStep + 1
+        p.faceWaiting = true
+        C_Timer.After(wait, function()
+            Panel.RedrawPortrait(p)
+            step()
+        end)
+    end
+    step()
+end
+
 -- spec: icon (file or id) or portrait (a unit: its face), iconSize, iconCoords ({ l, r, t, b }, else the
 -- square crop), iconTile ({ lo, hi }: a gradient tile behind it), iconInset
 -- (the art this far inside the tile), iconEdge ({ r, g, b }: an outline and glow),
@@ -450,6 +530,7 @@ function Panel.Header(p, spec)
             -- Square, no round mask: the card cuts its corner itself.
             ic.art:SetTexture(nil)
             DUI.SafeCall(SetPortraitTexture, ic.art, spec.portrait, true)
+            Panel.FaceLater(p)
         else
             ic.art:SetTexture(spec.icon)
         end
@@ -501,9 +582,12 @@ end
 
 -- A label on the left, its value on the right. s: their text size (body);
 -- valueSize lets the value stand out bigger than its label (a sell price).
-function Panel.Row(p, label, value, valueColor, labelColor, s, valueSize)
-    local item = add(p, { kind = "row" })
-    item.label = text(p, s or Style.SIZE.body, labelColor or Style.INK.LABEL)
+-- wrap: a label too long for its room wraps onto more lines instead of being cut
+-- (not a secret one, which can't be measured).
+function Panel.Row(p, label, value, valueColor, labelColor, s, valueSize, wrap)
+    wrap = wrap and type(label) == "string" and not isSecret(label)
+    local item = add(p, { kind = "row", wrap = wrap or nil, words = label })
+    item.label = text(p, s or Style.SIZE.body, labelColor or Style.INK.LABEL, wrap)
     item.label:SetText(label or "")
     if value and value ~= "" then
         item.value = text(p, valueSize or s or Style.SIZE.body, valueColor or Style.INK.VALUE)
@@ -720,7 +804,9 @@ end
 
 local function alignTags(p)
     for _, spot in ipairs(p.tagSpots) do alignTag(p, spot) end
-    p.tagsAt = { p:GetLeft(), p:GetTop() }
+    local at = p.tagsAt or {}
+    at[1], at[2] = p:GetLeft(), p:GetTop()
+    p.tagsAt = at
 end
 
 -- The card moves with its tooltip (with the cursor, a padding that grows it
@@ -931,7 +1017,19 @@ function place.row(p, item, y, inner)
     if item.value then
         item.value:SetPoint("TOPRIGHT", p, "TOPRIGHT", -padX(p), -y)
         local room = inner - widthOf(item.value) - Panel.ROW_GAP_X
-        if widthOf(item.label) > room + 1 then item.label:SetWidth(math.max(1, room)) end
+        if widthOf(item.label) > room + 1 then
+            item.label:SetWidth(math.max(1, room))
+            -- A secret label can't be measured or split into words: it stays cut.
+            if item.wrap and type(item.words) == "string" and not isSecret(item.words) then
+                local sh = item.label:GetStringHeight()
+                if type(sh) == "number" and not isSecret(sh) and sh > h then
+                    h = sh
+                else
+                    local lines = wrappedLines(item.label, item.words, room)
+                    h = lines * h + (lines - 1) * Panel.LINE_SPACING
+                end
+            end
+        end
         -- A bigger value: the label sits on the same baseline, not up at its top.
         local vh = lineHeight(item.value.size, item.value.slot)
         if vh > h then drop, h = vh - h, vh end
@@ -1086,7 +1184,8 @@ function Panel.Finish(p)
     p:SetScale(Panel.Scale())
     local widest = 0
     for i = 1, p.count do widest = math.max(widest, natural(p.items[i])) end
-    local most = Panel.WIDTH[p.kind] or Panel.WIDTH.other
+    local most = (Panel.WIDTH[p.kind] or Panel.WIDTH.other) * Panel.WidthScale()
+    if Panel.Compact() then p.rowGap, p.ruleGap = Panel.COMPACT_ROW_GAP, Panel.COMPACT_RULE_GAP end
     -- Rounded up: a card a fraction short of its widest text cut it with "...".
     local w = math.ceil(math.min(most, math.max(Panel.MIN_W, widest + 2 * padX(p))))
     if Panel.FIXED[p.kind] then
@@ -1105,13 +1204,16 @@ function Panel.Finish(p)
         -- Rows sit ROW_GAP apart; a rule or a gap brings its own room.
         if last and SPACED[item.kind] ~= false and SPACED[last] ~= false then y = y + rowGap end
         item.y = y
-        y = y + place[item.kind](p, item, y, inner)
+        -- Its height, for the Design sample's hotspots (Rich/Design.lua).
+        item.tall = place[item.kind](p, item, y, inner)
+        y = y + item.tall
         last = item.kind
     end
     measuring = nil
     local h = math.floor(y + Panel.PAD_BOTTOM + 0.5)
     p.wantW, p.wantH = w, h
     Panel.Pin(p)
+    Panel.Cut(p)
     alignTags(p)
     -- Where the game puts the tooltip may come a frame later.
     C_Timer.After(0, function() if p:IsShown() then alignTags(p) end end)
@@ -1129,7 +1231,7 @@ function Panel.PaintLight(p)
     local a, b = p.light[1], p.light[2]
     -- A plugin painting the light (API Paint "tooltip", owns "light") colors it.
     if Panel.Owned("light") then return end
-    if not pair then
+    if not pair or not Panel.Wants("cardLight") then
         a:Hide()
         b:Hide()
         return
@@ -1173,7 +1275,7 @@ function Panel.PaintWash(p)
             break
         end
     end
-    if not (c and header and header.kind == "header") then
+    if not (c and header and header.kind == "header") or not Panel.Wants("cardWash") then
         a:Hide()
         b:Hide()
         return
@@ -1213,7 +1315,7 @@ end
 Panel.SWEEP_LIFT = 0.5
 function Panel.Sweep(p, c)
     local M = DUI.Motion
-    if InCombatLockdown() or not (p.lightPair and type(c) == "table" and M.On()) then return end
+    if InCombatLockdown() or not (p.lightPair and type(c) == "table" and M.On() and Panel.Wants("cardLight")) then return end
     local k = Panel.SWEEP_LIFT
     local r, g, b = c[1] + (1 - c[1]) * k, c[2] + (1 - c[2]) * k, c[3] + (1 - c[3]) * k
     local left, right = p.sweep.halves[1], p.sweep.halves[2]
@@ -1266,12 +1368,23 @@ function Panel.FadeBody(p)
     M.AlphaTo(p.body, 1, M.FAST)
 end
 
+-- The padding a fitted card gave the tooltip goes back: right and bottom to
+-- 0, left and top as the game set them.
+local function unpad(p)
+    if not (p.fitTried or p.padded) then return end
+    local tip = p.tip
+    local _, _, l, t = tip:GetPadding()
+    tip:SetPadding(0, 0, tonumber(l) or 0, tonumber(t) or 0)
+end
+
 -- Only the frame (a secret line): no pieces, sized by the game.
 function Panel.Chrome(p)
     Panel.Begin(p, p.kind, p.lightPair, p.lightFade)
     p.chrome = true
-    p.wantW, p.wantH = nil, nil
+    unpad(p)
+    p.wantW, p.wantH, p.padded, p.fitTried = nil, nil, nil, nil
     if p.pinned then Panel.Stretch(p, p.tip) end
+    Panel.Cut(p)
     Panel.PaintLight(p)
     Panel.PaintWash(p)
     p:Show()
@@ -1294,15 +1407,36 @@ function Panel.Fit(p)
     -- The card's size in the tooltip's own units.
     local k = p:GetScale() or 1
     local dw, dh = p.wantW * k - w, p.wantH * k - h
-    if math.abs(dw) < 0.5 and math.abs(dh) < 0.5 then return true end
+    local r, b, l, t = tip:GetPadding()
+    r, b, l, t = tonumber(r) or 0, tonumber(b) or 0, tonumber(l) or 0, tonumber(t) or 0
+    if math.abs(dw) < 0.5 and math.abs(dh) < 0.5 then
+        -- Every frame while it shows: the same table, no garbage.
+        local kept = p.padded
+        if kept then kept[1], kept[2] = r, b else p.padded = { r, b } end
+        return true
+    end
     -- Tried once already this fill and it didn't move: the client won't take
     -- that padding. Leave it rather than ask every frame.
     if p.fitTried and math.abs(p.fitTried[1] - w) < 0.5 and math.abs(p.fitTried[2] - h) < 0.5 then return true end
-    local r, b, l, t = tip:GetPadding()
-    r, b, l, t = tonumber(r) or 0, tonumber(b) or 0, tonumber(l) or 0, tonumber(t) or 0
     tip:SetPadding(r + dw, b + dh, l, t)
     p.fitTried = { w, h }
+    p.padded = { r + dw, b + dh }
     return true
+end
+
+-- The tooltip was hidden and shown again in one frame (an owner's refill
+-- starts with SetOwner, which hides it), and the game cleared its padding on
+-- the way. The client takes a new padding only when it lays the frame out,
+-- so the size read back is still the old one and measuring finds nothing to
+-- fix: the cleared padding would win and draw the tooltip at its bare lines'
+-- size for a frame, its compare tooltips jumping with its edge. The padding it
+-- had goes back first; the fit then corrects it if the content changed.
+function Panel.KeepSize(p)
+    local kept = p and p.padded
+    if not kept then return end
+    local tip = p.tip
+    local _, _, l, t = tip:GetPadding()
+    tip:SetPadding(kept[1], kept[2], tonumber(l) or 0, tonumber(t) or 0)
 end
 
 -- ---------------------------------------------------------------------
@@ -1400,11 +1534,8 @@ end
 function Panel.Release(p)
     if not p then return end
     Panel.Unmute(p)
-    if p.fitTried then
-        local tip = p.tip
-        local _, _, l, t = tip:GetPadding()
-        tip:SetPadding(0, 0, tonumber(l) or 0, tonumber(t) or 0)
-    end
+    -- p.padded stays: a show in the same frame puts it back (Panel.KeepSize).
+    unpad(p)
     p.wantW, p.wantH, p.fitTried = nil, nil, nil
     -- Lent to the tooltip's fading ghost: it hides the card as it hands it back.
     if not ns.TipGhost.Holds(p) then p:Hide() end

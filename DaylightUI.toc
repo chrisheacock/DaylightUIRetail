@@ -13,7 +13,7 @@
 ## Category: DaylightUI
 ## X-Curse-Project-ID: 1712997
 ## X-Wago-ID: n6VYLONd
-## Version: 2.2.7
+## Version: 0.2.0
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## SavedVariables: DaylightUIDB
 ## AddonCompartmentFunc: DaylightUI_OpenOptions
@@ -46,17 +46,22 @@ Health.lua
 Weapons.lua
 Threat.lua
 Interrupt.lua
+Dodges.lua
 Spots.lua
 Dots.lua
 DotsDraw.lua
 PrivateAuras.lua
 Taint.lua
+Watchdog.lua
 BugReport.lua
 PlateReport.lua
 WorldWatch.lua
 Gradients.lua
 BarFx.lua
 BarFxStyles.lua
+BarFxSoft.xml
+BarFxSoft.lua
+BarFxDaybreak.lua
 Movers.lua
 Fade.lua
 FadeUpgrade.lua
@@ -91,6 +96,7 @@ InstallerPlugins.lua
 InstallerLooks.lua
 InstallerDuel.lua
 Welcome.lua
+Clashes.lua
 Profiles.lua
 Alts.lua
 Plugins.lua

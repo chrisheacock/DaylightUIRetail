@@ -9,16 +9,7 @@ local linkTipsOff = function(get) return get("linkTooltips") ~= true end
 local sideOff = function() return not ns.Tabs.SideShown() end
 local noBackground = function(get) return get("panelShown") ~= true end
 local globalLook = function(get) return get("frameStyle.global") ~= false end
--- The border color rows use the same words and choices as the action bars.
-local COLOR_MODE = { shell = "Default", accent = "Accent color", class = "Class color", custom = "One color" }
-local COLOR_MODE_ORDER = { "shell", "accent", "class", "custom" }
-local lookRows = DaylightUI.Options.LookRows("frameStyle", noBackground, nil, {
-    { type = "dropdown", key = "borderColor", label = "Chat border color", values = COLOR_MODE, order = COLOR_MODE_ORDER,
-      desc = "The color of every chat panel's border. The border still lights up in your accent color while you drag a corner to size the chat." },
-    { type = "color", key = "borderCustom", label = "Custom chat border color",
-      desc = "The border color when Chat border color is set to One color.",
-      disabled = function(get) return get("borderColor") ~= "custom" end },
-})
+local lookRows = DaylightUI.Options.LookRows("frameStyle", noBackground)
 
 -- Words and phrases the spam filter hides: an input to add one, then a row per
 -- word with an X.
@@ -470,9 +461,22 @@ ns.OPTIONS = { pages = {
         } },
         { label = "Chat bubbles", items = {
             { type = "toggle", key = "bubbles", label = "Chat bubbles",
-              desc = "Daylight UI look for speech bubbles (say, yell, party). Instances keep the game's bubbles, since addons can't change them there." },
+              desc = "Daylight UI look for speech bubbles (say, yell, emotes, party, raid). Instances keep the game's bubbles, since addons can't change them there." },
             { type = "slider", key = "bubbleSize", label = "Chat bubble text size", min = 6, max = 24, step = 1, unit = "px",
               desc = "Text size in speech bubbles. Applies from the next bubble.",
+              disabled = function(get) return get("bubbles") ~= true end },
+            { type = "slider", key = "bubbleBand", label = "Accent line", min = 0, max = 8, step = 1, unit = "px",
+              desc = "The accent colored line along the bottom of a speech bubble. 0 takes it away.",
+              disabled = function(get) return get("bubbles") ~= true end },
+            { type = "dropdown", key = "bubbleColor", label = "Accent line color",
+              values = { accent = "Accent", class = "Speaker's class" }, order = { "accent", "class" },
+              desc = "Speaker's class colors each bubble's line by who is talking. Characters you can't see the class of, and NPCs, keep the accent.",
+              disabled = function(get) return get("bubbles") ~= true or get("bubbleBand") == 0 end },
+            { type = "slider", key = "bubbleAlpha", label = "Bubble background", min = 0.3, max = 1, step = 0.05, unit = "%",
+              desc = "How solid the dark background of a speech bubble is. Lower lets the world show through.",
+              disabled = function(get) return get("bubbles") ~= true end },
+            { type = "toggle", key = "bubbleCut", label = "Cut corner",
+              desc = "The bottom-right corner of a speech bubble is cut off, like Daylight UI's tooltip cards. Off gives four square corners.",
               disabled = function(get) return get("bubbles") ~= true end },
         } },
         { label = "Message colors", desc = "The same colors as in the game's chat settings: a change shows in every chat tab.",

@@ -419,13 +419,15 @@ T.test("loot feed: background, border and its color follow the settings", functi
     loot("You receive loot: " .. FANG .. ".")
     local r = live(F)[1]
     T.isnil(r.shell.opts.borderColor, "our border by default")
-    DaylightUI:Set("QoL", "lootFeedBorderColor", "quality")
+    DaylightUI:Set("QoL", "lootFeedFrame.borderColor", "quality")
     T.isnil(r.shell.opts.borderColor, "a border color comes with the feed's own look")
     DaylightUI:Set("QoL", "lootFeedFrame.global", false)
+    DaylightUI:Set("QoL", "lootFeedFrame.borderColor", "quality")
     T.near(r.shell.opts.borderColor[2], select(2, DaylightUI.Win.Parts.QualityColor(2)), 0.001, "the item's quality")
-    DaylightUI:Set("QoL", "lootFeedBorderColor", "custom")
-    DaylightUI:Set("QoL", "lootFeedBorderCustom", { 0.1, 0.9, 0.2 })
-    T.eq(r.shell.opts.borderColor[2], 0.9, "the player's own")
+    DaylightUI:Set("QoL", "lootFeedFrame.borderColor", "custom")
+    DaylightUI:Set("QoL", "lootFeedFrame.borderCustom", { 0.1, 0.9, 0.2 })
+    T.isnil(r.shell.opts.borderColor, "no highlight: the shell's own Border color")
+    T.near(select(2, r.shell.border.LEFT:GetVertexColor()), 0.9, 0.001, "the player's own")
     DaylightUI:Set("QoL", "lootFeedBack", false)
     DaylightUI:Set("QoL", "lootFeedFrame.borderAlpha", 0)
     T.truthy(r.shell.opts.noBackground)
@@ -459,10 +461,12 @@ T.test("loot feed: angled ends can be turned off (straight ribbons, narrower)", 
     local r = live(F)[1]
     T.truthy(DaylightUI.Style.GetSlant(r).cut > 0, "angled by default")
     local w = r:GetWidth()
-    DaylightUI:Set("QoL", "lootFeedSlant", false)
+    DaylightUI:Set("QoL", "lootFeedLeft", false)
+    DaylightUI:Set("QoL", "lootFeedRight", false)
     T.eq(DaylightUI.Style.GetSlant(r).cut, 0, "straight ends")
     T.truthy(r:GetWidth() < w, "no room kept for the cut")
-    DaylightUI:Set("QoL", "lootFeedSlant", true)
+    DaylightUI:Set("QoL", "lootFeedLeft", true)
+    DaylightUI:Set("QoL", "lootFeedRight", true)
     T.truthy(DaylightUI.Style.GetSlant(r).cut > 0, "angled again")
 end)
 
@@ -473,14 +477,15 @@ T.test("loot feed: angled on one end only, either side, the other straight", fun
     local Style = DaylightUI.Style
     local w = r:GetWidth()
     T.eq(Style.GetSlant(r).side, "both", "both ends by default")
-    DaylightUI:Set("QoL", "lootFeedSlantSide", "right")
+    DaylightUI:Set("QoL", "lootFeedLeft", false)
     local sl = Style.GetSlant(r)
     T.eq(sl.side, "right", "the right end alone"); T.isnil(sl.under, "top corner out, as in the pair")
     T.truthy(r:GetWidth() < w, "no room kept for the straight end")
-    DaylightUI:Set("QoL", "lootFeedSlantSide", "left")
+    DaylightUI:Set("QoL", "lootFeedLeft", true)
+    DaylightUI:Set("QoL", "lootFeedRight", false)
     sl = Style.GetSlant(r)
     T.eq(sl.side, "left"); T.eq(sl.under, "left", "leaning under, as in the pair")
-    DaylightUI:Set("QoL", "lootFeedSlantSide", "both")
+    DaylightUI:Set("QoL", "lootFeedRight", true)
     T.eq(Style.GetSlant(r).side, "both")
     T.near(r:GetWidth(), w, 0.5, "as wide as before")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
@@ -734,4 +739,54 @@ T.test("loot feed log: its options are on the loot page, the clear button and fa
     DaylightUI:Set("QoL", "lootFeedStyle", "log")
     T.falsy(DaylightUI.Options.IsHidden(page, clear))
     T.falsy(DaylightUI.Options.IsHidden(page, fade))
+end)
+
+T.test("bar ends: each loot feed end leans either way on its own; the menus show the shape, mirrored too", function()
+    local F = login()
+    loot("You receive loot: " .. FANG .. ".")
+    local r = live(F)[1]
+    local Style, O = DaylightUI.Style, DaylightUI.Options
+    local page = O.GetPage("QoL.loot")
+    local rows = {}
+    for _, g in ipairs(page.groups) do
+        for _, it in ipairs(g.items) do rows[it.label] = it end
+    end
+    local left, right = rows["Loot feed left end"], rows["Loot feed right end"]
+    T.truthy(left and right, "two end menus")
+    T.eq(O.Get(page, left), "slash", "/--/ by default: parallel ends")
+    T.eq(O.Get(page, right), "slash")
+    T.truthy(O.IsDefault(page, left))
+    -- \--/ : the left end turned round.
+    O.Set(page, left, "backslash")
+    local sl = Style.GetSlant(r)
+    T.eq(sl.side, "both"); T.isnil(sl.under, "both ends top corner out")
+    T.eq(DaylightUI:Get("QoL", "lootFeedFlipLeft"), true)
+    -- /--\
+    O.Set(page, left, "slash")
+    O.Set(page, right, "backslash")
+    T.eq(Style.GetSlant(r).under, "both")
+    -- Mirrored, the feed's lean turns round and the menus say so.
+    O.Set(page, right, "slash")
+    DaylightUI:Set("QoL", "lootFeedFlip", true)
+    settle()
+    T.eq(O.Get(page, left), "backslash"); T.eq(O.Get(page, right), "backslash")
+    T.eq(Style.GetSlant(live(F)[1]).under, "right")
+    O.Set(page, left, "straight")
+    T.eq(Style.GetSlant(live(F)[1]).side, "right")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("loot feed: the Slant angle leans the ribbons' ends, on ribbons already showing", function()
+    local F = login()
+    loot("You receive loot: " .. FANG .. ".")
+    local r = live(F)[1]
+    local Pixel = DaylightUI.Pixel
+    T.near(DaylightUI.Style.GetSlant(r).cut, Pixel.Snap(r, F.ROW_H * 0.4), 1e-6, "40% by default, as ever")
+    DaylightUI:Set("QoL", "lootFeedAngle", 1)
+    T.near(DaylightUI.Style.GetSlant(live(F)[1]).cut, Pixel.Snap(r, F.ROW_H), 1e-6, "100% on the ribbon already up")
+    loot("You receive loot: " .. FANG .. ".")
+    for _, row in ipairs(live(F)) do
+        T.near(DaylightUI.Style.GetSlant(row).cut, Pixel.Snap(row, F.ROW_H), 1e-6, "and on the next one")
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

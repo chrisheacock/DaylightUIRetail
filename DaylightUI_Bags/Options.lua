@@ -309,26 +309,12 @@ ns.OPTIONS = { pages = {
               desc = "The bag's picture, name and free slots above the search box. When off, the search box sits at the top with a small bank button next to the close button, and you drag the window by any empty spot." },
             { type = "toggle", key = "autoStack", label = "Stack items when the bag opens", disabled = off,
               desc = "Opening your bag fills up part stacks of the same item (15 and 5 Linen Cloth become 20), so no slot is wasted. Not in combat, or while you trade or have the mailbox or auction house open." },
-            { type = "toggle", label = "Clean up toward the end", disabled = off,
-              desc = "The game's own setting: Clean Up packs your items into the last slots of your bags, so the empty slots sit at the top and what you loot next shows up in front of them. Best in the Grid view.",
-              -- The game names it the other way round: right to left is its
-              -- normal fill from the first slot, so toward the end is that flag off.
-              get = function()
-                  local get = C_Container and C_Container.GetSortBagsRightToLeft
-                  return type(get) == "function" and get() == false
-              end,
-              set = function(v)
-                  local set = C_Container and C_Container.SetSortBagsRightToLeft
-                  if type(set) == "function" then set(v ~= true) end
-                  -- Not one of Daylight UI's settings, so tell the options window directly.
-                  DUI.Fire("SettingChanged", "Bags", "sortRightToLeft", v)
-              end },
+            { type = "toggle", key = "sortToEnd", label = "Clean up toward the end", disabled = off,
+              desc = "Clean Up packs your items into the last slots of your bags and bank, so the empty slots sit at the top and what you loot next shows up in front of them. Best in the Grid view." },
             { type = "toggle", key = "reagentMerged", label = "Mix profession bag with other bags", disabled = off,
               desc = "Profession bag slots follow your other bags' slots. When off, they get their own section below a thin line." },
             { type = "toggle", key = "showKeyring", label = "Show keyring", disabled = off,
               desc = "Your keyring's slots, in their own section at the end of the bag. When off, keys stay on the keyring, out of sight. The key on the bag slots bar does the same." },
-            { type = "toggle", key = "compareItems", label = "Compare with what you wear", disabled = off,
-              desc = "An item's tooltip in your bags and bank shows the gear you have on beside it. When off, only while you hold Shift." },
             { type = "dropdown", key = "emptySlots", label = "Empty slots", disabled = off,
               values = { all = "Every empty slot", grouped = "One tile with the count" }, order = { "all", "grouped" },
               desc = "Every empty slot shows on its own, or each section shows one tile with the free count on it. Drop an item on the tile to put it there." },
@@ -349,6 +335,8 @@ ns.OPTIONS = { pages = {
               desc = "Shows the game's small gold coin on gray items, like the default bags." },
             { type = "toggle", key = "markCheapJunk", label = "Mark the cheapest junk", disabled = off,
               desc = "A small dot on the bottom left corner of the gray item worth the least, so when your bag is full you know what to throw away. Its tooltip says what it sells for." },
+            { type = "toggle", key = "questDone", label = "Mark quest items no quest needs", disabled = off,
+              desc = "A quest item no quest in your log asks for, or the starter of a quest you've done, fades with a small check. Search done to find them." },
             { type = "toggle", key = "itemTreeMarks", label = "Show ItemTree's marks", disabled = off, hidden = noItemTree,
               desc = "A small dot on the top right corner from ItemTree: green to keep, gold to sell, the accent to open or use now. Search keep, sell, usenow or needed to find them." },
         } },

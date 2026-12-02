@@ -435,6 +435,27 @@ T.test("craft: a tab casts its profession's spell, so Herbalism's Gardening open
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- A tab whose click opened its profession casts nothing on the next click, even
+-- with the mouse still on it.
+T.test("craft: a second click on the tab just picked keeps the window open", function()
+    local ns = load()
+    local f = open(ns)
+    local cook = f.tabs[2]
+    cook.GetLeft, cook.GetBottom = function() return 560 end, function() return 500 end
+    cook:GetScript("OnEnter")(cook)
+    local b = _G.DaylightUICraftTab
+    T.eq(b:GetAttribute("spell"), 2550, "the caster is over Cooking")
+    stub.Key(stub.SecureClick, b, "LeftButton", false)
+    frame(20)
+    T.eq(f.title:GetText(), "Cooking")
+    stub.Key(stub.SecureClick, b, "LeftButton", false)
+    frame(20)
+    T.eq(#PW.Calls("CastSpell"), 1, "cast once")
+    T.truthy(DaylightUI.Win.IsOpen(f), "still open")
+    T.eq(f.title:GetText(), "Cooking")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("craft: in a fight a tab still opens a profession by its skill line", function()
     local ns = load()
     local f = open(ns)
@@ -1485,21 +1506,133 @@ local function shiftClick(f, shift)
     _G.IsModifiedClick = was
 end
 
+-- The game's modified clicks (IsModifiedClick with its Forever defaults from
+-- Bindings_Camelot.xml, HandleModifiedItemClick from ItemButtonTemplate.lua),
+-- with the keys held in `held` (SHIFT, CTRL).
+local function gameClicks(held)
+    local was = { _G.IsModifiedClick, _G.HandleModifiedItemClick }
+    local keys = { CHATLINK = "SHIFT", DRESSUP = "CTRL", COMPAREITEMS = "SHIFT", RECIPEWATCHTOGGLE = "SHIFT" }
+    local g = { dressed = {} }
+    _G.IsModifiedClick = function(k)
+        if k == nil then return held.SHIFT == true or held.CTRL == true end
+        return held[keys[k] or ""] == true
+    end
+    _G.HandleModifiedItemClick = function(link)
+        if not link then return false end
+        if IsModifiedClick("CHATLINK") and ChatFrameUtil and ChatFrameUtil.InsertLink(link) then return true end
+        if IsModifiedClick("DRESSUP") then g.dressed[#g.dressed + 1] = link; return true end
+        return false
+    end
+    function g.Done() _G.IsModifiedClick, _G.HandleModifiedItemClick = was[1], was[2] end
+    return g
+end
+
 T.test("craft: Shift-click on a recipe, an enchant too, puts the recipe's link in the open chat box", function()
     local profs = PW.Sample()
     profs[1].recipes[2].enchant = true
     local ns = load({ profs = profs })
     open(ns)
     local chat = fakeChat(true)
-    local was = _G.IsModifiedClick
-    _G.IsModifiedClick = function(k) return k == "CHATLINK" end
+    local g = gameClicks({ SHIFT = true })
     for _, b in ipairs(shown(page(ns).list.stack, "lineSpec")) do
         local r = b.lineSpec.recipe
         if r and r.id == 102 then b.lineSpec.onClick(b) end
     end
-    _G.IsModifiedClick = was
+    g.Done()
     chat.Done()
     T.truthy(chat.inserted[1] and chat.inserted[1]:find("Henchant:102", 1, true), "the enchant's link")
+end)
+
+-- The game's list (Blizzard_ProfessionsRecipeList.lua): a modified click goes to
+-- HandleModifiedItemClick with the recipe's link; when nothing took it, Shift
+-- (RECIPEWATCHTOGGLE) tracks or untracks the recipe. A modified click never picks.
+T.test("craft: Shift-click with no chat box tracks the recipe, Ctrl-click tries it on, neither picks", function()
+    local ns = load()
+    open(ns)
+    T.eq(ns.Window.Picked(), 102)
+    local chat = fakeChat(false)
+    local g = gameClicks({ SHIFT = true })
+    ns.List.lines[101]:Click()
+    g.Done()
+    T.eq(ns.Window.Picked(), 102, "Shift-click didn't pick it")
+    local calls = PW.Calls("SetRecipeTracked")
+    T.eq(calls[1] and calls[1][1], 101, "tracked, the game's way")
+    T.eq(calls[1] and calls[1][2], true)
+    g = gameClicks({ CTRL = true })
+    ns.List.lines[101]:Click()
+    g.Done()
+    chat.Done()
+    T.eq(ns.Window.Picked(), 102, "Ctrl-click didn't pick it")
+    T.truthy(g.dressed[1] and g.dressed[1]:find("Henchant:101", 1, true), "the recipe's link went to the game")
+    T.eq(#PW.Calls("SetRecipeTracked"), 1, "Ctrl doesn't track")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The game's result icon (Blizzard_ProfessionsRecipeSchematicForm.lua) redraws its
+-- tooltip every frame, so Shift compares the made item with what you wear, and its
+-- click hands the made item's link to HandleModifiedItemClick (Shift links it,
+-- Ctrl tries it on). A recipe result tooltip's data isn't an item's own in this
+-- fake (a guess at why a player saw no compare): the compare must use the made item.
+T.test("craft: Shift compares the made item on a recipe row and the recipe's result, pressed mid-hover too", function()
+    local ns = load()
+    open(ns)
+    local shift, data, compared = false, nil, {}
+    local shop = { shown = false }
+    function shop:IsShown() return self.shown end
+    function shop:Hide() self.shown = false end
+    local was = { _G.GameTooltip, _G.GameTooltip_ShowCompareItem, _G.C_TooltipComparison, _G.TooltipUtil, _G.IsModifiedClick }
+    local owner
+    _G.GameTooltip = { shoppingTooltips = { shop },
+        SetOwner = function(_, o) owner = o end, GetOwner = function() return owner end,
+        IsOwned = function(_, o) return owner == o end, Show = function() end, Hide = function() owner = nil end,
+        SetRecipeResultItem = function() data = { type = "recipe" } end,
+        SetHyperlink = function(_, l) data = { type = "item", hyperlink = l } end,
+        SetItemByID = function(_, id) data = { type = "item", hyperlink = "|Hitem:" .. id .. "|h" } end,
+        GetPrimaryTooltipData = function() return data end }
+    _G.C_TooltipComparison = { CompareItem = function(item)
+        compared[#compared + 1] = item.hyperlink
+        shop.shown = true
+    end }
+    -- The game's: only an item's own tooltip data has something to compare.
+    _G.GameTooltip_ShowCompareItem = function(t)
+        local d = t:GetPrimaryTooltipData()
+        if d and d.type == "item" and d.hyperlink then C_TooltipComparison.CompareItem({ hyperlink = d.hyperlink }, t) end
+    end
+    _G.TooltipUtil = nil
+    _G.IsModifiedClick = function(k) return shift and (k == "COMPAREITEMS" or k == nil) end
+    local function hover(b, what)
+        compared = {}
+        shift = false
+        b:GetScript("OnEnter")(b)
+        T.eq(#compared, 0, what .. ": no compare without Shift")
+        T.eq(type(b.UpdateTooltip), "function", what .. ": the game's tooltip timer has something to call")
+        shift = true
+        b:UpdateTooltip()
+        T.truthy(compared[1] and compared[1]:find("Hitem:9101", 1, true), what .. ": Shift pressed mid-hover compares the hood")
+        shift = false
+        b:UpdateTooltip()
+        T.falsy(shop.shown, what .. ": letting go of Shift takes it away")
+        b:GetScript("OnLeave")(b)
+    end
+    hover(ns.List.lines[101], "a recipe row")
+    ns.List.lines[101]:Click()
+    frame(10)
+    local top = shown(page(ns).recipe.stack, "lineSpec")[1]
+    T.eq(top.lineSpec.recipe.id, 101)
+    hover(top, "the recipe's result")
+    _G.GameTooltip, _G.GameTooltip_ShowCompareItem, _G.C_TooltipComparison, _G.TooltipUtil, _G.IsModifiedClick =
+        was[1], was[2], was[3], was[4], was[5]
+    local g = gameClicks({ CTRL = true })
+    top:Click()
+    g.Done()
+    T.truthy(g.dressed[1] and g.dressed[1]:find("Hitem:9101", 1, true), "Ctrl-click on the result tries the hood on")
+    local chat = fakeChat(true)
+    g = gameClicks({ SHIFT = true })
+    top:Click()
+    g.Done()
+    chat.Done()
+    T.truthy(chat.inserted[1] and chat.inserted[1]:find("Hitem:9101", 1, true), "Shift-click links the made item")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("craft: Shift-click on the profession's name puts its link in the open chat box", function()
@@ -1906,4 +2039,112 @@ T.test("craft: without SkillUp Forever, no SkillUp link", function()
     frame(3)
     open(ns)
     T.falsy(ns.Spells.row.skillup:IsShown())
+end)
+
+T.test("craft: long chip words (Spanish) wrap to more rows inside the list, and the list starts under them", function()
+    stub.Load({ before = PW.world(), locale = function(L)
+        L["Skill-ups"], L["Have materials"] = "Aumentos de habilidad", "Componentes disponibles"
+        L["Profit"], L["Slot"] = "Beneficio", "Ranura"
+    end })
+    local ns = stub.craft
+    open(ns)
+    local list = page(ns).list
+    list.profit:Show()   -- as with Auction House prices known
+    ns.List.LayoutChips(list)
+    local W = DaylightUI.Widgets
+    local width, lowest = list:GetWidth(), 0
+    for _, key in ipairs({ "skill", "mats", "profit", "slot" }) do
+        local b = list[key]
+        T.truthy(b:IsShown(), key .. " shows")
+        local _, _, _, x, y = b:GetPoint(1)
+        T.truthy(x + b:GetWidth() <= width - ns.List.EDGE, key .. " stays inside the list")
+        lowest = math.max(lowest, -y + W.CHIP_HEIGHT)
+    end
+    T.truthy(lowest > ns.List.CHIPS_Y + W.CHIP_HEIGHT, "they took more than one row")
+    local sf, top = list.stack.scroll, nil
+    for i = 1, sf:GetNumPoints() do
+        local point, _, _, _, y = sf:GetPoint(i)
+        if point == "TOPLEFT" then top = y end
+    end
+    T.truthy(top and -top >= lowest, "the recipes start under the last row of chips")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Speed: what a bag change and item info cost while the window is open.
+
+-- How many recipes the list reads from the game while `work` runs.
+local function recipeReads(work)
+    local TS = C_TradeSkillUI
+    local real, n = TS.GetRecipeInfo, 0
+    TS.GetRecipeInfo = function(...) n = n + 1; return real(...) end
+    work()
+    TS.GetRecipeInfo = real
+    return n
+end
+
+T.test("craft speed: bags moving only count again; no recipe is read again", function()
+    local ns = load()
+    open(ns)
+    local reads = recipeReads(function()
+        PW.SetBag(2589, 6)
+        frame(3)
+    end)
+    T.eq(reads, 0, "the counts are read in place")
+    T.eq(ns.List.lines[104].value:GetText(), "3", "and the count still follows")
+end)
+
+T.test("craft speed: a bag change that moves no count redraws nothing", function()
+    local ns = load()
+    open(ns)
+    local renders, render = 0, ns.List.Render
+    ns.List.Render = function(...) renders = renders + 1; return render(...) end
+    PW.SetBag(9999, 1)   -- something no recipe uses
+    frame(3)
+    ns.List.Render = render
+    T.eq(renders, 0)
+end)
+
+T.test("craft speed: item info for an item the list doesn't wait for reads nothing; a loading name is read", function()
+    local hidden = true
+    local ns = load()
+    local real = C_Item.GetItemNameByID
+    C_Item.GetItemNameByID = function(id, ...)
+        if hidden and id == 2589 then return nil end
+        return real(id, ...)
+    end
+    open(ns)
+    T.truthy(not (ns.List.lines[104].sub:GetText() or ""):find("Linen Cloth", 1, true), "Linen Cloth hasn't loaded")
+    hidden = false
+    stub.FireEvent("GET_ITEM_INFO_RECEIVED", 2589, true)
+    frame(3)
+    T.truthy((ns.List.lines[104].sub:GetText() or ""):find("Linen Cloth", 1, true), "it loads: read again")
+    ns.Data.unloaded = false   -- everything shown has loaded now
+    local reads = recipeReads(function()
+        for i = 1, 5 do stub.FireEvent("GET_ITEM_INFO_RECEIVED", 50000 + i, true) end
+        frame(3)
+    end)
+    C_Item.GetItemNameByID = real
+    T.eq(reads, 0, "someone else's item: nothing read")
+end)
+
+T.test("craft speed: the tracked panel ignores item info unless a name is loading, and uses the cached schematic", function()
+    local ns = load({ tracked = { 101 } })
+    DaylightUI.questsOwnTracker = true
+    ns.Track.Fill()
+    frame(10)
+    local TS = C_TradeSkillUI
+    local fills, fill = 0, ns.Track.Fill
+    ns.Track.Fill = function(...) fills = fills + 1; return fill(...) end
+    local schematics, real = 0, TS.GetRecipeSchematic
+    TS.GetRecipeSchematic = function(...) schematics = schematics + 1; return real(...) end
+    for i = 1, 5 do stub.FireEvent("GET_ITEM_INFO_RECEIVED", 50000 + i, true) end
+    frame(3)
+    T.eq(fills, 0, "nothing tracked waits for item info")
+    PW.SetBag(2321, 1)
+    frame(3)
+    ns.Track.Fill, TS.GetRecipeSchematic = fill, real
+    T.eq(fills, 1, "the bags change: one draw")
+    T.eq(schematics, 0, "a schematic never changes: read once")
+    T.eq(ns.Track.holder.mats[2].count:GetText(), "1 / 2", "the count follows")
+    DaylightUI.questsOwnTracker = nil
 end)

@@ -12,10 +12,18 @@ local Engine = ns.Engine
 
 
 -- Game menu: its dialog border (a separate frame) and header art go;
--- Kit.Window puts the title in the title row.
-Engine.Window({ key = "gamemenu", pack = "system", frame = "GameMenuFrame", hide = { ".Border" },
-    after = function(Kit, f)
+-- Kit.Window puts the title in the title row. The menu isn't protected and is
+-- often opened mid-fight, so it's dressed in combat too. Its buttons come from a
+-- pool the game fills on OnShow and again on OnEvent while it's open (store and
+-- trial changes), so a button made then is dressed as well.
+local menuEvents = false
+Engine.Window({ key = "gamemenu", pack = "system", frame = "GameMenuFrame", hide = { ".Border" }, combat = true,
+    after = function(Kit, f, again)
         if type(f.Header) == "table" then Kit.Strip(f.Header) end
+        if not menuEvents and again then
+            menuEvents = true
+            f:HookScript("OnEvent", function() again() end)
+        end
     end })
 Engine.Window({ key = "addons", pack = "system", frame = "AddonList", watch = true })
 -- The macro window, dressed quietly like the confirm boxes below. With the
@@ -1008,7 +1016,8 @@ end
 -- Whether the quest text the map shares with the game's quest window was last
 -- shown on the map (QuestInfo_Display moves it to whichever window shows a quest).
 local questTextOnMap = false
-local function questDetails(Kit)
+local function questDetails(Kit, host)
+    host = host or _G.WorldMapFrame
     local qm = _G.QuestMapFrame
     local d = type(qm) == "table" and qm.DetailsFrame
     if type(d) ~= "table" then return end
@@ -1020,7 +1029,7 @@ local function questDetails(Kit)
     local back = d.BackFrame
     if type(back) == "table" then
         Kit.Strip(back)
-        Kit.Button(back.BackButton)
+        Kit.Button(back.BackButton, host)
     end
     for _, key in ipairs({ "AbandonButton", "ShareButton", "TrackButton" }) do
         local b = d[key]
@@ -1032,7 +1041,7 @@ local function questDetails(Kit)
                 if Kit.Kind(r) == "Texture" and r ~= b:GetHighlightTexture() then Kit.Hide(r) end
             end
         end
-        Kit.Button(b)
+        Kit.Button(b, host)
     end
     local sf = d.ScrollFrame
     if type(sf) == "table" then Kit.ScrollBar(sf.ScrollBar) end
@@ -1103,28 +1112,32 @@ Engine.Window({ key = "worldmap", pack = "system", frame = "WorldMapFrame", auto
                 if o ~= filter and (k == "DropdownButton" or ((k == "Button" or k == "Frame") and arrow)) then Kit.Dropdown(o) end
             end
         end
+        -- Everything inside the map is dressed quietly, with the map as host:
+        -- the game shows, hides and enables these pieces inside its own opening of
+        -- the map, before it places the quest pins, and a script of ours on one
+        -- left that tainted (blocked in a fight).
         local toggle = f.SidePanelToggle
         if type(toggle) == "table" then
-            Kit.PageButton(toggle.CloseButton, "left")
-            Kit.PageButton(toggle.OpenButton, "right")
+            Kit.PageButton(toggle.CloseButton, "left", f)
+            Kit.PageButton(toggle.OpenButton, "right", f)
         end
         local qm = _G.QuestMapFrame
         if type(qm) == "table" then
             Kit.Hide(qm.Background)
             Kit.Hide(qm.VerticalSeparator)
             for _, key in ipairs({ "QuestsTab", "EventsTab", "MapLegendTab" }) do
-                Kit.SideTab(qm[key], nil, Kit.SIDE_TAB_CROP)
+                Kit.SideTab(qm[key], nil, Kit.SIDE_TAB_CROP, nil, f)
             end
             local qs = _G.QuestScrollFrame
             if type(qs) == "table" then
                 Kit.Hide(qs.BorderFrame)
                 if type(qs.Contents) == "table" then Kit.Hide(qs.Contents.Separator) end
-                Kit.EditBox(qs.SearchBox)
+                Kit.EditBox(qs.SearchBox, f)
                 Kit.ScrollBar(qs.ScrollBar)
                 questHeaders(Kit, qs.Contents)
                 questCount(Kit, qs)
             end
-            questDetails(Kit)
+            questDetails(Kit, f)
         end
         if not mapHooked then
             mapHooked = true
@@ -1226,10 +1239,15 @@ local function menuText(r)
     r:SetFontObject(menuFontObject(size))
     r:SetTextColor(cr, cg, cb, ca)
 end
+-- Checked every frame while a menu shows, so its lists are reused (Kit.ListIn).
+local fontRegions, fontChildren = {}, {}
 local function menuFonts(frame, depth)
     if menuFontsBlocked then return end
     if type(frame) ~= "table" or not frame.GetRegions or (frame.IsForbidden and frame:IsForbidden()) then return end
-    for _, r in ipairs({ frame:GetRegions() }) do
+    local listIn = ns.Kit.ListIn
+    local regions, nr = listIn(fontRegions, depth, frame:GetRegions())
+    for i = 1, nr do
+        local r = regions[i]
         if r.GetObjectType and r:GetObjectType() == "FontString" then
             if not pcall(menuText, r) then
                 menuFontsBlocked = true
@@ -1238,7 +1256,8 @@ local function menuFonts(frame, depth)
         end
     end
     if depth > 0 and frame.GetChildren then
-        for _, c in ipairs({ frame:GetChildren() }) do menuFonts(c, depth - 1) end
+        local children, nc = listIn(fontChildren, depth, frame:GetChildren())
+        for i = 1, nc do menuFonts(children[i], depth - 1) end
     end
 end
 local MENU_CHEVRON = DUI.MEDIA .. "ui-chevron.png"
@@ -1432,6 +1451,13 @@ end
 -- role: "radio" the chosen one, "marker" a raid-target row, "title" a heading.
 local function menuInk(fs, role)
     local r, g, b = fs:GetTextColor()
+    -- A row showing a secret (a name in a dungeon) reads its color back as
+    -- secret: its color can't be judged, so only the row's role decides.
+    if isSecret(r) or isSecret(g) or isSecret(b) then
+        if role == "radio" then Style.InkText(fs, "pop")
+        elseif role == "marker" then Style.InkText(fs, "TEXT") end
+        return
+    end
     if menuGray(r, g, b) then return end
     if role == "radio" then Style.InkText(fs, "pop"); return end
     if role == "title" then
@@ -1496,17 +1522,23 @@ local function dressEntry(frame)
         if region.GetObjectType and region:GetObjectType() == "FontString" then menuInk(region, role) end
     end
 end
+local artChildren, artRegions = {}, {}
 local function menuArtBack(menu)
     local holder = menuShell[menu]
     if not menu.GetChildren then return false end
-    for _, child in ipairs({ menu:GetChildren() }) do
+    local listIn = ns.Kit.ListIn
+    local children, nc = listIn(artChildren, 1, menu:GetChildren())
+    for c = 1, nc do
+        local child = children[c]
         if child ~= holder and child.GetRegions and not (child.IsForbidden and child:IsForbidden()) then
             local tick = child.leftTexture2
             if menuShown(tick) and tick.GetTexture and not menuOurFile(tick, MENU_TICK) then
                 local kind = menuSelectKind(tick)
                 if kind == "check" or kind == "radio" then return true end
             end
-            for _, tex in ipairs({ child:GetRegions() }) do
+            local regions, nr = listIn(artRegions, 1, child:GetRegions())
+            for r = 1, nr do
+                local tex = regions[r]
                 if tex.GetObjectType and tex:GetObjectType() == "Texture"
                     and tex ~= child.leftTexture1 and tex ~= child.leftTexture2 and tex.GetTexture then
                     if menuIsHighlight(child, tex) then
@@ -1553,6 +1585,15 @@ local function placeMenuShell(menu, holder)
     holder:SetAllPoints(menu)
     holder:Show()
 end
+local function menuTick(self, elapsed)
+    local menu = self.menu
+    if menu.IsShown and not menu:IsShown() then self:Hide(); return end
+    menuFonts(menu, 5)
+    self.wait = self.wait + (elapsed or 0)
+    if self.wait < 0.1 then return end
+    self.wait = 0
+    if menuArtBack(menu) then requestMenu(menu) end
+end
 local function dressMenu(Kit, menu)
     if type(menu) ~= "table" or not menu.GetRegions or (menu.IsForbidden and menu:IsForbidden()) then return end
     Kit.Strip(menu)
@@ -1570,14 +1611,8 @@ local function dressMenu(Kit, menu)
     -- line or raid icon coming back (ten times a second is quicker than the eye).
     -- The font is checked every frame, or the game's wider text would flash.
     holder.wait = 0
-    holder:SetScript("OnUpdate", function(self, elapsed)
-        if menu.IsShown and not menu:IsShown() then self:Hide(); return end
-        menuFonts(menu, 5)
-        self.wait = self.wait + (elapsed or 0)
-        if self.wait < 0.1 then return end
-        self.wait = 0
-        if menuArtBack(menu) then requestMenu(menu) end
-    end)
+    holder.menu = menu
+    holder:SetScript("OnUpdate", menuTick)
     menuFonts(menu, 5)
     if menu.GetChildren then
         for _, child in ipairs({ menu:GetChildren() }) do

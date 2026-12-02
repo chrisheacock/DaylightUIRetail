@@ -117,6 +117,61 @@ T.test("dots: a French client reads its own tooltips and spell names", function(
     stub.spells = SPELLS
 end)
 
+-- The French client can write its seconds "12 s" and put a no-break space
+-- after a number; Immolation and Corruption then read as no DoT at all, while
+-- the English client worked.
+T.test("dots: French Corruption and Immolation in every wording the client uses", function()
+    local _, Dots = world()
+    Dots.UseLocale("frFR")
+    local NB = "\194\160"
+    local cases = {
+        { "Corrompt la cible et lui inflige 40 points de dégâts d’Ombre en 12 sec.", 40, SHADOW, 12 },
+        { "Corrompt la cible et lui inflige 40 points de dégâts d’Ombre en 12 s.", 40, SHADOW, 12 },
+        { "Corrompt la cible et lui inflige 40" .. NB .. "points de dégâts d’Ombre en 12" .. NB .. "s.", 40, SHADOW, 12 },
+        { "Brûle l’ennemi et lui inflige 8 points de dégâts de feu, puis 15 points supplémentaires de dégâts de feu en 15 sec.", 15, 4, 15 },
+        { "Brûle l’ennemi et lui inflige 8" .. NB .. "points de dégâts de Feu, puis 15" .. NB .. "points supplémentaires de dégâts de Feu en 15" .. NB .. "s.", 15, 4, 15 },
+    }
+    for i, c in ipairs(cases) do
+        local total, school, dur = Dots.Parse(c[1])
+        T.eq(total, c[2], "case " .. i .. ": the DoT's damage")
+        T.eq(school, c[3], "case " .. i .. ": its school")
+        T.eq(dur, c[4], "case " .. i .. ": its length")
+    end
+    -- Immolation's upfront hit is read too, so its ticks can be learned.
+    T.eq(Dots.Upfront(cases[4][1]), 8, "the hit before the DoT")
+    T.eq(Dots.Upfront(cases[5][1]), 8, "with no-break spaces")
+    T.eq(Dots.Upfront("Brûle l’ennemi et lui inflige 9 à 12 points de dégâts des Arcanes, puis 12 points de dégâts des Arcanes supplémentaires en 9 s."), 10.5, "a range")
+    T.eq(Dots.Upfront(cases[1][1]), 0, "Corruption has none")
+    -- A language with no hit pattern of its own still says it can't tell.
+    Dots.UseLocale("deDE")
+    T.isnil(Dots.Upfront("Verbrennt den Feind und verursacht 8 Punkt(e) Feuerschaden und weitere 15 Punkt(e) Feuerschaden im Verlauf von 15 Sek."))
+    Dots.UseLocale("enUS")
+end)
+
+-- A French warlock casting Immolation and Plaie d'agonie, worded as Forever's
+-- own French tooltips (top ranks; Agony ramps up, so it keeps its back-loaded ticks).
+T.test("dots: a French warlock's Immolation and Plaie d'agonie show and tick down", function()
+    local _, Dots = world()
+    local NB = "\194\160"
+    stub.spells = {
+        [IMMOLATE] = { name = "Immolation", desc = "Brûle l’ennemi et lui inflige 158" .. NB .. "points de dégâts de feu, puis 275" .. NB .. "points supplémentaires de dégâts de feu en 15" .. NB .. "s." },
+        [AGONY] = { name = "Plaie d'agonie", desc = "Afflige la cible d’une plaie d’agonie qui lui inflige 552 points de dégâts d’ombre en 24 sec. Les dégâts sont progressifs et sont plus importants avec le temps. La cible ne peut être victime que d’une plaie par démoniste à la fois." },
+    }
+    Dots.UseLocale("frFR")
+    T.eq(Dots.Upfront(stub.spells[IMMOLATE].desc), 158, "Immolation's hit")
+    cast(AGONY)
+    T.eq(Dots.Left("target"), 552, "Plaie d'agonie shows")
+    for _ = 1, 4 do tick(2); hit(23, SHADOW) end
+    T.eq(Dots.Left("target"), 460, "its light ticks go first")
+    Dots.Forget()
+    cast(IMMOLATE); hit(158, 4)
+    T.eq(Dots.Left("target"), 275, "Immolation shows its DoT, not its hit")
+    tick(3); hit(55, 4)
+    T.eq(Dots.Left("target"), 220, "and ticks down")
+    Dots.UseLocale("enUS")
+    stub.spells = SPELLS
+end)
+
 -- Spanish and Portuguese clients, worded as the classic tooltips on Wowhead
 -- (the Spanish Corruption line is also the one a player reported).
 local SPANISH = {
@@ -271,6 +326,10 @@ T.test("dots: a Russian client reads its own tooltips", function()
     T.eq((Dots.Parse(RUSSIAN[AGONY].desc)), 84, "Curse of Agony names its total last")
     T.eq((Dots.Parse(RUSSIAN[1822].desc)), 39, "Rake's bleed")
     T.eq(select(2, Dots.Parse(RUSSIAN[14914].desc)), 2, "Holy")
+    -- Earth Shock's hit, then a 2 sec school lockout in the next sentence.
+    T.isnil(Dots.Parse("Мгновенно поражает цель ударом, нанося 21–24 ед. урона от сил природы. Кроме того, прерывает произнесение заклинаний и не дает применять заклинания этой школы в течение 2 сек."),
+        "a lockout in the next sentence is no DoT")
+    T.eq((Dots.Parse("Наносит противнику 25 ед. урона от огня и еще 28 ед. урона от огня в течение 12 сек.")), 28, "Flame Shock's burn")
     Dots.UseLocale("enUS")
 end)
 
@@ -555,6 +614,46 @@ T.test("dots: with GUIDs hidden, a hit on your target's target asks no plate", f
     end)
     T.isnil(Dots.KeyOf("targettarget"), "a chained token can't be told apart")
     stub.units.targettarget = nil
+    stub.SetRestriction("Map", false)
+    _G.C_NamePlate = nil
+end)
+
+T.test("dots: with GUIDs hidden, a hit on an arena token asks no plate", function()
+    local _, Dots = world()
+    hiddenGUIDs()
+    stub.units.arena2 = stub.units.target
+    cast(COR)
+    tick(3)
+    local before, errors = Dots.Left("target"), #stub.errors
+    T.noerror(function()
+        stub.FireEvent("UNIT_COMBAT", "arena2", "WOUND", "", stub.Secret(9), SHADOW)
+    end)
+    T.isnil(Dots.KeyOf("arena2"), "an arena token can't be told apart")
+    T.eq(Dots.Left("target"), before, "the hit is dropped")
+    T.eq(#stub.errors, errors, tostring(stub.errors[errors + 1]))
+    stub.units.arena2 = nil
+    stub.SetRestriction("Map", false)
+    _G.C_NamePlate = nil
+end)
+
+T.test("dots: with GUIDs hidden, a token the plate lookup refuses is reported and dropped", function()
+    local _, Dots = world()
+    hiddenGUIDs()
+    _G.C_NamePlate = { GetNamePlateForUnit = function(unit)
+        if unit == "boss1" then error("bad argument #1 to 'get' (unit token not allowed)", 2) end
+    end }
+    stub.units.boss1 = stub.units.target
+    cast(COR)
+    tick(3)
+    local before, errors = Dots.Left("target"), #stub.errors
+    T.noerror(function()
+        stub.FireEvent("UNIT_COMBAT", "boss1", "WOUND", "", stub.Secret(9), SHADOW)
+    end)
+    T.eq(Dots.Left("target"), before, "the hit is dropped")
+    T.eq(#stub.errors, errors + 1, "the refusal is reported once")
+    T.truthy(tostring(stub.errors[errors + 1]):find("unit token not allowed", 1, true))
+    T.isnil(Dots.KeyOf("boss1"))
+    stub.units.boss1 = nil
     stub.SetRestriction("Map", false)
     _G.C_NamePlate = nil
 end)
@@ -1033,22 +1132,75 @@ T.test("dots draw: the veil hangs off the fill's moving edge and grows back into
     T.truthy(veil:DoesClipChildren(), "never past the bar's start when lethal")
 end)
 
-T.test("dots draw: an angled fill angles both ends of the veil, and its line leans", function()
+-- The veil is a band of the fill as thick as the damage left, both its ends
+-- leaning like the fill's edge. Its back end is a wedge behind the band (as
+-- the heal and shield bars do it), so the line where the damage stops leans
+-- back from the band, never out past the fill's edge. Pushed forward instead,
+-- the line stood a whole cut ahead of the shade and, with little damage left,
+-- out on the bar's empty part (seen in game).
+T.test("dots draw: an angled fill leans the veil's back end and its line back into the fill", function()
     local DUI, Dots = world()
     local _, b = bar()
+    -- The usual lean: the top corner ahead (/ on the right).
     DUI.Style.AngleFill(b, "right", 6)
     local veil = Dots.NewVeil(b)
     Dots.LayoutVeil(veil, b, false)
-    local masks = veil.bar:GetStatusBarTexture().__masks or {}
-    T.eq(#masks, 2, "the fill's edge plus the trail at the damage's end")
+    local tex = veil.bar:GetStatusBarTexture()
+    local masks = tex.__masks or {}
+    T.eq(#masks, 1, "the band wears the fill's edge only: nothing cut off its back")
     T.eq(masks[1], DUI.Style.GetFillMask(b))
+    -- The line's bottom moves back along the cut, its top stays on the band's back.
     local off = veil.edge.__vertexOffsets
-    T.eq(off[1][1], 6); T.eq(off[3][1], 6)
-    -- A square fill: no masks, and the line upright again.
+    T.eq(off[1][1], 0); T.eq(off[3][1], 0)
+    T.eq(off[2][1], -6, "the line's bottom leans back into the fill"); T.eq(off[4][1], -6)
+    -- The wedge sits behind the band, a cut wide, cut by the same line.
+    local w = veil.wedge
+    T.truthy(w and w:IsShown(), "a wedge fills the band's back end")
+    local p, rel, rp = w:GetPoint(1)
+    T.eq(p, "TOPRIGHT"); T.eq(rel, tex); T.eq(rp, "TOPLEFT")
+    T.eq(w:GetWidth(), 6)
+    local wm = w.__masks or {}
+    T.eq(#wm, 2, "its own cut plus the fill's edge, so a little damage stays inside the fill")
+    T.eq(wm[1].__texture, DUI.Style.SlantImage(true, "right", false))
+    T.eq(wm[2], DUI.Style.GetFillMask(b))
+    -- A square fill: no masks, no wedge, the line upright again.
     DUI.Style.AngleFill(b, nil, 0)
     Dots.LayoutVeil(veil, b, false)
-    T.eq(#(veil.bar:GetStatusBarTexture().__masks or {}), 0)
-    T.eq(veil.edge.__vertexOffsets[1][1], 0)
+    T.eq(#(tex.__masks or {}), 0)
+    T.eq(veil.edge.__vertexOffsets[2][1], 0)
+    T.falsy(w:IsShown())
+end)
+
+T.test("dots draw: a flipped fill edge flips the veil's back end and its line", function()
+    local DUI, Dots = world()
+    local _, b = bar()
+    -- The fill's edge leans under: its bottom corner is ahead (\ on the right).
+    DUI.Style.AngleFill(b, "right", 6, true)
+    local veil = Dots.NewVeil(b)
+    Dots.LayoutVeil(veil, b, false)
+    T.eq((veil.wedge.__masks or {})[1].__texture, DUI.Style.SlantImage(true, "right", true))
+    -- Now the line's top moves back, its bottom stays.
+    local off = veil.edge.__vertexOffsets
+    T.eq(off[1][1], -6); T.eq(off[3][1], -6)
+    T.eq(off[2][1], 0); T.eq(off[4][1], 0)
+    -- Back to the usual lean: bottom back again, top in place.
+    DUI.Style.AngleFill(b, "right", 6)
+    Dots.LayoutVeil(veil, b, false)
+    off = veil.edge.__vertexOffsets
+    T.eq(off[1][1], 0); T.eq(off[2][1], -6)
+end)
+
+T.test("dots draw: a fill growing left leans the veil's line back to the right", function()
+    local DUI, Dots = world()
+    local _, b = bar()
+    b:SetReverseFill(true)
+    DUI.Style.AngleFill(b, "left", 6)
+    local veil = Dots.NewVeil(b)
+    Dots.LayoutVeil(veil, b, true)
+    local off = veil.edge.__vertexOffsets
+    T.eq(off[1][1], 0); T.eq(off[2][1], 6, "back is to the right on a fill growing left")
+    local p, rel, rp = veil.wedge:GetPoint(1)
+    T.eq(p, "TOPLEFT"); T.eq(rel, veil.bar:GetStatusBarTexture()); T.eq(rp, "TOPRIGHT")
 end)
 
 T.test("dots draw: the skull rides the end of a long bar in a small window", function()
@@ -1181,4 +1333,76 @@ T.test("dots: a failed or interrupted cast stops hearing at once", function()
         T.eq(reads, 0, event .. ": the send is dropped, no hits read")
     end
     T.isnil(Dots.Left("target"))
+end)
+
+-- Counts the description readings a piece of work makes.
+local function readsDuring(Dots, work)
+    local parse, upfront, n = Dots.Parse, Dots.Upfront, 0
+    Dots.Parse = function(...) n = n + 1; return parse(...) end
+    Dots.Upfront = function(...) n = n + 1; return upfront(...) end
+    local ok, err = pcall(work)
+    Dots.Parse, Dots.Upfront = parse, upfront
+    if not ok then error(err, 0) end
+    return n
+end
+
+T.test("dots: a cast that can't matter (a direct hit, a heal) reads no description", function()
+    local _, Dots = world()
+    cast(686)
+    cast(139)
+    local n = readsDuring(Dots, function()
+        for _ = 1, 5 do cast(686); cast(139) end
+    end)
+    T.eq(n, 0, "Shadow Bolt and Renew, cast again: nothing read")
+    T.isnil(Dots.Left("target"))
+end)
+
+T.test("dots: a DoT cast again with the same description reads it once; a new text is read again", function()
+    local _, Dots = world()
+    local was = SPELLS[COR].desc
+    cast(COR)
+    T.eq(Dots.Left("target"), 40)
+    local n = readsDuring(Dots, function()
+        for _ = 1, 5 do cast(COR) end
+    end)
+    T.eq(n, 0, "the same Corruption five times: read from the first time")
+    T.eq(Dots.Left("target"), 40, "and still drawn the same")
+    SPELLS[COR].desc = "Corrupts the target, causing 60 Shadow damage over 12 sec."
+    n = readsDuring(Dots, function() cast(COR) end)
+    SPELLS[COR].desc = was
+    T.truthy(n >= 1, "a new rank's text is read")
+    T.eq(Dots.Left("target"), 60, "and drawn by it")
+end)
+
+T.test("dots: a finisher's reading is kept per combo point count", function()
+    local _, Dots = world()
+    stub.comboPoints = 3
+    cast(RIP)
+    T.eq(Dots.Left("target"), 90, "three points")
+    stub.comboPoints = 5
+    cast(RIP)
+    T.eq(Dots.Left("target"), 138, "five points: its own reading")
+    stub.comboPoints = 3
+    local n = readsDuring(Dots, function() cast(RIP) end)
+    T.eq(n, 0, "three points again: kept")
+    T.eq(Dots.Left("target"), 90)
+    stub.comboPoints = nil
+end)
+
+T.test("dots: ticks landing in many instants make no new records once warmed up", function()
+    local _, Dots = world()
+    local H = require("helpers")
+    cast(COR)
+    cast(IMMOLATE)
+    local nine = stub.Secret(9) -- one secret for every hit, so the test makes none of its own
+    local function hits()
+        stub.Advance(0.001)
+        stub.FireEvent("UNIT_COMBAT", "target", "WOUND", "", nine, SHADOW)
+        stub.FireEvent("UNIT_COMBAT", "target", "WOUND", "", nine, SHADOW)
+        stub.FireEvent("UNIT_COMBAT", "target", "WOUND", "", nine, 4)
+    end
+    for _ = 1, 20 do hits() end
+    local kb = H.garbageMadeBy(hits, 200)
+    T.truthy(kb < 4, string.format("600 secret hits over 200 instants made %.2f KB", kb))
+    T.truthy(Dots.Left("target") ~= nil, "the DoTs are still up")
 end)

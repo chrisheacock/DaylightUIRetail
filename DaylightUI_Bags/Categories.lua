@@ -71,7 +71,7 @@ Cat.TESTS = {
     consumable = K.consumable,
     weapon = K.weapon,
     armor = K.armor,
-    reagent = function(f) return f.classID == C.reagent end,   -- not the search keyword's meaning (includes trade goods)
+    reagent = ns.Search.ClassReagent,   -- not the search keyword's meaning (includes trade goods)
     tradegoods = K.tradegoods,
     recipe = K.recipe,
     ammo = function(f) return f.classID == C.projectile end,
@@ -896,8 +896,9 @@ end
 -- Assigning
 
 -- Facts about the item in a slot, for grouping.
-function Cat.Facts(bag, slot, info)
-    local f = ns.Search.Facts(bag, slot, info)
+-- into: a table to fill again instead of a new one (Layout.Groups keeps one per slot).
+function Cat.Facts(bag, slot, info, into)
+    local f = ns.Search.Facts(bag, slot, info, nil, into)
     f.itemID = info.itemID
     f.link = info.hyperlink
     f.count = info.stackCount or 1

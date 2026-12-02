@@ -234,6 +234,169 @@ T.test("action bars: the totem bar is moved without running the game's Edit Mode
     T.near(mc:GetScale(), 0.8, nil, "at the bar's size")
 end)
 
+-- The game's bar runs past its last button. Measured in game (2.4.0): bar 1801.7 to
+-- 2031.7, buttons 1804.7 (summon) to 2006.7 (recall), all 30 wide.
+T.test("action bars: the totem bar's backdrop fits its buttons, not the game's wider bar", function()
+    loginShaman()
+    local Tot = stub.actionbars.Totems
+    local holder = stub.actionbars.Bars.holders.totem
+    local recall = MultiCastRecallSpellButton or CreateFrame("Button", "MultiCastRecallSpellButton", MultiCastActionBarFrame)
+    -- The fake game doesn't place frames, so each edge is the real one, moved with the stand-in.
+    local function at(f, left, w, bottom, h)
+        function f:GetLeft() return left + (Tot.standX or 0) end
+        function f:GetRight() return left + w + (Tot.standX or 0) end
+        function f:GetBottom() return bottom + (Tot.standY or 0) end
+        function f:GetTop() return bottom + h + (Tot.standY or 0) end
+    end
+    stub.RunTimers()
+    at(Tot.stand, 1801.67, 230, 100, 36)
+    at(MultiCastSummonSpellButton, 1804.67, 30, 103, 30)
+    for i = 1, 4 do at(_G["MultiCastActionButton" .. i], 1842.67 + (i - 1) * 32, 30, 103, 30) end
+    at(recall, 1976.67, 30, 103, 30)
+    for i = 5, 12 do _G["MultiCastActionButton" .. i]:Hide() end
+    DaylightUI:Set("ActionBars", "bars.totem.size", 100)
+    stub.RunTimers()
+    T.near(holder:GetWidth(), 202, 0.01, "from the summon button's left to the recall button's right")
+    T.near(holder:GetHeight(), 30, 0.01, "as tall as the buttons")
+    T.near(Tot.standX, 11, 0.01, "the buttons sit in the middle of the holder")
+    -- Laid out again, it stays put.
+    DaylightUI:Set("ActionBars", "bars.totem.size", 100.0001)
+    DaylightUI:Set("ActionBars", "bars.totem.size", 100)
+    stub.RunTimers()
+    T.near(Tot.standX, 11, 0.01)
+    T.near(holder:GetWidth(), 202, 0.01)
+end)
+
+-- Seen in game (2.4.0): overlayTex on MultiCastActionButton1 and MultiCastSlotButton1,
+-- and the slot's background, all texture 310727.
+T.test("action bars: the totem buttons wear the skin, without the game's element frame", function()
+    local slot
+    stub.Load({ actionbars = true, before = function()
+        world()
+        stub.units.player = { name = "Tester", class = "SHAMAN" }
+        local b = MultiCastActionButton1
+        b.overlayTex = b:CreateTexture(nil, "OVERLAY")
+        slot = CreateFrame("Button", "MultiCastSlotButton1", MultiCastActionBarFrame)
+        slot.background = slot:CreateTexture(nil, "BACKGROUND")
+        slot.overlayTex = slot:CreateTexture(nil, "OVERLAY")
+    end })
+    stub.RunTimers()
+    T.eq(MultiCastActionButton1.overlayTex:GetAlpha(), 0, "the button's element frame")
+    T.eq(slot.overlayTex:GetAlpha(), 0, "the slot's element frame")
+    T.eq(slot.background:GetAlpha(), 0, "the slot's backing")
+    T.eq(MultiCastActionButton1.icon:GetAlpha(), 1, "the icon stays")
+end)
+
+-- Seen in game (2.4.0): MultiCastFlyoutButton1..6 (made as the list first opens,
+-- each with an icon) and the list's strip, top and middle.
+T.test("action bars: the totem pick list's buttons wear the totem bar's skin", function()
+    loginShaman()
+    stub.RunTimers()
+    local flyout = MultiCastFlyoutFrame
+    flyout.top = flyout:CreateTexture(nil, "BACKGROUND")
+    flyout.middle = flyout:CreateTexture(nil, "BACKGROUND")
+    local b = CreateFrame("Button", "MultiCastFlyoutButton1", flyout)
+    b:SetSize(23, 23)
+    b.icon = b:CreateTexture(nil, "BACKGROUND")
+    -- Button 1 is "no totem", a piece of the bar's art sheet; button 2 a spell.
+    b.icon:SetTexture(310727)
+    local spell = CreateFrame("Button", "MultiCastFlyoutButton2", flyout)
+    spell:SetSize(23, 23)
+    spell.icon = spell:CreateTexture(nil, "BACKGROUND")
+    spell.icon:SetTexture(136114)
+    MultiCastFlyoutFrame_ToggleFlyout(flyout, "slot", {})
+    local Skin = stub.actionbars.Skin
+    T.truthy(Skin.GetParts(b), "skinned as the list opens")
+    T.eq(flyout.top:GetAlpha(), 0); T.eq(flyout.middle:GetAlpha(), 0, "the game's strip goes")
+    T.eq(b.icon:GetAlpha(), 0, "no totem: no art sheet piece")
+    T.near(Skin.GetParts(b).back:GetAlpha(), Skin.EMPTY_ALPHA, nil, "it shows as an empty slot")
+    T.eq(spell.icon:GetAlpha(), 1, "a spell keeps its icon")
+    T.near(Skin.GetParts(spell).back:GetAlpha(), 1, nil)
+    flyout:Hide()
+end)
+
+-- The game refills the list and calls Show() on it while it's open when the
+-- player opens another slot's list, so OnShow doesn't run. A slot with more
+-- totems than the last brings new buttons, which wear the skin too.
+T.test("action bars: switching to a bigger slot's open pick list skins its new buttons", function()
+    loginShaman()
+    stub.RunTimers()
+    local flyout = MultiCastFlyoutFrame
+    local function button(i)
+        local b = _G["MultiCastFlyoutButton" .. i]
+        if not b then
+            b = CreateFrame("Button", "MultiCastFlyoutButton" .. i, flyout)
+            b:SetSize(23, 23)
+            b.icon = b:CreateTexture(nil, "BACKGROUND")
+            b.icon:SetTexture(136114)
+        end
+        return b
+    end
+    local fire, earth = {}, {}
+    local count = { [fire] = 2, [earth] = 5 }
+    flyout.fill = function(_, parent) for i = 1, count[parent] do button(i) end end
+    MultiCastFlyoutFrame_ToggleFlyout(flyout, "slot", fire)
+    T.truthy(flyout:IsShown(), "the first slot's list is open")
+    MultiCastFlyoutFrame_ToggleFlyout(flyout, "slot", earth)
+    local Skin = stub.actionbars.Skin
+    for i = 1, 5 do
+        T.truthy(Skin.GetParts(_G["MultiCastFlyoutButton" .. i]), "button " .. i .. " wears the skin")
+    end
+    flyout.fill = nil
+    flyout:Hide()
+end)
+
+-- Seen in game (2.4.1): MultiCastFlyoutFrameOpenButton and ...CloseButton, each a
+-- normalTexture and a highlight from the bar's art sheet (310727).
+T.test("action bars: the totem pick list's arrows wear Daylight UI's chevron", function()
+    local arrows = {}
+    stub.Load({ actionbars = true, before = function()
+        world()
+        stub.units.player = { name = "Tester", class = "SHAMAN" }
+        for _, which in ipairs({ "Open", "Close" }) do
+            local b = CreateFrame("Button", "MultiCastFlyoutFrame" .. which .. "Button", MultiCastFlyoutFrame)
+            b.normalTexture = b:CreateTexture(nil, "ARTWORK")
+            b:SetNormalTexture(b.normalTexture)
+            b.hl = b:CreateTexture(nil, "HIGHLIGHT")
+            function b:GetHighlightTexture() return self.hl end
+            arrows[which] = b
+        end
+    end })
+    stub.RunTimers()
+    local Tot, Style = stub.actionbars.Totems, DaylightUI.Style
+    for which, b in pairs(arrows) do
+        T.eq(b.normalTexture:GetAlpha(), 0, which .. ": the game's arrow goes")
+        T.eq(b.hl:GetAlpha(), 0, which .. ": and its glow")
+        local chev = Tot.chevrons[which]
+        T.truthy(chev, which .. ": a chevron")
+        T.truthy(tostring(chev:GetTexture()):find("ui%-chevron%.png$"), which .. ": Daylight UI's art")
+        local label = Style.INK.LABEL
+        T.truthy(Style.GetShell(chev.tab), which .. ": on a shelled tab, like the info panel's fold tab")
+        local r = chev:GetVertexColor()
+        T.near(r, label[1], nil, which .. ": in the label ink")
+        b:GetScript("OnEnter")(b)
+        local ar = Style.Accent()
+        T.near((chev:GetVertexColor()), ar, nil, which .. ": the accent under the mouse")
+        b:GetScript("OnLeave")(b)
+        T.near((chev:GetVertexColor()), label[1], nil)
+    end
+end)
+
+T.test("action bars: an empty totem slot keeps its see-through backing with Hide empty slots on", function()
+    loginShaman()
+    stub.RunTimers()
+    local Skin = stub.actionbars.Skin
+    T.truthy(Skin.hideEmpty, "Hide empty slots on")
+    local b = MultiCastActionButton4
+    -- The game's totem buttons are action buttons on slots 133 and up.
+    b.action = 136
+    local has = _G.HasAction
+    _G.HasAction = function(a) return a ~= 136 end
+    Skin.UpdateEmpty(b, true)
+    _G.HasAction = has
+    T.near(Skin.GetParts(b).back:GetAlpha(), Skin.EMPTY_ALPHA, nil, "where a totem is picked")
+end)
+
 T.test("action bars: only a shaman is asked to rewrite the layout for the totem bar", function()
     login()
     Enum.EditModeSystem.TotemActionBar = 21
@@ -278,6 +441,27 @@ T.test("action bars: empty slots hide until a drag, or show see-through when ask
     stub.FireEvent("ACTIONBAR_HIDEGRID")
     settle()
     T.eq(empty.back:GetAlpha(), 0)
+end)
+
+-- The game hides an empty pet slot itself (ActionBar.lua UpdateShownButtons: shown
+-- only with an action or while a pet action is dragged), so Show empty buttons can't
+-- reach the pet bar. When the game does show one, it's a drop target and must be seen.
+T.test("pet bar: Show empty buttons is not offered for it; a slot the game shows is always seen", function()
+    local DUI = login()
+    local Skin = stub.actionbars.Skin
+    local empty = Skin.GetParts(_G.PetActionButton2)
+    T.truthy(empty, "the pet buttons are dressed")
+    T.eq(empty.back:GetAlpha(), Skin.EMPTY_ALPHA, "an empty pet slot the game shows (a drag) is see-through, not gone")
+    DUI:Set("ActionBars", "hideEmpty", false)
+    T.eq(empty.back:GetAlpha(), Skin.EMPTY_ALPHA, "the setting changes nothing on the pet bar")
+    local row
+    for _, page in ipairs(stub.actionbars.OPTIONS.pages) do
+        for _, g in ipairs(page.groups) do
+            for _, it in ipairs(g.items) do if it.key == "hideEmpty" then row = it end end
+        end
+    end
+    T.truthy(row, "the row is still there for the action bars")
+    T.truthy(row.desc:find("pet bar", 1, true), "its description says the pet bar isn't covered")
 end)
 
 T.test("action bars: short of power fades like out of range (never blue); a proc colors the backing", function()
@@ -462,7 +646,8 @@ T.test("action bars: pet and stance bars are skinned; totems move to our player 
     T.truthy(Skin.IsSkinned(_G.StanceButton1)); T.truthy(Skin.IsSkinned(_G.PetActionButton1))
     DaylightUI:Set("ActionBars", "hideEmpty", true)
     T.eq(Skin.GetParts(_G.PetActionButton1).back:GetAlpha(), 1, "a pet ability shows")
-    T.eq(Skin.GetParts(_G.PetActionButton5).back:GetAlpha(), 0, "an empty pet slot hides")
+    T.eq(Skin.GetParts(_G.PetActionButton5).back:GetAlpha(), Skin.EMPTY_ALPHA,
+        "an empty pet slot: the game hides it, and shows it only as a drop target")
     T.eq(TotemFrame:GetParent(), UIParent, "out from under the hidden player frame")
     local _, rel = TotemFrame:GetPoint(1)
     T.eq(rel, _G.DaylightUIFrame_player, "above our player frame")
@@ -1454,6 +1639,56 @@ T.test("action bars: border style, corners and shadow, on bars and the Cooldown 
     T.eq(s.opts.noBorder, true)
 end)
 
+-- A player's report: square buttons showed no border at all (Flat, 4 px, class
+-- color) while a bar with round buttons had its class-colored ring. Their windows'
+-- borders were turned down in General, and the square shell followed that while
+-- a shape's ring never did. The bar's own Border style decides, for every shape.
+T.test("action bars: a square button's border shows in every style and color, whatever General's opacity", function()
+    local DUI = login()
+    local Skin = stub.actionbars.Skin
+    local b = _G.DaylightUIBar1Button2
+    local function edge()
+        local s = Skin.GetParts(b).back
+        local top = s.border.TOP
+        local _, _, _, a = top:GetVertexColor()
+        return top, a, s
+    end
+    for _, gen in ipairs({ 1, 0.3, 0 }) do
+        DUI:Set("general", "borderAlpha", gen)
+        for _, own in ipairs({ false, true }) do
+            local base = own and "barLooks.main." or "look."
+            if own then DUI:Set("ActionBars", "look.borderStyle", "none") end
+            for _, style in ipairs({ "daylight", "flat" }) do
+                for _, color in ipairs({ "shell", "class", "custom", "accent" }) do
+                    DUI:Set("ActionBars", base .. "shape", "square")
+                    DUI:Set("ActionBars", base .. "borderStyle", style)
+                    DUI:Set("ActionBars", base .. "border", 4)
+                    DUI:Set("ActionBars", base .. "corners", "rounded")
+                    DUI:Set("ActionBars", base .. "shadow", false)
+                    DUI:Set("ActionBars", base .. "borderColor", color)
+                    DUI:Set("ActionBars", base .. "borderCustom", { 0, 1, 0 })
+                    settle()
+                    local top, a, s = edge()
+                    local what = string.format("General opacity %s, %s, %s, %s", gen, own and "bar 1's own look" or "all bars", style, color)
+                    T.falsy(s.opts.noBorder, what .. ": the shell draws its border")
+                    T.truthy(top:IsShown(), what .. ": the top edge is shown")
+                    T.eq(a, 1, what .. ": the border is solid")
+                end
+            end
+            DUI:Set("ActionBars", "look.borderStyle", nil)
+            for _, k in ipairs({ "shape", "borderStyle", "border", "corners", "shadow", "borderColor", "borderCustom" }) do
+                DUI:Set("ActionBars", "barLooks.main." .. k, nil)
+            end
+        end
+    end
+    DUI:Set("ActionBars", "look.borderStyle", "none")
+    settle()
+    local _, a = edge()
+    T.eq(a, 0, "Border style None still draws none")
+    DUI:Set("general", "borderAlpha", 1)
+    DUI:Set("ActionBars", "look.borderStyle", nil)
+end)
+
 T.test("action bars: button shapes mask the icon and draw the border in the shape", function()
     local DUI = login()
     local Skin = stub.actionbars.Skin
@@ -2015,6 +2250,22 @@ T.test("action bars: the micro tiles take a spacing, a hover grow, an open line 
     stub.MouseLeave(q)
     settle()
     T.eq(parts.icon:GetWidth(), 18, "back on leave")
+    -- Moving on to the next button: the game runs OnLeave while the mouse is still
+    -- inside this one's rectangle (neighbors share an edge, and IsMouseOver counts it).
+    stub.MouseEnter(q)
+    settle()
+    q.IsMouseOver = function() return true end
+    stub.MouseLeave(q)
+    settle()
+    T.eq(parts.icon:GetWidth(), 18, "left for a neighbor: not stuck grown")
+    T.eq(parts.lift, 0, "nor lit")
+    q.IsMouseOver = nil
+    -- A repaint with the mouse resting in the rectangle doesn't light it either.
+    q.IsMouseOver = function() return true end
+    Menus.PaintMicro()
+    settle()
+    T.eq(parts.lift, 0, "a repaint without an enter stays unlit")
+    q.IsMouseOver = nil
     DUI:Set("ActionBars", "microHoverGrow", false)
     stub.MouseEnter(q)
     settle()
@@ -2454,7 +2705,7 @@ T.test("action bars: cursor changes redo the empty slots only when dragging star
     Skin.UpdateEmpty = function(...) calls = calls + 1; return real(...) end
     for _ = 1, 5 do stub.FireEvent("CURSOR_CHANGED") end
     T.eq(calls, 0, "nothing on the cursor, still nothing: no pass")
-    stub.cursor = "spell"
+    stub.cursor = { "spell", 1 }
     stub.FireEvent("CURSOR_CHANGED")
     T.truthy(calls > 0, "a drag starts: the empty slots show")
     stub.cursor = nil
@@ -2800,5 +3051,184 @@ T.test("new ranks: a learned rank takes the place of the one before it, in rank 
     stub.RunTimers()
     T.eq(stub.slots[1].spellID, 8005, "off: left alone")
     T.truthy(RU, "its part is there")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("new ranks: a talent set swap places nothing, and a swap that can't land never empties a slot", function()
+    login()
+    stub.spells[78] = { name = "Heroic Strike", rank = "Rank 1" }
+    stub.spells[284] = { name = "Heroic Strike", rank = "Rank 2" }
+    stub.spells[285] = { name = "Heroic Strike", rank = "Rank 3" }
+    -- The swap teaches the set's spells again while its bars arrive: the game
+    -- puts its own ranks in, so Daylight UI keeps its hands off.
+    stub.slots[4] = { texture = "tex78", spellID = 78 }
+    stub.FireEvent("ACTIVE_TALENT_GROUP_CHANGED", 1, 2)
+    stub.FireEvent("LEARNED_SPELL_IN_SKILL_LINE", 284, 1, false)
+    stub.RunTimers()
+    T.eq(stub.slots[4] and stub.slots[4].spellID, 78, "nothing placed during a swap")
+    -- A pick-up that didn't land: the slot keeps its spell.
+    stub.now = (stub.now or 0) + 5   -- abworld's clock, past the swap
+    local pickup = C_Spell.PickupSpell
+    C_Spell.PickupSpell = function() end
+    stub.FireEvent("LEARNED_SPELL_IN_SKILL_LINE", 284, 1, false)
+    stub.RunTimers()
+    C_Spell.PickupSpell = pickup
+    T.eq(stub.slots[4] and stub.slots[4].spellID, 78, "kept when the pick-up failed")
+    -- A place that put something else in: what came off goes back.
+    local place = PlaceAction
+    _G.PlaceAction = function(slot)
+        _G.PlaceAction = place
+        local old = stub.slots[slot]
+        stub.slots[slot] = nil
+        stub.cursor = old and { "spell", old.spellID } or nil
+    end
+    stub.FireEvent("LEARNED_SPELL_IN_SKILL_LINE", 284, 1, false)
+    stub.RunTimers()
+    _G.PlaceAction = place
+    T.eq(stub.slots[4] and stub.slots[4].spellID, 78, "put back when the place went wrong")
+    -- Once the swap is over, a trained rank still goes in.
+    stub.FireEvent("LEARNED_SPELL_IN_SKILL_LINE", 284, 1, false)
+    stub.RunTimers()
+    T.eq(stub.slots[4] and stub.slots[4].spellID, 284, "trained after the swap: upgraded")
+    T.isnil(GetCursorInfo(), "nothing left on the cursor")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A warrior on Forever keeps only the newest rank. Trained in one talent set, the
+-- game swaps it on that set's bars, but the other set's bars still hold the old
+-- rank, which the game takes off them on the switch. Seen in game: whole buttons
+-- gone after the switch, still gone after a reload.
+T.test("new ranks: spells trained in the other talent set come back on this set's bars after a switch", function()
+    login()
+    local RU = stub.actionbars.RankUp
+    local function clock(s) stub.now = (stub.now or 0) + s end
+    local function switch(to, bars)
+        stub.FireEvent("ACTIVE_TALENT_GROUP_CHANGED", to, to == 1 and 2 or 1)
+        for slot = 1, 12 do stub.slots[slot] = bars[slot] end
+        stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 0)
+        clock(RU.SWAP_QUIET + 1)
+        stub.RunTimers()
+    end
+    stub.spells[11566] = { name = "Heroic Strike", rank = "Rank 6" }
+    stub.spells[11567] = { name = "Heroic Strike", rank = "Rank 7" }
+    stub.spells[11574] = { name = "Rend", rank = "Rank 6" }
+    stub.knownSpells[11566], stub.knownSpells[11574] = true, true
+    -- Talent set 1: Heroic Strike in slot 4, Rend in slot 5.
+    switch(1, { [4] = { texture = "t", spellID = 11566 }, [5] = { texture = "t", spellID = 11574 } })
+    -- Talent set 2, then rank 7 trained there: rank 6 leaves the spellbook and the
+    -- game swaps it on set 2's bars itself.
+    switch(2, { [4] = { texture = "t", spellID = 11566 } })
+    stub.knownSpells[11566], stub.knownSpells[11567] = nil, true
+    stub.slots[4] = { texture = "t", spellID = 11567 }
+    stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 4)
+    clock(10)
+    stub.RunTimers()
+    -- Back to set 1: the game drops the rank you no longer know.
+    switch(1, { [5] = { texture = "t", spellID = 11574 } })
+    T.eq(stub.slots[4] and stub.slots[4].spellID, 11567, "Heroic Strike back, at the rank you know")
+    T.eq(stub.slots[5] and stub.slots[5].spellID, 11574, "Rend untouched")
+    -- A spell the player takes off stays off after the next round of switches.
+    stub.cursor = { "spell", 11574 }
+    stub.slots[5] = nil
+    stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 5)
+    stub.cursor = nil
+    clock(10)
+    switch(2, { [4] = { texture = "t", spellID = 11567 } })
+    switch(1, { [4] = { texture = "t", spellID = 11567 } })
+    T.isnil(stub.slots[5], "taken off on purpose: stays empty")
+    T.isnil(GetCursorInfo(), "nothing left on the cursor")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Spell costs on the buttons (look.costs): off until switched on, the game's own
+-- cost of the slot's spell, in its power's color, soft red while short of it.
+T.test("action bars: spell costs show on the buttons, red while you're short", function()
+    local DUI = login()
+    local Skin = stub.actionbars.Skin
+    local Style = DUI.Style
+    local b = _G.DaylightUIBar1Button2
+    stub.ActionSlots()     -- spells 2 and 3 in slots 2 and 3
+    stub.SpellReads()      -- the cost read that can be made secret
+    stub.spellCosts = {
+        [2] = { { type = 0, name = "MANA", cost = 275, minCost = 275, requiredAuraID = 0, hasRequiredAura = false } },
+        [3] = { { type = 0, name = "MANA", cost = 1250, minCost = 1250, requiredAuraID = 0, hasRequiredAura = false } },
+    }
+    stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 0); stub.RunTimers()
+    local fs = Skin.GetParts(b).cost
+    T.truthy(not fs or not fs:IsShown() or (fs:GetText() or "") == "", "off by default: nothing on the button")
+
+    DUI:Set("ActionBars", "look.costs", true)
+    stub.RunTimers()
+    fs = Skin.GetParts(b).cost
+    T.truthy(fs and fs:IsShown(), "on: the cost text shows")
+    T.eq(fs:GetText(), "275")
+    T.eq(select(1, fs:GetPoint(1)), "BOTTOMLEFT", "bottom left by default")
+    local r, g, bl = fs:GetTextColor()
+    local pr, pg, pb = Style.PowerColor("MANA")
+    local mr, mg, mb = Style.Lighten(pr, pg, pb, Skin.COST_LIFT)
+    T.near(r, mr, 0.01); T.near(g, mg, 0.01); T.near(bl, mb, 0.01)
+    T.eq(Skin.GetParts(_G.DaylightUIBar1Button3).cost:GetText(), AbbreviateNumbers(1250), "big costs shortened")
+
+    -- Short of mana: soft red, and back when it isn't.
+    stub.slots[2].noMana = true
+    stub.FireEvent("ACTION_USABLE_CHANGED", { { slot = 2, usable = false, noMana = true } })
+    stub.RunTimers(); settle()
+    r, g, bl = fs:GetTextColor()
+    T.near(r, Style.INK.BAD[1], 0.01); T.near(g, Style.INK.BAD[2], 0.01)
+    stub.slots[2].noMana = nil
+    stub.FireEvent("ACTION_USABLE_CHANGED", { { slot = 2, usable = true, noMana = false } })
+    stub.RunTimers(); settle()
+    r = fs:GetTextColor()
+    T.near(r, mr, 0.01, "back to mana blue")
+
+    -- A free spell shows nothing; a new rank's cost comes in on SPELLS_CHANGED.
+    stub.spellCosts[2] = {}
+    stub.FireEvent("SPELLS_CHANGED"); stub.RunTimers()
+    T.eq(fs:GetText() or "", "", "free: blank")
+    stub.spellCosts[2] = { { type = 1, name = "RAGE", cost = 15, minCost = 15, requiredAuraID = 0, hasRequiredAura = false } }
+    stub.FireEvent("SPELLS_CHANGED"); stub.RunTimers(); settle()
+    T.eq(fs:GetText(), "15")
+    r = fs:GetTextColor()
+    pr, pg, pb = Style.PowerColor("RAGE")
+    T.near(r, (Style.Lighten(pr, pg, pb, Skin.COST_LIFT)), 0.01, "rage in its own color")
+
+    -- A cost tied to an aura you don't have (a druid form's) is skipped.
+    stub.spellCosts[2] = {
+        { type = 3, name = "ENERGY", cost = 40, minCost = 40, requiredAuraID = 768, hasRequiredAura = false },
+        { type = 0, name = "MANA", cost = 90, minCost = 90, requiredAuraID = 0, hasRequiredAura = false },
+    }
+    stub.FireEvent("SPELLS_CHANGED"); stub.RunTimers()
+    T.eq(fs:GetText(), "90", "the cost that applies now")
+
+    -- A macro: the spell it casts.
+    stub.slots[2] = { texture = "m", macro = 4 }
+    stub.macroSpells[4] = 3
+    stub.FireEvent("ACTIONBAR_SLOT_CHANGED", 2); stub.RunTimers()
+    T.eq(fs:GetText(), AbbreviateNumbers(1250), "a macro shows its spell's cost")
+
+    -- Spot and nudge, size.
+    DUI:Set("ActionBars", "look.costPos", "topleft")
+    DUI:Set("ActionBars", "look.costX", 2)
+    stub.RunTimers()
+    local p, _, _, x = fs:GetPoint(1)
+    T.eq(p, "TOPLEFT"); T.eq(x, 3 + 2)
+
+    -- A custom color.
+    DUI:Set("ActionBars", "look.costColor", "custom")
+    DUI:Set("ActionBars", "look.costCustom", { 0.1, 0.9, 0.2 })
+    stub.RunTimers(); settle()
+    r, g = fs:GetTextColor()
+    T.near(r, 0.1, 0.01); T.near(g, 0.9, 0.01)
+
+    -- In a fight with every spell read secret: no error, the text still drawn.
+    stub.secretSpellReads = true
+    stub.combat = true
+    stub.FireEvent("SPELLS_CHANGED"); stub.RunTimers()
+    stub.combat, stub.secretSpellReads = nil, nil
+
+    -- Off again: gone.
+    DUI:Set("ActionBars", "look.costs", false)
+    stub.RunTimers()
+    T.falsy(fs:IsShown(), "off: hidden")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

@@ -354,10 +354,11 @@ T.test("with Clique loaded, the raid header hands each new button to Clique's he
     end })
     -- The game's own helper back: the spellbook's fight cover (Book/Fight.lua) uses it too.
     ClickCastHeader, SecureHandlerSetFrameRef = nil, gameSetRef
-    T.eq(#refs, 10, "each header (the raid's, its eight group headers, the party's) was pointed at Clique once")
+    T.eq(#refs, 11, "each header (the raid's, its eight group headers, the raid's pets', the party's) was pointed at Clique once")
     T.eq(refs[1][1], ns.Raid.header); T.eq(refs[1][2], "clickcast_header"); T.eq(refs[1][3], cliqueHeader)
     for i = 1, 8 do T.eq(refs[1 + i][1], ns.Raid.group.headers[i]); T.eq(refs[1 + i][3], cliqueHeader) end
-    T.eq(refs[10][1], ns.Party.header); T.eq(refs[10][3], cliqueHeader)
+    T.eq(refs[10][1], ns.RaidPets.header); T.eq(refs[10][3], cliqueHeader)
+    T.eq(refs[11][1], ns.Party.header); T.eq(refs[11][3], cliqueHeader)
     local init = ns.Raid.header:GetAttribute("initialConfigFunction")
     T.truthy(init:find('SetAttribute("clickcast_button", self)', 1, true), "the button is passed to Clique before it registers")
 end)
@@ -885,6 +886,31 @@ T.test("raid sizes: a size that follows 10 runs 10's; its own setup starts as a 
     T.eq(DUI:Get("UnitFrames", "raid40.width"), 50)
 end)
 
+T.test("bar ends: Raid 40 keeps its own tile ends; Raid 10's tiles keep theirs", function()
+    local DUI, ns = login()
+    ns.Raid.SetFollow(40, false)
+    DUI:Set("UnitFrames", "raid40.slant", true)
+    DUI:Set("UnitFrames", "raid40.slantUnder", true)
+    DUI:Set("UnitFrames", "raid40.slantOuter", true)
+    stub.SetGroup(true, true, 30)
+    stub.FireEvent("GROUP_ROSTER_UPDATE")
+    stub.RunTimers()
+    local b = CreateFrame("Button", "DaylightUIRaidHeaderUnitButton1", ns.Raid.header)
+    b:SetAttribute("unit", "raid3")
+    stub.units.raid3 = { name = "Teft", isPlayer = true, class = "WARRIOR", health = 40, maxHealth = 80 }
+    ns.Raid.header.initialConfigFunction(ns.Raid.header, b:GetName())
+    local sl = DaylightUI.Style.GetSlant(b)
+    T.eq(sl.side, "both", "both ends angled")
+    T.eq(sl.under, "right", "the inner (right) end flipped")
+    T.eq(DUI:Get("UnitFrames", "raid.slantUnder"), false, "Raid 10 untouched")
+    -- Down to 8 players: Raid 10's tiles, straight as its default.
+    stub.SetGroup(true, true, 8)
+    stub.FireEvent("GROUP_ROSTER_UPDATE")
+    stub.RunTimers()
+    sl = DaylightUI.Style.GetSlant(b)
+    T.truthy(not sl or not sl.side, "Raid 10's tiles are square")
+end)
+
 T.test("raid sizes: a raid that grows mid-fight swaps once the fight ends", function()
     local DUI, ns = login()
     ns.Raid.SetFollow(20, false)
@@ -1216,6 +1242,37 @@ T.test("raid heals: a tile reads its heals once a frame, its health at once", fu
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("raid heal absorbs: a filling-upward tile shows them from the fill's top, read once a frame while on", function()
+    local DUI, ns = login()
+    stub.SetGroup(true, true, 10)
+    stub.units.raid3 = { name = "Teft", isPlayer = true, class = "WARRIOR", health = 40, maxHealth = 80,
+                         healAbsorbs = 10, incoming = 0 }
+    DUI:Set("UnitFrames", "raid.fillVertical", true)
+    local b = tile(ns, "raid3")
+    stub.RunTimers()
+    stub.HealCalc()
+    local reads, real = 0, ns.UF.UpdatePrediction
+    ns.UF.UpdatePrediction = function(...) reads = reads + 1; return real(...) end
+    local fire = b:GetScript("OnEvent")
+    fire(b, "UNIT_HEAL_ABSORB_AMOUNT_CHANGED", "raid3")
+    stub.RunTimers()
+    T.eq(reads, 0, "off: nothing read")
+    DUI:Set("UnitFrames", "colors.healAbsorbs", true)
+    stub.RunTimers()
+    T.truthy(b.healAbsorbs:IsShown())
+    T.eq(b.healAbsorbs.__orientation, "VERTICAL")
+    T.eq(select(2, b.healAbsorbs:GetPoint(1)), b.health:GetStatusBarTexture())
+    reads = 0
+    fire(b, "UNIT_HEAL_ABSORB_AMOUNT_CHANGED", "raid3")
+    fire(b, "UNIT_HEAL_PREDICTION", "raid3")
+    T.eq(reads, 0, "folded with the other prediction events")
+    stub.RunTimers()
+    T.eq(reads, 1)
+    T.eq(stub.Plain(b.healAbsorbs.__value), 10)
+    ns.UF.UpdatePrediction = real
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- The header can take a member off a tile (a release, a roster shuffle) in the
 -- frame between a heal event and its read.
 T.test("raid heals: a tile that loses its member before the read stays quiet", function()
@@ -1228,6 +1285,82 @@ T.test("raid heals: a tile that loses its member before the read stays quiet", f
     b:SetAttribute("unit", nil)
     T.eq(b.unitToken, nil, "the header took the member away")
     stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A 40-player battleground: someone leaving moves everyone after them up a raid
+-- slot, so the header keeps most tiles on their unit token (raid19) while the
+-- player on it changes. stub.UnitEventsKeepPlayer stands for a client whose
+-- unit event registrations stay with the player who held the token then.
+T.test("raid heals in a battleground: a player who moves up a raid slot still shows his incoming heals", function()
+    local DUI, ns = login()
+    stub.HealCalc()
+    stub.UnitEventsKeepPlayer()
+    stub.SetRestriction("PvPMatch", true)
+    local roster = {}
+    local function member(name, i)
+        return { name = name, isPlayer = true, class = "PRIEST", health = 50, maxHealth = 100, incoming = 0,
+                 guid = "Player-1-" .. i }
+    end
+    for i = 1, 40 do roster[i] = member("Member" .. i, i) end
+    local function seat()
+        for i = 1, 40 do stub.units["raid" .. i] = roster[i] end
+        stub.SetGroup(true, true, #roster)
+    end
+    seat()
+    local tiles = {}
+    for i = 1, 40 do
+        local b = CreateFrame("Button", "DaylightUIRaidHeaderUnitButton" .. i, ns.Raid.header)
+        b:SetAttribute("unit", "raid" .. i)
+        ns.Raid.header.initialConfigFunction(ns.Raid.header, b:GetName())
+        tiles[i] = b
+    end
+    stub.RunTimers()
+    -- The client announces a heal on each of the player's tokens.
+    local function healOn(who, amount)
+        who.incoming = amount
+        for i = 1, 40 do
+            if stub.units["raid" .. i] == who then stub.FireEvent("UNIT_HEAL_PREDICTION", "raid" .. i) end
+        end
+        stub.RunTimers()
+    end
+    local function healsOn(b) return stub.Plain(b.heals.__value) end
+
+    stub.EnterCombat()
+    -- Member3 leaves: Member4 to Member40 each move up a slot, the last tile empties.
+    table.remove(roster, 3)
+    seat()
+    tiles[40]:SetAttribute("unit", nil)
+    stub.FireEvent("GROUP_ROSTER_UPDATE")
+    stub.RunTimers()
+    local moved = roster[19]
+    T.eq(moved.name, "Member20")
+    T.eq(tiles[19].unitToken, "raid19", "the tile kept its token")
+    healOn(moved, 30)
+    T.eq(healsOn(tiles[19]), 30, "the tile showing him shows the heal on its way")
+    T.eq(healsOn(tiles[20]), 0, "the tile he left shows its own player's, none")
+    moved.health = 70
+    stub.FireEvent("UNIT_HEALTH", "raid19")
+    T.eq(stub.Plain(tiles[19].health.__value), 70, "and his health moves on it too")
+    healOn(roster[2], 25)
+    T.eq(healsOn(tiles[2]), 25, "a player who never moved, as before")
+
+    -- Someone joins: the last tile takes them.
+    roster[#roster + 1] = member("Newcomer", 41)
+    seat()
+    tiles[40]:SetAttribute("unit", "raid40")
+    stub.FireEvent("GROUP_ROSTER_UPDATE")
+    stub.RunTimers()
+    healOn(roster[40], 12)
+    T.eq(healsOn(tiles[40]), 12, "and a newcomer's tile")
+    -- A second leaver further up: everyone below moves again.
+    table.remove(roster, 30)
+    seat()
+    tiles[40]:SetAttribute("unit", nil)
+    stub.FireEvent("GROUP_ROSTER_UPDATE")
+    stub.RunTimers()
+    healOn(roster[35], 18)
+    T.eq(healsOn(tiles[35]), 18, "after the next shuffle too")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 

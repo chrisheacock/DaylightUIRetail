@@ -1956,6 +1956,57 @@ T.test("bags: a right-click sell still holds the spot", function()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Ticket: after selling junk the Junk group kept its emptied spots until the
+-- bag was closed and opened again. A sale Daylight UI didn't start (the game's
+-- own vendor button, another vendor addon) and right-click sales hold their
+-- spots while the vendor is open; walking away closes them up.
+T.test("bags: spots held at a vendor close up when the vendor closes", function()
+    local ns, f = junkAtVendor()
+    local gray, weapon = ns.Bags.buttons[0][2], ns.Bags.buttons[0][1]
+    -- The game's sell-all: every gray item goes at once, nothing of Daylight UI's asked.
+    world.items[0][2] = nil
+    bagChanged(0)
+    -- And one more sold by right-click.
+    C_Container.UseContainerItem(0, 1)
+    for _ = 1, 5 do stub.RunTimers() end
+    T.truthy(f.stale, "held while the vendor is open")
+    T.truthy(weapon:IsShown(), "the right-clicked slot keeps its spot")
+    local laid = 0
+    local relayout = ns.Window.EaseRelayout
+    ns.Window.EaseRelayout = function(...) laid = laid + 1 return relayout(...) end
+    stub.FireEvent("MERCHANT_CLOSED")
+    for _ = 1, 3 do stub.RunTimers() end
+    ns.Window.EaseRelayout = relayout
+    T.eq(laid, 1, "the vendor closed: one eased layout")
+    T.falsy(f.stale, "no reopen needed")
+    T.truthy(DaylightUI.Win.Feel.Moving(gray) or (f.fading and f.fading[gray]), "the emptied spot moves off, eased")
+    settleFeel()
+    nothingMoves(f, "settled")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Seen in game: the whole grid stuck at a low alpha after a vendor, the Auction
+-- House or a quest giver, until a reload. Whatever cut its fade short, the next
+-- opening or layout puts it back whole.
+T.test("bags: a grid left dim by a fade cut short is whole again at the next opening or layout", function()
+    local ns = login()
+    local f = open(ns)
+    local Motion = DaylightUI.Motion
+    local function cut()
+        f.crossing, f.gridBack = nil, nil
+        if f.gridFade then Motion.Tween(f.gridFade, 0.3, 0.3, 0) end
+        f.items:SetAlpha(0.3)
+    end
+    cut()
+    CloseAllBags(); f:Hide(); stub.RunTimers()
+    OpenAllBags(); stub.RunTimers()
+    T.eq(f.items:GetAlpha(), 1, "reopening shows the grid whole")
+    cut()
+    ns.Relayout()
+    T.eq(f.items:GetAlpha(), 1, "a layout too")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("bags: more than EASE_MAX moves cross-fade instead", function()
     local ns = login()
     local L, Motion = ns.Layout, DaylightUI.Motion
@@ -2397,6 +2448,27 @@ T.test("bags: Pawn's upgrade arrows show on gear and answer the upgrade search",
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Caerdon Wardrobe, BetterBags and BaudBag list Pawn as an optional dependency
+-- and sort before DaylightUI_Bags, so the client loads Pawn first. The hook then
+-- runs while the bags' own files are still loading.
+T.test("bags: Pawn loaded before the bags still hooks up, with no error at load", function()
+    local registered
+    _G.PawnRegisterThirdPartyBag = function(name, o) registered = { name = name, o = o } end
+    _G.PawnShouldItemLinkHaveUpgradeArrow = function(link) return link == "|Hitem:6|h" end
+    stub.Load({ bags = true, before = function()
+        setup()
+        categoryWorld()
+        stub.loadedAddOns.Pawn = true
+    end })
+    stub.RunTimers()
+    local ns = stub.bags
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    T.eq(registered and registered.name, "Daylight UI", "Pawn knows these bags")
+    T.eq(type(ns.Search.KEYWORDS.upgrade), "function", "the upgrade search word is there")
+    T.truthy(ns.Plugins.IsUpgrade("|Hitem:6|h"), "and asks Pawn")
+    _G.PawnRegisterThirdPartyBag, _G.PawnShouldItemLinkHaveUpgradeArrow = nil, nil
+end)
+
 T.test("bags: Can I Mog It marks show on gear, told the bag and slot", function()
     local ns, f = catLogin()
     local asked = {}
@@ -2565,7 +2637,7 @@ T.test("bags: list rows read name, kind, level, count and sell value", function(
     end
     ns.Relayout()
     ns.FillAll()
-    local row = B.buttons[0][8].dluiRow
+    local row = B.buttons[1][1].dluiRow
     T.eq(row.name:GetText(), "Bread")
     T.eq(row.kind:GetText(), "Consumable")
     T.eq(row.count:GetText(), "12", "both stacks of bread, combined")
@@ -2628,7 +2700,7 @@ end)
 T.test("bags: a folded group in the list is its heading alone; leaving the list squares the slots again", function()
     local ns, f = listLogin()
     local B = ns.Bags
-    local bread = B.buttons[0][8]
+    local bread = B.buttons[1][1]
     T.truthy(bread.dluiRow:IsShown())
     ns.Categories.ToggleCollapsed("consumable")
     stub.RunTimers()
@@ -2663,7 +2735,7 @@ T.test("bags: list columns fit their headings and their widest words", function(
         end
     end
     T.truthy(head.cells.kind:GetWidth() >= #"Miscellaneous" * 7, "the kind column fits its widest word")
-    local row = ns.Bags.buttons[0][8].dluiRow
+    local row = ns.Bags.buttons[1][1].dluiRow
     T.truthy(row.name:GetWidth() >= ns.Layout.LIST_NAME_MIN, "a name keeps its room")
     C_Item.GetItemInfoInstant = instant
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
@@ -2749,31 +2821,6 @@ T.test("bags: a plugin's group takes what its match says, after your own groups"
     stub.RunTimers()
     T.isnil(Cat.Get("Angler:food"))
     T.truthy(groupOf(ns, B.buttons[1][2]) ~= "Angler:food", "back where it was")
-end)
-
-T.test("bags: compare off keeps the worn item away from a bag item's tooltip", function()
-    local ns = login()
-    open(ns)
-    local btn = ns.Bags.buttons[0][1]
-    local hidden, suppressed = 0, nil
-    local saved = _G.GameTooltip
-    local tip = { shoppingTooltips = {}, GetOwner = function() return btn end }
-    _G.GameTooltip = tip
-    _G.GameTooltip_SuppressAutomaticCompareItem = function(t) suppressed = t end
-    _G.GameTooltip_HideShoppingTooltips = function() hidden = hidden + 1 end
-    ns.Items.NoCompare(btn)
-    T.isnil(suppressed, "on: the game's compare setting decides")
-    DaylightUI:Set("Bags", "compareItems", false)
-    stub.RunTimers()
-    ns.Items.NoCompare(btn)
-    T.eq(suppressed, tip, "off: the refresh won't bring it back")
-    T.eq(hidden, 1, "off: the one just shown goes")
-    _G.IsModifiedClick = function(k) return k == "COMPAREITEMS" end
-    ns.Items.NoCompare(btn)
-    T.eq(hidden, 1, "Shift held: it stays")
-    _G.IsModifiedClick = nil
-    _G.GameTooltip_SuppressAutomaticCompareItem, _G.GameTooltip_HideShoppingTooltips = nil, nil
-    _G.GameTooltip = saved
 end)
 
 -- Folds, loot, use, chips, sorts, fights and reopening in a random mix, cut off
@@ -2892,14 +2939,15 @@ T.test("bags: the search tooltip lists what to type, one labeled row each, with 
     T.eq(plain(4), "Kind or slot: the game's own name for it, like herb, cloth, trinket or shield")
     T.eq(plain(5), "Binding: boe (binds on equip), bou (binds on use), soulbound")
     T.eq(plain(6), "Equipment set: set, or the set's name")
-    T.truthy(plain(8):find("poor, common, uncommon, rare, epic, legendary", 1, true))
-    T.eq(plain(9), "Compare: q>rare, q>=uncommon, q<epic")
-    T.eq(plain(10), "Item level: ilvl>20, ilvl<=10, ilvl20-30")
-    T.eq(lines[11].text, " ", "a gap between the things to type and how to join them")
-    T.eq(plain(12), "Combine terms: & means all, | means any, ! means not")
-    T.eq(plain(13), "Example: boe & q>common, food | potion, gear & !set")
-    T.eq(lines[14].text, " ")
-    T.truthy(lines[15].text:find("Any other word searches names", 1, true))
+    T.eq(plain(8), "Quest items no quest needs: done")
+    T.truthy(plain(9):find("poor, common, uncommon, rare, epic, legendary", 1, true))
+    T.eq(plain(10), "Compare: q>rare, q>=uncommon, q<epic")
+    T.eq(plain(11), "Item level: ilvl>20, ilvl<=10, ilvl20-30")
+    T.eq(lines[12].text, " ", "a gap between the things to type and how to join them")
+    T.eq(plain(13), "Combine terms: & means all, | means any, ! means not")
+    T.eq(plain(14), "Example: boe & q>common, food | potion, gear & !set")
+    T.eq(lines[15].text, " ")
+    T.truthy(lines[16].text:find("Any other word searches names", 1, true))
     T.truthy(lines[#lines].text:find("; works like |", 1, true))
     T.truthy(lines[3].text:find("|c", 1, true), "the label is colored")
     T.truthy(lines[3].wrap, "rows wrap")

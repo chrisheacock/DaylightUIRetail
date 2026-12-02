@@ -244,7 +244,7 @@ local function settle()
     end
 end
 
-T.test("inbox: every letter a line: subject, who and days, the gold, a COD, the items", function()
+T.test("inbox: every letter a line: subject, who, the gold, a COD, the items, and the days under it", function()
     local ns = load({ letters = {
         LETTERS[1], LETTERS[2],
         { sender = "Ysella Brightwind", subject = "Runecloth", cod = 60000, days = 2, items = { { name = "Runecloth", itemID = 14047, count = 20 } } },
@@ -253,10 +253,52 @@ T.test("inbox: every letter a line: subject, who and days, the gold, a COD, the 
     frame(20)
     local ls = lines(ns)
     T.eq(#ls, 3)
-    T.eq(stub.Text(ls[1].name), "Auction successful: Heavy Leather (20)")
-    T.truthy(stub.Text(ls[2].sub):find("Brannoc Ironhide", 1, true))
+    T.eq(stub.Text(ls[1].name), "Heavy Leather (20)", "the item, without the subject every house letter shares")
+    T.eq(stub.Text(ls[1].sub), "Sold", "what happened to it instead of the house's name")
+    T.eq(stub.Text(ls[2].sub), "Brannoc Ironhide")
     T.eq(stub.Text(ls[3].value), "COD")
-    T.truthy(stub.Text(ls[3].sub):find("2 days", 1, true), "days left: " .. stub.Text(ls[3].sub))
+    T.eq(stub.Text(ls[3].subValue), "2 days", "days left under the value, never cut off by the sender")
+    T.truthy(ls[3].subValue:IsShown())
+end)
+
+T.test("inbox: the house's letters show the item and what happened to it", function()
+    local ns = load({ letters = {
+        { sender = "Horde Auction House", canReply = false, subject = "Auction expired: Dervish Belt of the Eagle", items = { { name = "Dervish Belt of the Eagle", itemID = 10032 } } },
+        { sender = "Horde Auction House", canReply = false, subject = "Auction won: Pincer Bite", items = { { name = "Pincer Bite", itemID = 15409 } } },
+        { sender = "Horde Auction House", canReply = false, subject = "Auction canceled: Linen Cloth (5)", items = { { name = "Linen Cloth", itemID = 2589, count = 5 } } },
+        { sender = "Ysella Brightwind", subject = "Auction successful: my old boots" },
+    } })
+    MW.Open()
+    frame(20)
+    local ls = lines(ns)
+    T.eq(stub.Text(ls[1].name), "Dervish Belt of the Eagle"); T.eq(stub.Text(ls[1].sub), "Expired")
+    T.eq(stub.Text(ls[2].name), "Pincer Bite"); T.eq(stub.Text(ls[2].sub), "Won")
+    T.eq(stub.Text(ls[3].name), "Linen Cloth (5)"); T.eq(stub.Text(ls[3].sub), "Canceled")
+    T.eq(stub.Text(ls[4].name), "Auction successful: my old boots", "a player's letter keeps its subject")
+    T.eq(stub.Text(ls[4].sub), "Ysella Brightwind")
+    T.eq(ns.Inbox.AuctionSubject("Auction successful: Strange Dust"), "Strange Dust")
+    T.eq(ns.Inbox.AuctionSubject("Hello"), nil)
+end)
+
+-- koKR gives sold and won the same subject: the invoice tells them apart.
+T.test("inbox: a language with one subject for sold and won goes by the invoice", function()
+    local sold, won = _G.AUCTION_SOLD_MAIL_SUBJECT, _G.AUCTION_WON_MAIL_SUBJECT
+    _G.AUCTION_SOLD_MAIL_SUBJECT, _G.AUCTION_WON_MAIL_SUBJECT = "Auction closed: %s", "Auction closed: %s"
+    local ok, err = pcall(function()
+        local ns = load({ letters = {
+            { sender = "Horde Auction House", subject = "Auction closed: Pincer Bite", items = { { name = "Pincer Bite", itemID = 15409 } },
+              invoice = { type = "buyer", item = "Pincer Bite", player = "Ysella Brightwind", bid = 3000, count = 1 } },
+            { sender = "Horde Auction House", subject = "Auction closed: Strange Dust", money = 2500,
+              invoice = { type = "seller", item = "Strange Dust", player = "Brannoc Ironhide", bid = 2600, deposit = 10, cut = 110, count = 1 } },
+        } })
+        MW.Open()
+        frame(20)
+        local ls = lines(ns)
+        T.eq(stub.Text(ls[1].name), "Pincer Bite"); T.eq(stub.Text(ls[1].sub), "Won")
+        T.eq(stub.Text(ls[2].name), "Strange Dust"); T.eq(stub.Text(ls[2].sub), "Sold")
+    end)
+    _G.AUCTION_SOLD_MAIL_SUBJECT, _G.AUCTION_WON_MAIL_SUBJECT = sold, won
+    if not ok then error(err, 0) end
 end)
 
 T.test("inbox: search and the chips narrow the list; an empty one says so", function()
@@ -391,7 +433,7 @@ T.test("inbox: deleting a letter that still holds something asks twice; Reply op
     frame(10)
     T.eq(ns.Window.frame.current, "send")
     T.eq(ns.Send.page.to:GetText(), "Brannoc Ironhide")
-    T.eq(ns.Send.page.subject:GetText(), "Re: Ore money")
+    T.eq(ns.Send.page.subject:GetText(), "RE: Ore money", "the game's reply prefix")
     ns.Window.ShowTab("inbox")
     frame(10)
     local heard = {}
@@ -556,7 +598,7 @@ T.test("send: a full name, gold and an item: postage and gold leave, the name is
     _G.PlaySoundFile = nil
     T.eq(n, 1, "the chime, once it went")
     local sent = MW.Sent()[1]
-    T.eq(sent.to, "Shooty McGoovy"); T.eq(sent.money, 500); T.eq(sent.subject, "Linen Cloth", "the first item's name when no subject")
+    T.eq(sent.to, "Shooty McGoovy"); T.eq(sent.money, 500); T.eq(sent.subject, "Linen Cloth (20)", "the first item and its count when no subject, as the game's")
     T.eq(GetMoney(), 10000 - 30 - 500)
     T.eq(ns.Send.Recent()[1], "Shooty McGoovy")
     T.eq(stub.Text(page.said), "Sent to Shooty McGoovy.")
@@ -673,6 +715,159 @@ T.test("send: cancelling the stranger box gives the Send button back", function(
     T.eq(#MW.Sent(), 1, "Okay sends it")
     T.eq(MW.Sent()[1].money, 20000)
     T.falsy(ns.Send.state.sending)
+    T.eq(stub.Text(page.said), "Sent to Ima Skint.", "a letter canceled first still says it went")
+end)
+
+-- Okay sends the letter from the client's secure side and hides the box, which
+-- wakes the Send button before the letter answers. When it does answer, the form
+-- must empty and say so, or the gold still typed in looks unsent and goes twice.
+T.test("send: Okay in the stranger box empties the form when the letter goes", function()
+    local ns = load({ money = 100000, letters = {}, strangers = true })
+    MW.Open()
+    frame(20)
+    local page = sendPage(ns)
+    page.to:SetText("Ima Skint")
+    page.gold:SetText("2")
+    sendPress(ns, "Send")
+    MW.Transfer(true)
+    frame(2)
+    T.falsy(ns.Send.state.sending, "Send wakes with the box, as the game's")
+    -- A second click before the letter answers: one mail command at a time.
+    sendPress(ns, "Send")
+    T.truthy(stub.Text(page.said):find("still busy", 1, true), "says to wait")
+    T.eq(#MW.Calls("SendMail"), 1, "no second letter asked for")
+    settle()
+    T.eq(#MW.Sent(), 1, "one letter went")
+    T.eq(page.gold:GetText(), "", "the gold is cleared")
+    T.eq(page.to:GetText(), "", "the name is cleared")
+    T.eq(stub.Text(page.said), "Sent to Ima Skint.")
+    T.eq(ns.Send.Recent()[1], "Ima Skint", "the name is remembered")
+    sendPress(ns, "Send")
+    T.eq(#MW.Calls("SendMail"), 1, "an empty form sends nothing")
+end)
+
+-- Every secure box wakes the game's Send button when it closes: a trade
+-- accepted while a letter to a friend is on its way is not that letter's answer.
+T.test("send: another secure box closing leaves the letter going", function()
+    local ns = load({ money = 100000, letters = {}, strangers = true })
+    MW.Open()
+    frame(20)
+    local page = sendPage(ns)
+    -- A stranger's letter first, so the box's event has been heard this session.
+    page.to:SetText("Ima Skint")
+    page.gold:SetText("1")
+    sendPress(ns, "Send")
+    MW.Transfer(true)
+    settle()
+    T.eq(stub.Text(page.said), "Sent to Ima Skint.")
+    MW.Strangers(false)
+    page.to:SetText("Ysella Brightwind")
+    page.gold:SetText("2")
+    sendPress(ns, "Send")
+    MW.OtherBox()
+    T.truthy(ns.Send.state.sending, "Send stays off")
+    settle()
+    T.eq(stub.Text(page.said), "Sent to Ysella Brightwind.")
+    T.eq(page.gold:GetText(), "", "the form empties")
+end)
+
+-- Cancel and Okay close the box the same way, so a canceled letter still looks
+-- like it may answer. Another addon's letter going next is not its answer: the
+-- form stays as typed and nothing says "Sent to".
+T.test("send: another addon's letter after a Cancel leaves the form alone", function()
+    local ns = load({ money = 100000, letters = {}, strangers = true })
+    MW.Open()
+    frame(20)
+    local page = sendPage(ns)
+    page.to:SetText("Ima Skint")
+    page.gold:SetText("2")
+    sendPress(ns, "Send")
+    MW.Transfer(false)
+    MW.Strangers(false)
+    SendMail("Ysella Brightwind", "Herbs", "")
+    settle()
+    T.eq(#MW.Sent(), 1, "the other addon's letter went")
+    T.eq(page.gold:GetText(), "2", "the form stays as typed")
+    T.eq(page.to:GetText(), "Ima Skint")
+    T.falsy(stub.Text(page.said) == "Sent to Ima Skint.", "says nothing about a letter that never went")
+    T.falsy(ns.Send.state.waiting)
+end)
+
+-- A client call can raise an error. The letter never went: the error reaches the
+-- error log, Send comes back, and the next letter (anyone's) is not taken for it.
+T.test("send: SendMail raising an error gives Send back and forgets that letter", function()
+    local ns = load({ money = 100000, letters = {} })
+    MW.Open()
+    frame(20)
+    local page = sendPage(ns)
+    page.to:SetText("Ysella Brightwind")
+    page.gold:SetText("2")
+    MW.Throw("the client refused")
+    local before = #stub.errors
+    T.truthy(pcall(sendPress, ns, "Send"), "the click itself doesn't break")
+    T.eq(#stub.errors, before + 1, "the error reaches the error log")
+    T.falsy(ns.Send.state.sending, "Send works again")
+    T.falsy(ns.Send.state.calling, "no call left marked as the page's own")
+    sendPress(ns, "Send")
+    settle()
+    T.eq(#MW.Sent(), 1)
+    T.eq(stub.Text(page.said), "Sent to Ysella Brightwind.")
+end)
+
+-- After Okay the letter is on its way: another addon trying a letter then is
+-- refused by the client (one command at a time), and the letter still clears the form.
+T.test("send: another addon's try while an Okayed letter goes changes nothing", function()
+    local ns = load({ money = 100000, letters = {}, strangers = true })
+    MW.Open()
+    frame(20)
+    local page = sendPage(ns)
+    page.to:SetText("Ima Skint")
+    page.gold:SetText("2")
+    sendPress(ns, "Send")
+    MW.Transfer(true)
+    SendMail("Ysella Brightwind", "Herbs", "")
+    settle()
+    T.eq(#MW.Sent(), 1)
+    T.eq(stub.Text(page.said), "Sent to Ima Skint.")
+    T.eq(page.gold:GetText(), "")
+end)
+
+-- The client can close the box itself (SECURE_TRANSFER_CANCEL), after its own
+-- OnHide already woke the Send button: nothing went, nothing will answer.
+T.test("send: the client closing the stranger box cancels the letter", function()
+    local ns = load({ money = 100000, letters = {}, strangers = true })
+    MW.Open()
+    frame(20)
+    local page = sendPage(ns)
+    page.to:SetText("Ima Skint")
+    page.gold:SetText("2")
+    sendPress(ns, "Send")
+    MW.TransferCanceled()
+    settle()
+    T.falsy(ns.Send.state.sending, "Send works again")
+    T.falsy(ns.Send.state.waiting, "no letter is waiting")
+    T.eq(page.gold:GetText(), "2", "the form stays as typed")
+    T.eq(#MW.Sent(), 0)
+end)
+
+-- The box's event is in the game's docs but not yet seen reaching addons. Without
+-- it, Cancel must still give Send back, and Okay's letter still empty the form.
+T.test("send: the stranger box works even if its event never reaches addons", function()
+    local ns = load({ money = 100000, letters = {}, strangers = true, boxSilent = true })
+    MW.Open()
+    frame(20)
+    local page = sendPage(ns)
+    page.to:SetText("Ima Skint")
+    page.gold:SetText("2")
+    sendPress(ns, "Send")
+    MW.Transfer(false)
+    T.falsy(ns.Send.state.sending, "Cancel gives Send back")
+    sendPress(ns, "Send")
+    MW.Transfer(true)
+    settle()
+    T.eq(#MW.Sent(), 1)
+    T.eq(stub.Text(page.said), "Sent to Ima Skint.")
+    T.eq(page.gold:GetText(), "")
 end)
 
 T.test("send: gold with no item and no subject still goes, the amount as its subject", function()
@@ -727,17 +922,18 @@ T.test("send: cash on delivery needs an item and a price, then sends as COD", fu
     page.to:SetText("Ysella Brightwind")
     page.gold:SetText("6")
     page.cod:GetScript("OnClick")(page.cod)
-    sendPress(ns, "Send")
-    T.eq(#MW.Calls("SendMail"), 0, "no item yet")
+    T.falsy(ns.Send.state.cod, "no item yet: no cash on delivery, as the game's")
     MW.Cursor({ name = "Runecloth", itemID = 14047, count = 20 })
     ns.Send.Attach()
+    frame(2)
+    page.cod:GetScript("OnClick")(page.cod)
     sendPress(ns, "Send")
     settle()
     T.eq(MW.Sent()[1].cod, 60000)
     T.eq(MW.Sent()[1].money, 0)
 end)
 
-T.test("send: a click on an attached item takes it back; your other characters are chips", function()
+T.test("send: a right-click on an attached item takes it back; your other characters are chips", function()
     local ns = load({ letters = {} })
     local chars = DaylightUI.DB.Root().characters
     local key = DaylightUI.DB.CharKey()
@@ -756,7 +952,7 @@ T.test("send: a click on an attached item takes it back; your other characters a
     local tile
     for _, b in ipairs(tilesOf(page)) do if not b.spec.empty then tile = b end end
     T.truthy(tile, "the item shows")
-    tile.spec.onClick(tile)
+    tile.spec.onClick(tile, "RightButton")
     frame(2)
     T.eq(#ns.Send.Items(), 0)
 end)
@@ -1249,4 +1445,51 @@ T.test("inbox: a receipt uses the game's invoice words, and a COD letter says CO
         T.truthy(all:find("Comprador", 1, true) and all:find("Precio de venta", 1, true) and all:find("Cantidad recibida", 1, true) and not all:find("Comprador:", 1, true) and not all:find("Precio de venta:", 1, true), all)
         T.falsy(all:find("Sold for", 1, true), "ours is only the fallback")
     end)
+end)
+
+-- The NPC window's dialogue keys reach the mailbox: Space collects, as the button's
+-- hint says. It never steals Space from the game when the keys are off, on the Send
+-- page, or in a fight.
+T.test("inbox: Space collects all with dialogue keys on, and only then", function()
+    local ns = load({ money = 0, letters = { LETTERS[1], LETTERS[2] } })
+    MW.Open()
+    frame(20)
+    local f = ns.Window.frame
+    local k = f.keys
+    T.truthy(k and k:IsKeyboardEnabled(), "the mailbox listens for keys while open")
+    T.truthy(stub.Text(button(ns, "Collect all").text):find("Space", 1, true), "the button shows its key")
+    k:GetScript("OnKeyDown")(k, "SPACE")
+    T.eq(k:GetPropagateKeyboardInput(), false, "Space is taken, so the character doesn't jump")
+    settle()
+    T.eq(GetMoney(), 48500 + 15000, "Space collected everything")
+    k:GetScript("OnKeyUp")(k, "SPACE")
+    k:GetScript("OnKeyDown")(k, "W")
+    T.eq(k:GetPropagateKeyboardInput(), true, "other keys stay the game's")
+
+    ns.Window.ShowTab("send")
+    k:GetScript("OnKeyDown")(k, "SPACE")
+    T.eq(k:GetPropagateKeyboardInput(), true, "on the Send page Space is the game's")
+    ns.Window.ShowTab("inbox")
+
+    DaylightUI:Set("NPC", "keys", false)
+    MW.Leave(); frame(20); MW.Open(); frame(20)
+    k:GetScript("OnKeyDown")(k, "SPACE")
+    T.eq(k:GetPropagateKeyboardInput(), true, "keys off: Space is the game's")
+    T.falsy(stub.Text(button(ns, "Collect all").text):find("Space", 1, true), "and no hint")
+    DaylightUI:Set("NPC", "keys", true)
+end)
+
+T.test("inbox: Space after a fight starts goes to the game, and closing gives keys back", function()
+    local ns = load({ money = 0, letters = { LETTERS[1] } })
+    MW.Open()
+    frame(20)
+    local k = ns.Window.frame.keys
+    stub.EnterCombat()
+    k:GetScript("OnKeyDown")(k, "SPACE")
+    frame(5)
+    T.falsy(ns.Inbox.state.collecting, "nothing collected by a key in combat")
+    stub.LeaveCombat()
+    MW.Leave()
+    frame(20)
+    T.falsy(k:IsKeyboardEnabled(), "closed: no keys held")
 end)

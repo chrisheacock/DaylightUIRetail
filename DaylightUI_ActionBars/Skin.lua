@@ -68,7 +68,9 @@ function Skin.BorderPx(L)
 end
 
 -- Applies a look's border style to a shell's options (Border style, Corners, Shadow).
--- Returns true when it changed anything.
+-- Returns true when it changed anything. The border is always solid: the look's own
+-- Border style decides whether there is one (None draws none), not General's Border
+-- opacity, which once left square buttons with no border while a shape's ring showed.
 function Skin.StyleShellOpts(o, L)
     local shaped = Skin.ShapeOf(L) ~= nil
     local flat, none = L.borderStyle == "flat" or shaped, L.borderStyle == "none" or shaped
@@ -76,8 +78,9 @@ function Skin.StyleShellOpts(o, L)
     local corner = (L.corners == "square" or shaped) and 0 or nil
     local noBack = shaped or nil
     if o.flat == flat and o.noBorder == none and o.shadowAlpha == shadow and o.cornerPx == corner
-        and o.noBackground == noBack then return false end
+        and o.noBackground == noBack and o.borderAlpha == 1 then return false end
     o.flat, o.noBorder, o.shadowAlpha, o.cornerPx, o.noBackground = flat, none, shadow, corner, noBack
+    o.borderAlpha = 1
     return true
 end
 
@@ -177,7 +180,8 @@ end
 -- A shape's border and band colors (nil = the shell's own).
 function Skin.PaintShape(st, border, band)
     if not st.shape then return end
-    local b, n = border or Style.BORDER, band or Style.BAND
+    local rb, rn = Style.RestColorsOf(nil, true)   -- General's Border color at rest
+    local b, n = border or rb, band or rn
     st.shapeOuter:SetVertexColor(b[1], b[2], b[3], 1)
     st.shapeBand:SetVertexColor(n[1], n[2], n[3], 1)
 end
@@ -218,6 +222,8 @@ Skin.KEYBIND_POS = {
     topright = { "TOPRIGHT", -2, -3 }, topleft = { "TOPLEFT", 3, -3 }, bottom = { "BOTTOM", 0, 3 },
 }
 Skin.COUNT_POS = { bottomright = { "BOTTOMRIGHT", -2, 3 }, bottomleft = { "BOTTOMLEFT", 3, 3 } }
+Skin.COST_LIFT = 0.4           -- how much lighter a spell cost is than its power bar
+Skin.COST_POS = { bottomleft = { "BOTTOMLEFT", 3, 3 }, topleft = { "TOPLEFT", 3, -3 }, bottom = { "BOTTOM", 0, 3 } }
 
 -- Shorter keybinds: modifiers as one letter, mouse buttons and the number pad as a
 -- letter and number.
@@ -273,7 +279,7 @@ end
 
 -- A look's text colors and the swipe color, as the settings hold them.
 Skin.LOOK_COLORS = { "pressed", "highlight", "checkedColor", "checkedBorderColor", "procColor", "rangeColor", "borderCustom",
-    "swipeColor", "edgeColor", "keybindColor", "countColor", "macroColor", "cooldownTextColor" }
+    "swipeColor", "edgeColor", "keybindColor", "countColor", "macroColor", "cooldownTextColor", "costCustom" }
 
 -- The look a bar wears: db.look with the bar's own changes on top (key nil or no
 -- changes = db.look itself). Cached until the next Configure.
@@ -410,18 +416,27 @@ function Skin.UpdateKey(btn)
     local parts, hk = Skin.GetParts(btn), btn.HotKey
     if not (parts and parts.key and type(hk) == "table" and hk.GetText) then return end
     local raw = hk:GetText() or ""
-    -- The slow pass asks every 0.2 s, so only re-shorten when the game's text or the
-    -- short-names setting changed (Shorten runs 30+ gsubs).
+    local second = ns.Keys and ns.Keys.second[btn] or nil
+    -- The slow pass asks every 0.2 s, so only re-shorten when the game's text, the
+    -- second key or the short-names setting changed (Shorten runs 30+ gsubs).
     local short = parts.L.shortKeys == true
-    if raw == parts.rawKey and parts.rawShort == short and parts.keyText ~= nil then return end
-    parts.rawKey, parts.rawShort = raw, short
+    if raw == parts.rawKey and second == parts.rawSecond and parts.rawShort == short and parts.keyText ~= nil then return end
+    parts.rawKey, parts.rawSecond, parts.rawShort = raw, second, short
     local text = raw
     if text == (RANGE_INDICATOR or "●") then
         text = ""
     elseif short then
         text = Skin.Shorten(text)
     end
-    if parts.keyText ~= text then
+    -- A second key follows in the label color when both fit on the button, else a plus.
+    if second and text ~= "" then
+        local hex = DUI.Win.Parts.Hex(Style.INK.LABEL)
+        -- A middle dot between them, or a space in a font with no dot (it would draw a box).
+        local dot = Style.HasDot(parts.key:GetFont()) and "\194\183" or " "
+        parts.key:SetText(text .. hex .. dot .. (short and Skin.Shorten(second) or second) .. "|r")
+        if parts.key:GetStringWidth() > btn:GetWidth() - 4 then parts.key:SetText(text .. hex .. "+|r") end
+        parts.keyText = parts.key:GetText()
+    elseif parts.keyText ~= text then
         parts.keyText = text
         parts.key:SetText(text)
     end
@@ -477,6 +492,10 @@ local function specialOf(btn)
     if tex and tex:IsShown() then return tex end
 end
 function Skin.SetPet(btn) petButtons[btn] = true end
+-- A game button with no action slot that can still stand for nothing (the totem
+-- pick list's "no totem"): test(btn) is true while it's empty.
+local emptyTests = setmetatable({}, { __mode = "k" })
+function Skin.SetEmptyTest(btn, test) emptyTests[btn] = test end
 
 -- Which bar a button is on (Bars.DEFS key), for its look; none means the shared one.
 local barOf = setmetatable({}, { __mode = "k" })
@@ -496,6 +515,8 @@ end
 -- a = the button's slot when the caller already has it.
 local function hasAction(btn, a)
     if specialOf(btn) then return true end
+    local test = emptyTests[btn]
+    if test then return not test(btn) end
     if petButtons[btn] and btn.GetID then
         return call(GetPetActionInfo, btn:GetID()) ~= nil
     end
@@ -577,7 +598,11 @@ function Skin.UpdateEmpty(btn, snap)
     if not parts then return end
     local empty = not dragging and not hasAction(btn)
     -- A controller's crosses keep their shape, since those buttons are always there.
-    local hidden = empty and Skin.hideEmpty and not padButtons[btn]
+    -- The game hides an empty pet slot itself and shows it only while a pet action is
+    -- dragged, so one that shows is a drop target and keeps its see-through backing.
+    -- An empty totem slot is where a totem is picked, so it shows the same way.
+    local hidden = empty and Skin.hideEmpty and not padButtons[btn] and not petButtons[btn]
+        and barOf[btn] ~= "totem"
     local back = hidden and 0 or empty and Skin.EMPTY_ALPHA or 1
     local key = (hidden or parts.L.keybind == false) and 0 or 1
     local hl = hidden and 0 or 1
@@ -634,7 +659,10 @@ local function setTint(btn, parts, a, r, g, b, shadeOn)
             if r then icon:SetVertexColor(r, g, b)
             elseif parts.tintR then icon:SetVertexColor(1, 1, 1) end
         end
-        if not specialOf(btn) then icon:SetAlpha(a) end    -- the game keeps that one at 0
+        -- The game keeps a special one at 0. A button standing for nothing shows no picture.
+        local test = emptyTests[btn]
+        if test and test(btn) then icon:SetAlpha(0)
+        elseif not specialOf(btn) then icon:SetAlpha(a) end
     end
     parts.shade:SetAlpha(shadeOn and a or 0)
     parts.tintA, parts.tintR, parts.tintG, parts.tintB = a, r, g, b
@@ -671,11 +699,11 @@ function Skin.UpdateRange(btn, has)
         return Skin.Painted(btn)
     end
     local a0, r0, g0, b0 = parts.tintA, parts.tintR or 1, parts.tintG or 1, parts.tintB or 1
-    local colour = r ~= nil or parts.tintR ~= nil
+    local tinted = r ~= nil or parts.tintR ~= nil
     local r1, g1, b1 = r or 1, g or 1, b or 1
     parts.tweening = true
     DUI.Motion.Tween(parts, 0, 1, DUI.Motion.FAST, function(p)
-        if colour then
+        if tinted then
             setTint(btn, parts, lerp(a0, a, p), lerp(r0, r1, p), lerp(g0, g1, p), lerp(b0, b1, p), shadeOn)
         else
             setTint(btn, parts, lerp(a0, a, p), nil, nil, nil, shadeOn)
@@ -685,6 +713,96 @@ function Skin.UpdateRange(btn, has)
         setTint(btn, parts, a, r, g, b, shadeOn)
         Skin.Painted(btn)
     end)
+end
+
+-- Spell costs (look.costs): the game's cost of the slot's spell, in its power's
+-- color, soft red while you're short of it. Only Daylight UI's own action buttons
+-- carry one. The amount may be secret, so it only ever goes whole to SetText
+-- through AbbreviateNumbers; a plain 0 shows nothing.
+function Skin.CostOf(slot)
+    local id = ns.Buttons and ns.Buttons.SpellOf(slot)
+    local api = C_Spell and C_Spell.GetSpellPowerCost
+    if isSecret(id) or type(id) ~= "number" or type(api) ~= "function" then return nil end
+    local costs = api(id)
+    if isSecret(costs) or type(costs) ~= "table" then return nil end
+    for _, c in ipairs(costs) do
+        if type(c) == "table" then
+            -- A cost tied to an aura (a druid form's) counts only while you have it.
+            local aura, has = c.requiredAuraID, c.hasRequiredAura
+            local tied = not isSecret(aura) and type(aura) == "number" and aura ~= 0
+            if not (tied and not isSecret(has) and has ~= true) then return c.cost, c.name end
+        end
+    end
+    return nil
+end
+
+local function costColor(parts)
+    local L = parts.L
+    if parts.noPower then return Style.INK.BAD end
+    if L.costColor == "custom" then return L.costCustom end
+    -- The power bars' colors are dark for small text on an icon (mana's blue
+    -- read as a smudge), so the text takes a lighter shade of the same color.
+    local r, g, b = Style.PowerColor(parts.costPower)
+    return { Style.Lighten(r, g, b, Skin.COST_LIFT) }
+end
+
+-- Glides FAST into red and back, from the last color written (never read back).
+function Skin.PaintCostColor(btn, parts, snap)
+    local fs = parts.cost
+    if not fs then return end
+    local c = costColor(parts)
+    local r, g, b = c[1], c[2], c[3]
+    if parts.costR == r and parts.costG == g and parts.costB == b then return end
+    local r0, g0, b0 = parts.costR, parts.costG, parts.costB
+    parts.costR, parts.costG, parts.costB = r, g, b
+    if snap or not r0 or not DUI.Motion.On() then
+        DUI.Motion.Tween(fs, 0, 0, 0)
+        fs:SetTextColor(r, g, b)
+        return
+    end
+    DUI.Motion.Tween(fs, 0, 1, DUI.Motion.FAST, function(p)
+        fs:SetTextColor(lerp(r0, r, p), lerp(g0, g, p), lerp(b0, b, p))
+    end, function() fs:SetTextColor(r, g, b) end)
+end
+
+-- Makes, places and sizes the text from the look. Run by Skin.Apply.
+local function styleCost(btn, parts, L)
+    if not ownButtons[btn] then return end
+    local fs = parts.cost
+    if not fs then
+        if L.costs ~= true then return end
+        local over = btn.TextOverlayContainer
+        if not (type(over) == "table" and over.CreateFontString) then over = btn end
+        fs = over:CreateFontString(nil, "OVERLAY")
+        parts.cost = fs
+    end
+    styleText(fs, L.costSize)
+    local at = Skin.COST_POS[L.costPos] or Skin.COST_POS.bottomleft
+    fs:ClearAllPoints()
+    fs:SetPoint(at[1], btn, at[1], at[2] + L.costX, at[3] + L.costY)
+    fs:SetJustifyH(at[1] == "BOTTOM" and "CENTER" or "LEFT")
+    parts.costR = nil
+    Skin.UpdateCost(btn)
+end
+
+-- slot = the button's slot, when the caller (the Buttons painter) has it.
+function Skin.UpdateCost(btn, slot)
+    local parts = skinned[btn]
+    local fs = parts and parts.cost
+    if not fs then return end
+    if parts.L.costs ~= true then fs:Hide(); return end
+    slot = slot or actionOf(btn)
+    local cost, power
+    if slot and hasAction(btn, slot) then cost, power = Skin.CostOf(slot) end
+    if type(cost) == "nil" or (not isSecret(cost) and (type(cost) ~= "number" or cost <= 0)) then
+        fs:SetText("")
+        fs:Hide()
+        return
+    end
+    fs:SetText(AbbreviateNumbers(cost))
+    if parts.costPower ~= power then parts.costPower, parts.costR = power, nil end
+    fs:Show()
+    Skin.PaintCostColor(btn, parts, parts.costR == nil)
 end
 
 -- The border: the accent on a proc, else the shell's own. Short of power, the icon
@@ -702,6 +820,7 @@ function Skin.UpdateState(btn, a, usable, noMana)
     local has = hasAction(btn, a)
     parts.noPower = noMana == true
     parts.unusable = ownButtons[btn] == true and usable == false and noMana ~= true and has
+    if parts.cost then Skin.PaintCostColor(btn, parts) end
     Skin.UpdateRange(btn, has)
     Skin.PaintBorder(btn, parts)
 end
@@ -734,8 +853,8 @@ local function paintColor(parts, color)
     end
 end
 -- The plain color a state shows as (for the glide's ends).
-local function plainOf(color)
-    if color == Skin.NORMAL then return Style.BORDER end
+local function plainOf(color, parts)
+    if color == Skin.NORMAL then return (Style.RestColors(parts.back)) end
     if color == Skin.STATE.lit then return { Style.Accent() } end
     return color
 end
@@ -747,6 +866,8 @@ function Skin.PaintBorder(btn, parts)
         color, lit, why = parts.pressLit, true, "pressed"
     elseif parts.hover and L.hoverBorder then
         color, lit, why = parts.hoverLit, true, "hover"
+    elseif parts.bookMark then
+        color, lit, why = Skin.STATE.lit, true, "mark"
     elseif parts.formOn then
         color, lit, why = L.checked == "custom" and L.checkedColor or Skin.STATE.lit, true, "form"
     elseif L.checkedBorder and activeOf[btn] then
@@ -767,7 +888,7 @@ function Skin.PaintBorder(btn, parts)
         paintColor(parts, color)
         return Skin.Painted(btn)
     end
-    local a, b = plainOf(was), plainOf(color)
+    local a, b = plainOf(was, parts), plainOf(color, parts)
     DUI.Motion.Tween(parts.back, 0, 1, DUI.Motion.FAST, function(p)
         local c = { lerp(a[1], b[1], p), lerp(a[2], b[2], p), lerp(a[3], b[3], p) }
         local band = { c[1] * 0.45, c[2] * 0.45, c[3] * 0.45 }
@@ -808,6 +929,36 @@ function Skin.ModeColor(mode, own)
 end
 
 function Skin.GetParts(btn) return skinned[btn] end
+
+-- A spell hovered in the spellbook or talents (core Book, "BookSpellHover")
+-- lights every button of ours holding it, as the game's book marks its own bars
+-- (UpdateOnBarHighlightMarksBySpell: the slots C_ActionBar.FindSpellActionButtons
+-- names). Only the border's color changes: no button is shown, hidden or moved,
+-- so a drag from the book onto a bar is never disturbed.
+local marked = {}
+function Skin.MarkSpell(spellID)
+    for btn in pairs(marked) do
+        marked[btn] = nil
+        local parts = skinned[btn]
+        if parts and parts.bookMark then
+            parts.bookMark = nil
+            Skin.PaintBorder(btn, parts)
+        end
+    end
+    if type(spellID) ~= "number" or DUI.IsSecret(spellID) or not ns.Buttons
+        or type(C_ActionBar) ~= "table" or type(C_ActionBar.FindSpellActionButtons) ~= "function" then return end
+    local slots = C_ActionBar.FindSpellActionButtons(spellID)
+    for _, slot in ipairs(type(slots) == "table" and slots or {}) do
+        for _, btn in ipairs(ns.Buttons.On(slot) or {}) do
+            local parts = skinned[btn]
+            if parts then
+                marked[btn], parts.bookMark = true, true
+                Skin.PaintBorder(btn, parts)
+            end
+        end
+    end
+end
+DUI.On("BookSpellHover", function(spellID) Skin.MarkSpell(spellID) end)
 
 -- Plugins (DaylightUI.API's Paint, kind "actionbutton"). Only the buttons of
 -- bars 1-8 are reported; the game's stance and pet buttons it dresses are not.
@@ -1117,7 +1268,9 @@ applyLook = function(btn)
         end
     end
     local key = parts.key
-    styleText(key, L.keybindSize)
+    -- A full-strength shadow: thin key text over a bright icon (Inner Fire) misread
+    -- "S5" as "S6" with the usual soft one, most of all with the outline off.
+    Style.DressText(key, L.keybindSize, { slot = ns.MEDIA.font, shadow = 1 })
     local c = L.keybindColor
     if not Skin.Owned(btn, "hotkey") then key:SetTextColor(c[1], c[2], c[3]) end
     -- Keybind tucked into the icon's top-right corner, count in the bottom-right.
@@ -1147,6 +1300,7 @@ applyLook = function(btn)
         local mc = L.macroColor
         if not Skin.Owned(btn, "macro") then btn.Name:SetTextColor(mc[1], mc[2], mc[3]) end
     end
+    styleCost(btn, parts, L)
     local hl, pushed, checked, flash = paintWashes(btn, L, icon)
     local pc = L.pressed
     parts.press:SetColorTexture(pc[1], pc[2], pc[3], L.pressedAlpha)
@@ -1309,11 +1463,12 @@ local function redoStale()
         end
     end
 end
+local function redoStaleSafe() DUI.SafeCall(redoStale) end
 function Skin.RedoSoon(btn)
     staleShown[btn] = true
     if staleQueued then return end
     staleQueued = true
-    C_Timer.After(0, function() DUI.SafeCall(redoStale) end)
+    C_Timer.After(0, redoStaleSafe)
 end
 
 -- Buttons a range event touched: their art and key restored on the next frame.
@@ -1329,14 +1484,15 @@ queueRangeTouched = DUI.Soon(function() DUI.SafeCall(redoTouched) end)
 
 local afterQueued = false
 -- kind = "usable", "procs", or nil for everything.
+local function refreshAfterSafe()
+    afterQueued = false
+    DUI.SafeCall(refreshAfter)
+end
 function Skin.QueueRefresh(kind)
     want[kind or "full"] = true
     if afterQueued then return end
     afterQueued = true
-    C_Timer.After(0, function()
-        afterQueued = false
-        DUI.SafeCall(refreshAfter)
-    end)
+    C_Timer.After(0, refreshAfterSafe)
 end
 
 -- The watcher: whether a button is held down by a click, for the icon's dip (keys go
@@ -1397,9 +1553,16 @@ function Skin.Wire()
     local function full() Skin.QueueRefresh() end
     for _, e in ipairs({ "ACTIONBAR_SLOT_CHANGED", "ACTIONBAR_PAGE_CHANGED", "UPDATE_BONUS_ACTIONBAR",
                          "PET_BAR_UPDATE", "UPDATE_BINDINGS", "PLAYER_ENTERING_WORLD", "EDIT_MODE_LAYOUTS_UPDATED",
-                         "UPDATE_SHAPESHIFT_FORM", "UPDATE_SHAPESHIFT_FORMS" }) do
+                         "UPDATE_SHAPESHIFT_FORMS" }) do
         DUI.RegisterEvent(e, full)
     end
+    -- The form event comes far more often than the form changes: only a real
+    -- change redoes every button and the stance bar's lit form. Otherwise just
+    -- the game's buttons, since the game's stance bar rewrites its icon tints on
+    -- each one (StanceBarMixin:UpdateState).
+    DUI.RegisterEvent("UPDATE_SHAPESHIFT_FORM", function()
+        if not ns.Paging or ns.Paging.FormMoved("skin") then full() else Skin.QueueRefresh("usable") end
+    end)
     -- Usable changes come with every cast and power tick. Daylight UI's own buttons are
     -- repainted by Buttons' usable painter, so only the game's here.
     local function usable() Skin.QueueRefresh("usable") end

@@ -222,9 +222,20 @@ function Buttons.SetOutOfRange(btn, out)
     end
 end
 
-local function sweep(cd, on, duration)
+local function plain(v) return type(v) == "number" and not DUI.IsSecret(v) end
+
+-- Sets a sweep the way the game's own action buttons do (ActionButton_ApplyCooldown):
+-- from the plain start and length, like the bags, so a long item cooldown reads the
+-- same on both ("3d"). Times the client hides in a fight can't go to SetCooldown, so
+-- those go through the duration object, asked for only then (each ask is a new table).
+local function sweep(cd, on, start, length, modRate, getDuration, slot)
     if type(cd) ~= "table" then return end
-    if on then cd:SetCooldownFromDurationObject(duration) else cd:Clear() end
+    if not on then cd:Clear(); return end
+    if plain(start) and plain(length) and (type(modRate) == "nil" or plain(modRate)) then
+        cd:SetCooldown(start, length, modRate)
+    elseif getDuration then
+        cd:SetCooldownFromDurationObject(getDuration(slot))
+    end
 end
 
 -- Is any loss of control on you? The count is a plain number, no table. A count
@@ -250,10 +261,12 @@ function Buttons.ForgetCharges(slot)
 end
 
 -- The spell a slot casts, directly or through a macro.
+-- A macro slot already names its spell (subType "spell"), the way the game's own
+-- buttons read it; its id is the spell, not the macro.
 local function spellOf(slot)
-    local kind, id = GetActionInfo(slot)
+    local kind, id, sub = GetActionInfo(slot)
     if kind == "spell" then return id end
-    if kind == "macro" and type(GetMacroSpell) == "function" then return GetMacroSpell(id) end
+    if kind == "macro" and sub == "spell" then return id end
 end
 Buttons.SpellOf = spellOf
 
@@ -336,6 +349,7 @@ Buttons.PAINTERS = {
         text(btn.Count, c)
     end },
     { name = "name", fn = function(btn, slot) text(btn.Name, GetActionText(slot)) end },
+    { name = "cost", fn = function(btn, slot) ns.Skin.UpdateCost(btn, slot) end },
     { name = "checked", fn = function(btn, slot)
         local current, auto = IsCurrentAction(slot) == true, IsAutoRepeatAction(slot) == true
         btn:SetChecked(current or auto)
@@ -374,15 +388,17 @@ Buttons.PAINTERS = {
         local loc = Buttons.LossOfControl() and AB.GetActionLossOfControlCooldownInfo
             and AB.GetActionLossOfControlCooldownInfo(slot)
         local locOn = type(loc) == "table" and loc.isActive == true
-        sweep(btn.lossOfControlCooldown, locOn, locOn and AB.GetActionLossOfControlCooldownDuration(slot))
+        sweep(btn.lossOfControlCooldown, locOn, locOn and loc.startTime, locOn and loc.duration, locOn and loc.modRate,
+            AB.GetActionLossOfControlCooldownDuration, slot)
         local info = AB.GetActionCooldown(slot)
         local on = type(info) == "table" and info.isActive == true
             and not (locOn and loc.shouldReplaceNormalCooldown == true)
-        sweep(btn.cooldown, on, on and AB.GetActionCooldownDuration(slot))
+        sweep(btn.cooldown, on, on and info.startTime, on and info.duration, on and info.modRate, AB.GetActionCooldownDuration, slot)
         local charges = not noCharges[slot] and AB.GetActionCharges and AB.GetActionCharges(slot)
         Buttons.NoteCharges(slot, charges)
         local chOn = type(charges) == "table" and charges.isActive == true
-        sweep(btn.chargeCooldown, chOn, chOn and AB.GetActionChargeDuration(slot))
+        sweep(btn.chargeCooldown, chOn, chOn and charges.cooldownStartTime, chOn and charges.cooldownDuration,
+            chOn and charges.chargeModRate, AB.GetActionChargeDuration, slot)
         if ns.Ping then ns.Ping.Note(btn, slot, info, charges) end
     end },
     -- A proc shows the game's own glow on Daylight UI's button. The skin's border follows it.
@@ -426,7 +442,7 @@ local function paintFrom(btn, slot, names, from)
 end
 -- Painters that change what the button shows: plugins (DaylightUI.API's Paint)
 -- paint after any of these. The rest tell the skin, which asks when it changed.
-local CONTENTS = { icon = true, count = true, name = true, checked = true, equipped = true }
+local CONTENTS = { icon = true, count = true, name = true, cost = true, checked = true, equipped = true }
 local function shows(names)
     if not names then return true end
     for n in pairs(names) do if CONTENTS[n] then return true end end
@@ -518,21 +534,30 @@ function Buttons.QueueAll() queuedAll = true; later() end
 -- each would waste the frame. Only visible buttons are painted: bars 5-8 start hidden, and a bar
 -- shown only in or out of combat is hidden the rest of the time. A skipped button is
 -- marked and painted in full when it shows.
-local wanted, wantedPending = {}, false
+-- Two tables take turns, so a flush makes none: the one being painted from, and
+-- the one a painter's own request lands in meanwhile.
+local wanted, spare, wantedPending = {}, {}, false
+local paintBatch = 0
 local function flushWanted()
     wantedPending = false
     local names = wanted
-    wanted = {}
+    wipe(spare)
+    wanted, spare = spare, names
     if not next(names) then return end
+    paintBatch = paintBatch + 1
+    local Ping = ns.Ping
+    if Ping then Ping.BeginPaint(paintBatch) end
     for _, btn in ipairs(list) do
         if btn:IsVisible() then Buttons.Paint(btn, names) else btn.paintStale = true end
     end
+    if Ping then Ping.EndPaint() end
 end
+local function flushSafe() DUI.SafeCall(flushWanted) end
 function Buttons.QueuePaint(names)
     for n in pairs(names) do wanted[n] = true end
     if wantedPending then return end
     wantedPending = true
-    C_Timer.After(0, function() DUI.SafeCall(flushWanted) end)
+    C_Timer.After(0, flushSafe)
 end
 
 local function only(...)
@@ -541,6 +566,7 @@ local function only(...)
     return t
 end
 local USABLE = only("usable")
+local COST = only("cost")
 local TARGET = only("usable", "range")
 
 -- What each event repaints: a set of painter names, "all" (everything, next frame),
@@ -550,7 +576,7 @@ Buttons.EVENTS = {
         Buttons.ForgetCharges(slot)
         if type(slot) ~= "number" or slot == 0 then Buttons.PaintAll() else Buttons.PaintSlot(slot) end
     end,
-    SPELLS_CHANGED = function() Buttons.ForgetCharges() end,
+    SPELLS_CHANGED = function() Buttons.ForgetCharges(); Buttons.QueuePaint(COST) end,
     ACTIONBAR_UPDATE_STATE = only("checked", "flash"),
     START_AUTOREPEAT_SPELL = only("checked", "flash"),
     STOP_AUTOREPEAT_SPELL = only("checked", "flash"),
@@ -558,7 +584,7 @@ Buttons.EVENTS = {
     PLAYER_LEAVE_COMBAT = only("checked", "flash"),
     TRADE_SKILL_SHOW = only("checked"),
     TRADE_SKILL_CLOSE = only("checked"),
-    PLAYER_EQUIPMENT_CHANGED = only("equipped", "icon", "count"),
+    PLAYER_EQUIPMENT_CHANGED = only("equipped", "icon", "count", "cost"),
     SPELL_UPDATE_ICON = only("icon"),
     BAG_UPDATE_DELAYED = only("count", "usable"),
     ACTIONBAR_UPDATE_COOLDOWN = only("cooldown"),
@@ -603,7 +629,13 @@ Buttons.EVENTS = {
     -- Something on the cursor: show the empty slots so it can be dropped.
     CURSOR_CHANGED = function() ns.Skin.SetDragging(type((GetCursorInfo())) ~= "nil") end,
     PLAYER_ENTERING_WORLD = function() Buttons.WatchRange(); Buttons.QueueAll() end,
-    UPDATE_SHAPESHIFT_FORM = "all", UPDATE_BONUS_ACTIONBAR = "all",
+    -- Comes far more often than the form changes (a paladin's aura, a hunter's
+    -- aspect), and each one repainted every button: only a real change does.
+    -- Bar 1's own page change repaints its buttons through their "action" attribute.
+    UPDATE_SHAPESHIFT_FORM = function()
+        if not ns.Paging or ns.Paging.FormMoved("buttons") then Buttons.QueueAll() end
+    end,
+    UPDATE_BONUS_ACTIONBAR = "all",
     ACTIONBAR_PAGE_CHANGED = "all", UPDATE_VEHICLE_ACTIONBAR = "all", UPDATE_OVERRIDE_ACTIONBAR = "all",
 }
 

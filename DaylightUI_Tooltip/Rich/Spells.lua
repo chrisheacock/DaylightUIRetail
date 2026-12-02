@@ -367,7 +367,12 @@ local function spellId(data)
     return type(id) == "number" and id or nil
 end
 
+-- A frame of Daylight UI's own can say which icon it shows (a trainer's row:
+-- a recipe's spell often has only the game's placeholder art, the WoW logo,
+-- while the row shows the item it makes).
 local function iconOf(tip, id)
+    local owner = tip.GetOwner and tip:GetOwner()
+    if type(owner) == "table" and owner.dluiTipIcon then return owner.dluiTipIcon end
     if id and C_Spell and type(C_Spell.GetSpellTexture) == "function" then
         local tex = plain(C_Spell.GetSpellTexture(id))
         if tex then return tex end
@@ -484,7 +489,6 @@ end
 function Spells.RecipeRows(p, r, id)
     local Panel, INK, SIZE = ns.RichPanel, Style.INK, Style.SIZE
     local word = Spells.RecipeWords()
-    Panel.Gap(p, Spells.AFTER_STRIP)
     if r.reagents then
         Panel.Section(p, word)
         Panel.Gap(p, Spells.SECTION_GAP)
@@ -516,8 +520,8 @@ function Spells.Card(p, tip, r, lines, school, id, light, cd)
         tags[#tags + 1] = Tag(prof, profColor)
         title = rest
     end
-    if school then tags[#tags + 1] = Tag(school.word, school.color or INK.TEXT) end
-    if r.rank and r.rank ~= "" then tags[#tags + 1] = Tag(r.rank, { Style.Pop() }) end
+    if school and Panel.Wants("tags.spell.school") then tags[#tags + 1] = Tag(school.word, school.color or INK.TEXT) end
+    if r.rank and r.rank ~= "" and Panel.Wants("tags.spell.rank") then tags[#tags + 1] = Tag(r.rank, { Style.Pop() }) end
     Panel.Header(p, { icon = iconOf(tip, id), iconSize = Spells.ICON, iconGap = Spells.ICON_GAP,
         title = title, tags = #tags > 0 and tags or nil, tagGap = Spells.TAG_GAP })
     local tiles = {}
@@ -528,27 +532,42 @@ function Spells.Card(p, tip, r, lines, school, id, light, cd)
     elseif r.range then
         tiles[#tiles + 1] = { r.range, L["Range"] }
     end
-    if #tiles > 0 then
-        Panel.Gap(p, Spells.AFTER_HEADER)
-        Panel.Tiles(p, tiles)
-    end
-    if cd then
-        Panel.Gap(p, Spells.AFTER_HEADER)
-        Spells.CooldownRows(p, cd)
-    end
+    -- Its pieces, in the player's order (Rich/Layout.lua).
     local numbers = school and school.color or nil
-    for i, t in ipairs(r.desc) do
-        if i == 1 then Panel.Gap(p, Spells.AFTER_STRIP) end
-        Panel.Text(p, Tips.Numbers(t, numbers), INK.TEXT)
-    end
-    if recipe then Spells.RecipeRows(p, r, id) end
-    for i, f in ipairs(r.facts) do
-        if i == 1 and recipe then Panel.Gap(p, Spells.AFTER_STRIP) end
-        Panel.Text(p, f[1], f[2], SIZE.small)
-    end
-    ns.RichForeign.Place(p, "mixed")
-    ns.RichForeign.Place(p, "own")
+    local pieces = {
+        tiles = { has = #tiles > 0, draw = function() Panel.Tiles(p, tiles) end },
+        cooldown = { has = cd ~= nil, draw = function() Spells.CooldownRows(p, cd) end },
+        desc = { has = #r.desc > 0, draw = function()
+            for _, t in ipairs(r.desc) do Panel.Text(p, Tips.Numbers(t, numbers), INK.TEXT) end
+        end },
+        reagents = { has = recipe and true or false, draw = function() Spells.RecipeRows(p, r, id) end },
+        facts = { has = #r.facts > 0, draw = function()
+            for _, f in ipairs(r.facts) do Panel.Text(p, f[1], f[2], SIZE.small) end
+        end },
+        addons = ns.RichForeign.Part(p, "spell"),
+    }
+    ns.RichLayout.Run(p, "spell", pieces)
     Panel.Finish(p)
+end
+
+-- The bag counts of a recipe's reagents, as one string to compare.
+local countParts = {}
+function Spells.Counts(items)
+    wipe(countParts)
+    local get = C_Item and C_Item.GetItemCount
+    for i, itemID in ipairs(items or {}) do
+        local n = itemID and type(get) == "function" and plain(get(itemID)) or nil
+        countParts[i] = type(n) == "number" and n or -1
+    end
+    return table.concat(countParts, ",")
+end
+
+-- A built recipe's card still right: its reagents' counts unchanged (a spell
+-- that isn't a recipe always is).
+function Spells.SameCounts(sp)
+    if not (sp and sp.recipe) then return true end
+    if not sp.items then return not sp.recipe end
+    return Spells.Counts(sp.items) == sp.counts
 end
 
 -- Builds a spell's card, with when it's ready while its action button cools
@@ -563,6 +582,36 @@ function Spells.Build(p, tip, data, n, lines)
     local sp = {}
     local cd = tip == GameTooltip and Spells.Cooldown(tip) or nil
     if cd then sp.ends = cd.ends end
+    -- A recipe counts its reagents in the bags: kept on a refill only while
+    -- those counts stay the same (Spells.SameCounts).
+    sp.recipe = (r.reagents or r.tools) and true or nil
+    if r.reagents then
+        sp.items = {}
+        for _, m in ipairs(Spells.Reagents(id, r.reagents)) do sp.items[#sp.items + 1] = m.itemID or false end
+        sp.counts = Spells.Counts(sp.items)
+    end
     Spells.Card(p, tip, r, lines, school, id, light, cd)
     return sp
+end
+
+-- What the spell's card shows that isn't in its lines, handed to add one by
+-- one (Rich.Build compares them on a refill): who shows it, the spell and its
+-- icon, and the action button's cooldown and charges. The game refills an
+-- action button's tooltip every 0.2 s, and the card stays as it is while
+-- these and the lines don't change; "Ready in" keeps counting (Spells.Tick).
+function Spells.Extras(tip, data, add)
+    local owner = tip.GetOwner and tip:GetOwner()
+    add(owner)
+    local id = spellId(data)
+    add(id)
+    add(iconOf(tip, id))
+    add(tip == GameTooltip)
+    local cd = tip == GameTooltip and Spells.Cooldown(tip) or nil
+    add(cd ~= nil)
+    if cd then
+        add(cd.ends)
+        add(cd.charges)
+        add(cd.most)
+        add(type(cd.duration))
+    end
 end

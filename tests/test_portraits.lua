@@ -641,6 +641,106 @@ T.test("other units' levels are colored by difficulty; skull-level units show a 
     T.eq(f.status.levelText.__text.secretFormat, "%d", "a secret level still shows")
 end)
 
+T.test("Crest circle off: the helm alone, bigger, with its dark edge, on the tab and on a bare frame", function()
+    local DUI, ns = login()
+    DUI:Set("UnitFrames", "target.portrait", "none")
+    local f = ns.frames.target
+    stub.units.target = { name = "Grell", isPlayer = false, reaction = 2, classification = "elite" }
+    ns.UF.UpdateAll(f, true)
+    local c = f.crest
+    T.truthy(c.disc:IsShown() and c.ring:IsShown() and c.glow:IsShown(), "the circle by default")
+    T.eq(c.emblem.__texture, DUI.MEDIA .. "emblem.png")
+    local inside = c.emblem:GetWidth()
+    DUI:Set("UnitFrames", "target.crestCircle", false)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.truthy(c:IsShown(), "the crest still shows")
+    T.falsy(c.disc:IsShown()); T.falsy(c.ring:IsShown()); T.falsy(c.glow:IsShown())
+    T.eq(c.emblem.__texture, DUI.MEDIA .. "emblem-edged.png", "the helm with its own dark edge")
+    T.truthy(c.emblem:GetWidth() > inside, "it fills the crest's room, no ring to sit inside")
+    T.rgb(c.emblem.__vertex, ns.UF.CREST_COLORS.gold, "still gold")
+    stub.units.target.classification = "rare"
+    ns.UF.UpdateAll(f, true)
+    T.rgb(c.emblem.__vertex, ns.UF.CREST_COLORS.silver, "and silver for a rare")
+    -- Name on the bar: the crest moves to the frame's corner, still circleless.
+    DUI:Set("UnitFrames", "target.showName", false)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.falsy(c.disc:IsShown())
+    DUI:Set("UnitFrames", "target.crestCircle", true)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.truthy(c.disc:IsShown() and c.ring:IsShown(), "back on")
+    T.eq(c.emblem.__texture, DUI.MEDIA .. "emblem.png")
+    T.near(c.emblem:GetWidth(), inside, 0.01)
+end)
+
+T.test("Elite outline off: a bare target frame keeps its usual border, the crest stays gold", function()
+    local DUI, ns = login()
+    local Style = DUI.Style
+    DUI:Set("UnitFrames", "target.portrait", "none")
+    DUI:Set("UnitFrames", "target.showName", false)
+    stub.RunTimers()
+    local f = ns.frames.target
+    stub.units.target = { name = "Grell", isPlayer = false, reaction = 2, classification = "elite" }
+    ns.UF.UpdateAll(f, true)
+    local s = Style.GetShell(f)
+    T.truthy(f.crest:IsShown(), "the crest at the corner")
+    T.rgb(s.opts.borderColor, ns.UF.CREST_COLORS.gold, "gold outline by default")
+    DUI:Set("UnitFrames", "target.eliteOutline", false)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.eq(s.opts.borderColor, nil, "the usual border")
+    T.truthy(f.crest:IsShown(), "the crest still shows")
+    T.rgb(f.crest.emblem.__vertex, ns.UF.CREST_COLORS.gold, "still gold")
+    -- A rare, then back on.
+    stub.units.target.classification = "rare"
+    ns.UF.UpdateAll(f, true)
+    T.eq(s.opts.borderColor, nil, "no silver outline either")
+    DUI:Set("UnitFrames", "target.eliteOutline", true)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.rgb(s.opts.borderColor, ns.UF.CREST_COLORS.silver, "back on: silver for a rare")
+end)
+
+T.test("Level circle off: the number alone, outlined and a little bigger; the skull bigger", function()
+    local DUI, ns = login()
+    -- A texture has one alpha in game: an elite's gold must not bring the circle back.
+    stub.AlphaRule = true
+    local f = ns.frames.target
+    local st = f.status
+    stub.units.target = { name = "Wolf", isPlayer = false, reaction = 2, level = 27, classification = "elite" }
+    ns.UF.UpdateAll(f, true)
+    local size = st.levelText.__font[2]
+    local skull = st.skull:GetWidth()
+    T.eq(st.icons.level:GetAlpha(), 1, "the circle by default")
+    DUI:Set("UnitFrames", "target.levelCircle", false)
+    stub.RunTimers()
+    ns.UF.UpdateAll(f, true)
+    T.truthy(st.levelText:IsShown())
+    T.eq(st.icons.level:GetAlpha(), 0, "no circle")
+    T.truthy(tostring(st.levelText.__font[3]):find("OUTLINE"), "a dark edge round the digits")
+    T.truthy(st.levelText.__font[2] > size, "a little bigger")
+    stub.units.target.level = -1
+    ns.UF.UpdateStatus(f)
+    T.truthy(st.skull:IsShown())
+    T.truthy(st.skull:GetWidth() > skull, "the skull fills the room too")
+    -- A portrait set into its frame wears a tag, not a circle: gone too.
+    for _, look in ipairs({ "classic", "socket" }) do
+        DUI:Set("UnitFrames", "target.portraitLook", look)
+        stub.RunTimers()
+        ns.UF.UpdateAll(f, true)
+        T.eq(st.icons.level:GetAlpha(), 0, look)
+    end
+    DUI:Set("UnitFrames", "target.levelCircle", true)
+    stub.RunTimers()
+    stub.units.target.level = 27
+    ns.UF.UpdateAll(f, true)
+    T.eq(st.icons.level:GetAlpha(), 1, "back on")
+    T.eq(st.levelText.__font[3], DUI.Style.Outline(), "the usual outline setting again")
+    stub.AlphaRule = nil
+end)
+
 T.test("the level badge matches the ring and keeps its size without a portrait", function()
     local DUI, ns = login()
     -- The round badge: a portrait set into its frame wears a tag instead.
@@ -1445,8 +1545,27 @@ T.test("no portrait and no name tab: icons beside the frame, combat and elite on
     stub.FireEvent("PLAYER_TARGET_CHANGED")
     ns.UF.UpdateAll(t, true)
     local ts = DaylightUI.Style.GetShell(t)
-    T.falsy(t.crest:IsShown(), "no tab for the badge")
-    T.rgb(ts.opts.borderColor, ns.UF.CREST_COLORS.gold, "the elite's gold on the border instead")
+    T.truthy(t.crest:IsShown(), "no tab, but the badge still shows")
+    local cp, crel, crp = t.crest:GetPoint(1)
+    T.eq(cp, "CENTER"); T.eq(crel, t, "on the frame itself")
+    T.eq(crp, "TOPRIGHT", "on its outer top corner, the level badge's end")
+    T.eq(t.crest:GetParent(), t.overlay, "outside the tab's clip, so none of it is cut off")
+    T.rgb(ts.opts.borderColor, ns.UF.CREST_COLORS.gold, "the elite's gold on the border at rest")
+    -- In a fight the border turns red for aggro: the badge is what still says elite.
+    stub.units.target.threat = 3
+    stub.FireEvent("UNIT_THREAT_SITUATION_UPDATE", "player")
+    ns.UF.UpdateThreat(t)
+    T.rgb(ts.opts.borderColor, ns.UF.THREAT_COLORS.aggro, "aggro takes the border")
+    T.truthy(t.crest:IsShown(), "and the badge stays up through it")
+    stub.units.target.threat = 0
+    ns.UF.UpdateThreat(t)
+    -- With no level badge below, the crown still clears the elite badge above.
+    DUI:Set("UnitFrames", "target.showLevel", false)
+    stub.RunTimers()
+    local _, _, _, cx = t.status.icons.leader:GetPoint(1)
+    T.truthy(cx >= ns.UF.CREST_SIZE / 2, "the crown starts past the badge: " .. tostring(cx))
+    DUI:Set("UnitFrames", "target.showLevel", true)
+    stub.RunTimers()
     DUI:Set("UnitFrames", "target.nameOnBar", false)
     stub.RunTimers()
     ns.UF.UpdateAll(t, true)
@@ -1555,7 +1674,10 @@ T.test("socket: by default the ring's outer band is part of the frame's border",
     local S = ns.Socket
     local Rb = DaylightUI.Pixel.Snap(f, f:GetHeight() * UF.PORTRAIT_SIZE * S.SIZE / 2)
     local outside = (S.PICTURE + S.HAIR) * Rb / S.RING_WIDTHS.normal
-    T.near(p.mask:GetWidth() / 2, S.PICTURE * Rb, 1e-6, "the picture is Classic's size, 0.755 of its radius")
+    -- Classic's size, 0.755 of its radius, less what keeps the black gap
+    -- inside the line whole pixels wide.
+    local picture = math.min(S.PICTURE * Rb, (S.PICTURE + S.HAIR) * Rb - Pixel.Px(f, S.GAP_PX))
+    T.near(p.mask:GetWidth() / 2, picture, 1e-6, "the picture")
     T.near(p.ring:GetWidth() * S.RING_OUTER / 2, outside, 1e-6, "the line's outside")
     T.near(outside - (S.PICTURE + S.HAIR) * Rb, 0.09 * Rb, 0.002 * Rb, "the line is 0.09 of the radius thick")
     T.near(p:GetWidth() / 2, outside + T_, 1e-6, "then the frame's whole border")
@@ -2020,7 +2142,7 @@ T.test("socket: with a border as thin as the mock-up's the measurements are its 
     local p, S = f.portrait, ns.Socket
     local Rb = DUI.Pixel.Snap(f, f:GetHeight() * ns.UF.PORTRAIT_SIZE * S.SIZE / 2)
     local one = DUI.Pixel.Px(f, 1)
-    T.near(p.mask:GetWidth() / 2, 0.755 * Rb, 1e-6, "the picture")
+    T.near(p.mask:GetWidth() / 2, math.min(0.755 * Rb, 0.785 * Rb - DUI.Pixel.Px(f, S.GAP_PX)), 1e-6, "the picture")
     T.near(p.ring:GetWidth() * S.RING_OUTER / 2, 0.875 * Rb, 0.002 * Rb, "the line's outside")
     local T_ = DUI.Pixel.Px(f, DUI.Style.BorderPx(f))
     T.near(p:GetWidth() / 2, 0.875 * Rb + T_, 0.002 * Rb, "the line, then the frame's whole border")
@@ -2100,6 +2222,44 @@ T.test("target of target, focus target and pet: a portrait when picked, off by d
     T.truthy(tot.__hitRect[1] < 0 or tot.__hitRect[2] < 0, "the ring is clickable")
 end)
 
+-- Mid-fight the target and target of target showed the focus's face (a tank)
+-- or the player's own. The client redraws its portrait images and says so
+-- with PORTRAITS_UPDATED; a face not drawn again keeps what it left behind.
+T.test("in a fight, every frame draws its own face again when the client redraws portraits", function()
+    local TANK, HEAL, OGRE = "Player-1-TANK", "Player-1-HEAL", "Creature-0-OGRE"
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Stabby", isPlayer = true, class = "ROGUE", health = 5, maxHealth = 10 }
+        stub.units.focus = { name = "Tanky", guid = TANK, isPlayer = true, class = "WARRIOR", reaction = 5, health = 5, maxHealth = 10 }
+        stub.units.target = { name = "Ogre", guid = OGRE, isPlayer = false, reaction = 2, health = 5, maxHealth = 10 }
+        stub.units.targettarget = { name = "Healy", guid = HEAL, isPlayer = true, class = "PRIEST", reaction = 5, health = 5, maxHealth = 10 }
+    end)
+    -- The target keeps its default (an NPC's face); the others show faces too.
+    DUI:Set("UnitFrames", "focus.portrait", "2d")
+    DUI:Set("UnitFrames", "targettarget.portrait", "2d")
+    stub.RunTimers()
+    local target, tot, focus = ns.frames.target, ns.frames.targettarget, ns.frames.focus
+    stub.EnterCombat()
+    -- Out of order, as a fight sends them.
+    stub.FireEvent("UNIT_TARGET", "target")
+    stub.FireEvent("PLAYER_FOCUS_CHANGED")
+    stub.FireEvent("PLAYER_TARGET_CHANGED")
+    stub.FireEvent("UNIT_PORTRAIT_UPDATE", "focus")
+    stub.FireEvent("UNIT_PORTRAIT_UPDATE", "player")
+    for _, f in ipairs({ target, tot, focus }) do T.truthy(f:IsShown() and f.portrait:IsShown(), f.unitToken .. " shows a portrait") end
+    local function own(why)
+        T.eq(target.portrait.icon.__portraitWho, OGRE, "the target's face " .. why)
+        T.eq(tot.portrait.icon.__portraitWho, HEAL, "the target of target's face " .. why)
+        T.eq(focus.portrait.icon.__portraitWho, TANK, "the focus's face " .. why)
+    end
+    own("after the swaps")
+    for _, who in ipairs({ TANK, stub.PLAYER_GUID }) do
+        stub.PortraitsReused(who)
+        stub.FireEvent("PORTRAITS_UPDATED")
+        own("once the client redrew portraits")
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 -- At a UI scale like 0.71 on a 1080-line screen, the ring's middle sat half a
 -- pixel off and its picture an odd number of pixels wide at some Portrait
 -- sizes (100, 105, 110 %), so one side drew a pixel wider than the other.
@@ -2130,11 +2290,157 @@ T.test("the ring's middle and picture land on whole pixels at any portrait size 
             -- Centered on a whole pixel, the ring's picture draws the same on both sides.
             local rp, rrel, rrp, rx, ry = p.ring:GetPoint(1)
             T.eq(rp, "CENTER"); T.eq(rrel, p); T.eq(rrp, "CENTER"); T.eq(rx, 0); T.eq(ry, 0)
-            -- Seen in game at 120%: the elite's dragon ring drew a pixel wider
-            -- on one side. A picture centered on a whole pixel needs an even
-            -- number of pixels, or both its edges fall on half pixels.
-            if look == "classic" then
-                whole(p.elite:GetWidth() / 2, label .. ": half of the dragon")
+        end
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Seen in game on elites, rares and bosses: a thin sliver of the dragon showed
+-- between the portrait ring and its glow on one side. The dragon's opening
+-- must sit exactly on the ring's outer edge, on the same whole pixels, at any
+-- Portrait size and UI scale. Rounding the dragon's own size moves its opening
+-- off the ring by a fraction of a pixel.
+T.test("the dragon's opening lands on the ring's own whole pixels at any size and UI scale", function()
+    local DUI, ns = login(function()
+        stub.physW, stub.physH = 2560, 1080
+        stub.units.player = { name = "Stabby", isPlayer = true, class = "ROGUE", health = 5, maxHealth = 10 }
+    end)
+    local UF, Pixel = ns.UF, DUI.Pixel
+    local f = ns.frames.player
+    local p = f.portrait
+    DUI:Set("UnitFrames", "player.portraitDragon", true)
+    for _, ui in ipairs({ 0.64, 0.71, 0.8, 0.9, 1 }) do
+        UIParent:SetScale(ui)
+        Pixel.Refresh()
+        for _, look in ipairs({ "classic", "socket" }) do
+            DUI:Set("UnitFrames", "player.portraitLook", look)
+            for _, scale in ipairs({ 0.8, 0.9, 0.95, 1, 1.05, 1.1, 1.15, 1.2, 1.3 }) do
+                DUI:Set("UnitFrames", "player.portraitScale", scale)
+                stub.RunTimers()
+                UF.UpdateAll(f, true)
+                local label = look .. " at " .. scale .. ", UI scale " .. ui
+                T.truthy(p.elite:IsShown(), label .. ": the dragon shows")
+                -- Both pictures are centered on the portrait's middle.
+                local ep, erel, erp, ex, ey = p.elite:GetPoint(1)
+                T.eq(ep, "CENTER"); T.eq(erel, p); T.eq(erp, "CENTER"); T.eq(ex, 0); T.eq(ey, 0)
+                local u = Pixel.Unit(f)
+                local ring = p.ring:GetWidth() * UF.RING_OUTER / 2 / u
+                local opening = p.elite:GetWidth() * UF.DRAGON_RING * UF.RING_OUTER / 2 / u
+                T.near(opening, ring, 1e-3, label .. ": the dragon's opening is " .. opening
+                    .. " px from the middle, the ring's edge " .. ring .. " px")
+                if look == "classic" then
+                    T.near(ring, math.floor(ring + 0.5), 1e-3, label .. ": the ring's edge on a whole pixel")
+                end
+            end
+        end
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Seen in game on elites and rares with the 2.0 look, at every Portrait size:
+-- a thin light line between the ring and the dragon's dark outline. The 2.0
+-- line ends right at the dragon's opening with no dark edge of its own, so
+-- the dragon's metal just past the opening sat beside it, and the client's
+-- texture filtering drew it as a line of its own. The classic band has a
+-- dark outline out to a little further, which hid it there. So the dragon
+-- must be dark outline from its opening to a pixel past the thinnest ring's
+-- edge: whichever ring sits on top, only outline shows beside it.
+T.test("the dragon is dark outline wherever it meets any portrait ring", function()
+    local _, ns = login()
+    local UF, Socket = ns.UF, ns.Socket
+    local png = require("png")
+    local function file(path) return "Media/" .. path:match("([^\\/]+)$") end
+    -- How far out a picture's opaque part reaches, as a share of its half-size.
+    local function reach(img, scale)
+        local c, far = img.width / 2, 0
+        for y = 0, img.height - 1 do
+            for x = 0, img.width - 1 do
+                local _, _, _, a = img:get(x, y)
+                if a >= 128 then
+                    local r = math.sqrt((x + 0.5 - c) ^ 2 + (y + 0.5 - c) ^ 2) / (c * scale)
+                    if r > far then far = r end
+                end
+            end
+        end
+        return far
+    end
+    local edges, thinnest = {}, math.huge
+    for _, width in ipairs({ "thin", "normal", "thick" }) do
+        for _, line in ipairs({ true, false }) do
+            local band = UF.RingFiles(width, line)
+            edges[#edges + 1] = file(band)
+        end
+        edges[#edges + 1] = file((Socket.RingFiles(width)))
+    end
+    for _, path in ipairs(edges) do
+        local e = reach(png.read(path), 1)
+        T.truthy(e >= UF.RING_OUTER - 0.01, path .. " covers the dragon's opening (reaches " .. e .. ")")
+        thinnest = math.min(thinnest, e)
+    end
+    -- The 2.0 line's outer edge is about 30 screen pixels from the middle at
+    -- 100%, where it is 0.6 of the art's half-size: 0.02 more is a whole pixel.
+    local dark = thinnest + 0.02
+    local dragon = png.read(file(UF.DRAGON_FILE))
+    local c = dragon.width / 2
+    local bad, first = 0, nil
+    for y = 0, dragon.height - 1 do
+        for x = 0, dragon.width - 1 do
+            local r, g, b, a = dragon:get(x, y)
+            -- In the ring's terms: the ring fills DRAGON_RING of the dragon.
+            local at = math.sqrt((x + 0.5 - c) ^ 2 + (y + 0.5 - c) ^ 2) / (c * UF.DRAGON_RING)
+            if a >= 40 and at < dark and r + g + b >= 240 then
+                bad = bad + 1
+                first = first or string.format("(%d, %d) at %.3f: %d %d %d", x, y, at, r, g, b)
+            end
+        end
+    end
+    T.eq(bad, 0, "light dragon pixels inside " .. dark .. " of the ring's half-size, first " .. tostring(first))
+end)
+
+-- Seen in game: specks of bright color sat in the socket's black gap round
+-- many class icons. The gap was a share of the ring's size, under one screen
+-- pixel at normal sizes, so the picture's soft cut edge lay over it and the
+-- bright parts of the art showed there. The gap must be whole pixels wide.
+T.test("socket: the picture keeps two screen pixels of black from the ring's line", function()
+    local DUI, ns = login(function()
+        stub.physW, stub.physH = 2560, 1080
+        stub.units.player = { name = "Stabby", isPlayer = true, class = "ROGUE", health = 5, maxHealth = 10 }
+    end)
+    local UF, Pixel, Socket = ns.UF, DUI.Pixel, ns.Socket
+    Pixel.Refresh()
+    local function gapPx(f, what)
+        local p = f.portrait
+        T.truthy(f.socketOn, what .. ": the socket look is on")
+        local s = p.shapeArt and UF.SQUARE or 1
+        local ratio = Socket.RING_WIDTHS[DUI:Get("UnitFrames", "player.portraitRingWidth")]
+        local lineInside = p.ring:GetWidth() / 2 * UF.RING_OUTER * ratio * s
+        local picture = p.mask:GetWidth() / 2
+        local gap = (lineInside - picture) / Pixel.Unit(f)
+        T.truthy(gap >= 2 - 1e-3, what .. ": the black gap is " .. gap .. " px")
+        -- Seen in game after that: a ring of bright specks still sat on the
+        -- picture's edge. The dark shading over the picture was cut by the
+        -- same round mask, so the picture's soft edge pixels were shaded
+        -- less than the pixels just inside them. The shading reaches past the
+        -- picture's edge into the black, and never onto the line.
+        local shade = p.vignetteMask:GetWidth() / 2
+        T.near(p.vignette:GetWidth() / 2, shade, 1e-6, what .. ": the shading fills its mask")
+        local past = (shade - picture) / Pixel.Unit(f)
+        T.truthy(past >= 2 - 1e-3, what .. ": the shading reaches " .. past .. " px past the picture")
+        T.truthy(shade <= lineInside + 1e-6, what .. ": the shading stays inside the line")
+    end
+    for _, ui in ipairs({ 0.71, 1 }) do
+        UIParent:SetScale(ui)
+        for _, shape in ipairs({ "round", "square" }) do
+            for _, width in ipairs({ "thin", "normal", "thick" }) do
+                for _, size in ipairs({ 0.6, 1, 1.5 }) do
+                    DUI:Set("UnitFrames", "player.portraitShape", shape)
+                    DUI:Set("UnitFrames", "player.portraitRingWidth", width)
+                    DUI:Set("UnitFrames", "player.portraitScale", size)
+                    stub.RunTimers()
+                    local f = ns.frames.player
+                    UF.UpdateAll(f, true)
+                    gapPx(f, "player, " .. shape .. ", " .. width .. " at " .. size .. ", UI scale " .. ui)
+                end
             end
         end
     end
@@ -2181,4 +2487,121 @@ T.test("a portrait on its own targets and opens the unit's menu, and follows its
     stub.RunTimers()
     T.falsy(b:IsShown(), "back on the frame, the frame's own click is enough")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- How far in from the frame's outer end a bar's side starts, following its
+-- anchors back to the frame (the target's health hangs off the separator).
+local function sideGap(f, region, side)
+    for i = 1, region:GetNumPoints() do
+        local pt, rel, rp, x = region:GetPoint(i)
+        if pt:find(side) and rp:find(side) then
+            local gap = side == "LEFT" and x or -x
+            if rel == f then return gap end
+            return gap + sideGap(f, rel, side)
+        end
+    end
+    error("no " .. side .. " point")
+end
+
+-- The ring's outline, measured from the frame's outer end, on the row y up from
+-- the frame's bottom. A square or angled portrait has a straight inner side.
+local function ringEdge(f, y, square)
+    local half = (f.ringInset + f.ringReach) / 2
+    local off = (f.ringReach - f.ringInset) / 2
+    local dy = math.abs(y - (f:GetHeight() / 2 + (f.portraitY or 0)))
+    if dy >= half then return 0 end
+    if square then return half - off end
+    return math.sqrt(half * half - dy * dy) - off
+end
+
+T.test("a portrait never hides the end of the health or power bar", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Stabby", isPlayer = true, class = "ROGUE", health = 5, maxHealth = 10 }
+        stub.units.target = { name = "Wolf", reaction = 2, health = 5, maxHealth = 10, power = 1, maxPower = 2 }
+        stub.units.focus = { name = "Wolf", reaction = 2, health = 5, maxHealth = 10, power = 1, maxPower = 2 }
+    end)
+    for _, look in ipairs({ "socket", "classic" }) do
+        for _, shape in ipairs({ "round", "square", "angled" }) do
+            for _, id in ipairs({ "player", "target", "focus" }) do
+                DUI:Set("UnitFrames", id .. ".portraitLook", look)
+                DUI:Set("UnitFrames", id .. ".portraitShape", shape)
+                DUI:Set("UnitFrames", id .. ".healthTextPos", "center")
+                stub.RunTimers()
+                local f = ns.frames[id]
+                local what = look .. " " .. shape .. " " .. id
+                T.truthy(f.portrait:IsShown() and f.ringInset > 0, what .. ": the ring sits on the frame")
+                local side = f.spec.slant == "left" and "RIGHT" or "LEFT"
+                local H, T0 = f:GetHeight(), -select(5, f.health:GetPoint(1))
+                local ph = f.power:GetHeight() + f.separator:GetHeight()
+                -- Each bar starts where the ring's outline crosses the bar's
+                -- edge farthest from the ring's middle: its empty end is the
+                -- first thing past the ring, and a full bar still meets it.
+                local sq = shape ~= "round"
+                local function starts(y0, y1)
+                    return math.max(T0, math.min(ringEdge(f, y0, sq), ringEdge(f, y1, sq)))
+                end
+                T.near(sideGap(f, f.health, side), starts(T0 + ph, H - T0), 0.6,
+                    what .. ": the health bar starts at the ring")
+                T.near(sideGap(f, f.power, side), starts(T0, T0 + f.power:GetHeight()), 0.6,
+                    what .. ": the power bar starts at the ring")
+                -- Less than a few pixels of either bar is left under the ring.
+                T.truthy(ringEdge(f, (T0 + ph + H - T0) / 2, sq) - sideGap(f, f.health, side) < 4.5,
+                    what .. ": next to nothing of the health bar hides under the ring")
+                -- Centered health text sits on the bar, so it is centered on
+                -- what shows.
+                local pt, rel = f.percentText:GetPoint(1)
+                T.eq(pt, "CENTER"); T.eq(rel, f.health)
+                -- The empty part still reaches the border under the ring, so
+                -- the frame looks as it did.
+                T.near(sideGap(f, DUI.Style.BarBack(f.health), side), T0, 0.01,
+                    what .. ": the health bar's empty part runs on under the ring")
+                T.near(sideGap(f, f.separator, side), T0, 0.01, what .. ": the line between the bars runs on under the ring")
+            end
+        end
+    end
+    -- Ribbon: the ring covers the power line under the frame too.
+    DUI:Set("UnitFrames", "player.portraitLook", "socket")
+    DUI:Set("UnitFrames", "player.portraitShape", "round")
+    ns.SetStyle("look.style", "ribbon")
+    stub.RunTimers()
+    local f = ns.frames.player
+    local line = f.line
+    T.truthy(line:IsShown(), "Ribbon hangs the power line")
+    local _, _, _, lx, ly = line.set.power:GetPoint(1)
+    -- The line hangs gap below the frame: its top and bottom rows in the frame's terms.
+    local gap = -select(5, line:GetPoint(1))
+    local edge = math.min(ringEdge(f, -gap + ly, false), ringEdge(f, -gap - line:GetHeight() - ly, false))
+    T.truthy(edge > -ly, "the ring reaches over the line's end")
+    T.near(lx, edge, 0.6, "Ribbon's power line starts at the ring")
+    local T0 = -select(5, f.health:GetPoint(1))
+    T.near(sideGap(f, f.health, "LEFT"), math.min(ringEdge(f, f:GetHeight() - T0, false), ringEdge(f, T0, false)), 0.6,
+        "Ribbon's health starts at the ring")
+    T.near(sideGap(f, DUI.Style.BarBack(line.set.power), "LEFT"), -ly, 0.01, "the line's empty part runs on under the ring")
+    ns.SetStyle("look.style", "daylight")
+    stub.RunTimers()
+    -- On its own, the portrait leaves the bars their whole length.
+    DUI:Set("UnitFrames", "player.portraitAt", "free")
+    stub.RunTimers()
+    T.near(sideGap(f, f.health, "LEFT"), -select(5, f.health:GetPoint(1)), 0.01, "a portrait on its own")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("socket: the ring's join and its cut in the bar wear General's border color", function()
+    local DUI, ns = login(function()
+        stub.units.player = { name = "Stabby", isPlayer = true, class = "ROGUE", health = 5, maxHealth = 10 }
+    end)
+    local UF, Style = ns.UF, DUI.Style
+    local red, blue = { 0.9, 0.1, 0.1 }, { 0.1, 0.2, 0.9 }
+    DUI:Set("general", "borderColor", "custom")
+    DUI:Set("general", "borderCustom", red)
+    DUI:Set("general", "shadowColor", "custom")
+    DUI:Set("general", "shadowCustom", blue)
+    stub.RunTimers()
+    local f = ns.frames.player
+    UF.UpdateAll(f, true)
+    local j = Style.GetShell(f).join
+    T.truthy(f.socketOn)
+    T.rgb({ j.outline:GetVertexColor() }, red, "the join's outline")
+    T.rgb({ j.shadow:GetVertexColor() }, blue, "the join's shadow")
+    T.rgb({ f.socket.gap:GetVertexColor() }, red, "the ring's cut inside the bar")
 end)

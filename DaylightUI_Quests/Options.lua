@@ -45,10 +45,10 @@ local function paintColor(key, label, modeLabel)
              hidden = function(get) return get("colors." .. key .. "Mode") ~= "custom" end }
 end
 
--- Questie's own tracker picked (Use Daylight UI's quest tracker off): the
--- tracker rows have nothing to change.
+-- Use Daylight UI's quest tracker off (the game's or Questie's shows instead):
+-- the tracker rows have nothing to change.
 local function questieTracker(get)
-    return get("tracker") == false and ns.Bridge ~= nil and ns.Bridge.Loaded() == true
+    return get("tracker") == false
 end
 
 -- Quest box background opacity: the general window opacity or its own.
@@ -60,7 +60,7 @@ ns.OPTIONS = { pages = {
         { label = "Layout", items = {
             { type = "toggle", key = "matchMap", label = "Match the minimap's width",
               desc = "As wide as the minimap above it, so their edges line up. When off, it uses the width below." },
-            { type = "slider", key = "width", label = "Quest tracker width", min = 160, max = 400, unit = "px",
+            { type = "slider", key = "width", label = "Quest tracker width", min = 160, max = 600, unit = "px",
               desc = "How wide the list is.", disabled = isOn("matchMap") },
             { type = "slider", key = "maxHeight", label = "Quest tracker height limit", min = 200, max = 1200, step = 10, unit = "px",
               desc = "How tall the quest tracker can grow. Past this, the list scrolls with the mouse wheel." },
@@ -98,10 +98,11 @@ ns.OPTIONS = { pages = {
         } },
         { label = "Behavior", items = {
             { type = "toggle", key = "tracker", label = "Use Daylight UI's quest tracker",
-              desc = "Questie is on: when off, Questie's own tracker shows instead and the tracker rows on this page do nothing. Daylight UI's journal, marker and arrow stay either way.",
-              hidden = function() return not (ns.Bridge and ns.Bridge.Loaded()) end },
+              desc = "When off, the game's own quest tracker shows instead (Questie's, with Questie on) and the tracker rows on this page do nothing. Daylight UI's journal, marker and arrow stay either way. Without Questie the change shows after a reload." },
             { type = "dropdown", key = "filter", label = "Quests to show", values = FILTERS, order = { "all", "zone", "log" },
               desc = "Every tracked quest, only the zone you're in, or every quest in your log without tracking them. The controls over the list switch the first two." },
+            { type = "toggle", key = "filterRow", label = "Filter under the title",
+              desc = "Shows All and This zone as words under the Quests title, always there, instead of buttons on its line that appear when you hover the list. The tracker grows by one line." },
             { type = "dropdown", key = "sort", label = "Quest order", values = SORTS, order = { "recent", "zone", "level", "levelAll", "near", "ready" },
               desc = "The order of the quests within each zone. Most recent progress moves a quest and its zone to the top when a kill, item or objective counts. Level, across zones also puts the zone with the lowest quest first, and with zone names off makes one list by level. Nearest first looks again every few seconds as you move, never in a fight or a dungeon. Nothing moves in a fight. Drag a zone's name to put the zones in your own order, or right-click Quests to sort them A to Z or by level: your order then wins over this one." },
             { type = "toggle", key = "hereFirst", label = "Zone you're in at the top",

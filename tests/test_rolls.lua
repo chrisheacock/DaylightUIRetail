@@ -642,6 +642,12 @@ T.test("rolls card: rows sort best first and the winner wears the accent", funct
     DaylightUI:Set("general", "lastNames.rolls", true)
     S.RollCard.Fill(card, S.RollData.drops[id], { mode = "full", open = true, settings = S.RollStack.Settings() })
     T.eq(card.rows[1].name:GetText(), "Bram Holloway", "full names when asked")
+    DaylightUI:Set("general", "lastNames.rolls", "initialLast")
+    S.RollCard.Fill(card, S.RollData.drops[id], { mode = "full", open = true, settings = S.RollStack.Settings() })
+    T.eq(card.rows[1].name:GetText(), "B. Holloway", "a short style")
+    DaylightUI:Set("general", "lastNames.rolls", "first")
+    S.RollCard.Fill(card, S.RollData.drops[id], { mode = "full", open = true, settings = S.RollStack.Settings() })
+    T.eq(card.rows[1].name:GetText(), "Bram", "first names again")
 end)
 
 T.test("rolls card: text colors follow the look rules", function()
@@ -717,6 +723,45 @@ local function tick(S, seconds)
     end
 end
 
+-- Seen in game: Need on a book for another class sat dimmed, did nothing when
+-- pressed and said nothing under the mouse. The client runs a disabled
+-- button's OnEnter only after SetMotionScriptsWhileDisabled(true); the game's
+-- own roll buttons have it (GroupLootFrame.xml) and show the reason in red.
+-- Hovered through the real enter, not by calling the script, while the group
+-- keeps picking and the card fills again under the mouse.
+T.test("rolls card: an off roll button says why under the mouse, while the group picks", function()
+    local S, RW = rollsLogin()
+    local id = RW.Drop({ name = "Book: Gift of the Wild", link = "|cff0070dd|Hitem:17682|h[Book: Gift of the Wild]|h|r",
+        quality = 3, canNeed = false, reasonNeed = 1, players = SEVEN })
+    local card = cardFor(S, id)
+    local need = card.buttons.need
+    T.eq(need.off, true, "Need is off for this class")
+    T.falsy(need:IsEnabled(), "and takes no clicks")
+    local shown, owner, lines = false, nil, {}
+    local realTip, realTips = _G.GameTooltip, DaylightUI.Tips
+    _G.GameTooltip = { SetOwner = function(_, o) owner = o end, Show = function() shown = true end,
+        Hide = function() shown = false end, IsShown = function() return shown end,
+        IsOwned = function(_, o) return owner == o end }
+    DaylightUI.Tips = { Clear = function() lines = {} end, Title = function(t) lines[#lines + 1] = t end,
+        Text = function(t) lines[#lines + 1] = t end, Flush = function() end }
+    local rest = need.icon:GetWidth()
+    stub.MouseEnter(need)
+    T.truthy(shown and owner == need, "the off Need shows its tooltip")
+    T.eq(lines[#lines], LOOT_ROLL_INELIGIBLE_REASON1, "with the game's reason")
+    RW.Pick(id, "Bram Holloway", "greed")
+    T.truthy(shown and owner == need, "still up while the group picks")
+    settle()
+    T.eq(need.trace.p, 0, "an off button doesn't light up under the mouse")
+    T.near(need.icon:GetWidth(), rest, 0.01, "nor does its icon grow")
+    stub.MouseLeave(need)
+    T.falsy(shown, "gone when the mouse leaves")
+    _G.GameTooltip, DaylightUI.Tips = realTip, realTips
+    card.buttons.greed:Click()
+    local drop = S.RollData.drops[id]
+    T.truthy(drop.pending == "greed" or drop.mine == "greed", "Greed still rolls")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("rolls stack: one roll shows in full with its list", function()
     local S, RW = rollsLogin()
     local id = RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
@@ -728,6 +773,24 @@ T.test("rolls stack: one roll shows in full with its list", function()
     T.eq(#St.Cards(), 1)
     T.truthy(St.Cards()[1]:IsShown())
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Another addon's panel in the same strata, already high (OneForAll's loot list
+-- under its dungeon tracker opens itself as a roll starts and takes the mouse):
+-- the stack comes up over it, or its buttons can't be clicked.
+T.test("rolls stack: a new roll comes up over another addon's panel", function()
+    local S, RW = rollsLogin()
+    local panel = CreateFrame("Frame", nil, UIParent)
+    panel:SetFrameStrata("DIALOG")
+    panel:SetFrameLevel(60)
+    panel:EnableMouse(true)
+    panel:Show()
+    RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
+    local St = S.RollStack
+    T.truthy(St.frame:GetFrameLevel() > panel:GetFrameLevel(), "the stack is above the panel")
+    panel:SetFrameLevel(St.frame:GetFrameLevel() + 5)
+    RW.Drop({ name = "Robe of Volatile Power", link = ROBE, players = SEVEN })
+    T.truthy(St.frame:GetFrameLevel() > panel:GetFrameLevel(), "and again for the next roll")
 end)
 
 T.test("rolls stack: a click on the card folds or opens its list", function()
@@ -1094,6 +1157,36 @@ T.test("rolls stack: leaving the group ends every roll and its card leaves", fun
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- The group breaks up while the client still counts you in it when GROUP_LEFT
+-- comes: the roster clears only with the update after it.
+T.test("rolls stack: a group that breaks up ends the roll once the roster clears", function()
+    local S, RW = rollsLogin()
+    local id = RW.Drop({ name = "Demonic Rune", link = RING, players = SEVEN })
+    cardFor(S, id).buttons.pass:Click()
+    stub.FireEvent("GROUP_LEFT", 1, "Party-1")      -- still listed as grouped
+    stub.SetGroup(false)
+    stub.FireEvent("GROUP_ROSTER_UPDATE")
+    T.eq(S.RollData.drops[id].done, true, "the roll ended")
+    T.eq(cardFor(S, id).sum:GetText(), S.RollCard.TEXT.leftGroup)
+    tick(S, S.RollStack.Settings().linger + 0.5)
+    T.isnil(next(S.RollData.drops), "no card stays")
+end)
+
+-- The dungeon's group ends while you're still in your own party: its rolls die
+-- with it, even though IsInGroup() with no category still says yes.
+T.test("rolls stack: leaving the instance group ends its rolls while a home party remains", function()
+    local S, RW = rollsLogin()
+    local id = RW.Drop({ name = "Demonic Rune", link = RING, players = SEVEN })
+    cardFor(S, id).buttons.pass:Click()
+    local real = _G.IsInGroup
+    _G.IsInGroup = function(category) return category ~= 2 end
+    stub.FireEvent("GROUP_LEFT", 2, "Party-2")
+    stub.FireEvent("GROUP_ROSTER_UPDATE")
+    _G.IsInGroup = real
+    T.eq(S.RollData.drops[id].done, true, "the roll ended")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("rolls data: after leaving the group a reload brings no roll back", function()
     local S, RW = rollsLogin()
     RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
@@ -1191,6 +1284,71 @@ T.test("rolls stack: the stack stays on screen", function()
     St.Layout()
     T.eq(#St.Cards(), 4, "all four with room")
     T.truthy(St.frame:IsClampedToScreen(), "kept inside the screen as a last guard")
+end)
+
+-- Whether anything on a frame, or inside it, takes the mouse.
+local function takesMouse(f)
+    if f:IsMouseEnabled() then return true end
+    for _, child in ipairs({ f:GetChildren() }) do
+        if child:IsShown() and takesMouse(child) then return true end
+    end
+    return false
+end
+
+-- Every card of the stack that is in sight but not one of its placed cards:
+-- one fading out where it stood is fine, as long as nothing on it takes a
+-- click meant for the card gliding into its spot.
+local function strayCards(St)
+    local placed, out = {}, {}
+    for _, card in ipairs(St.Cards()) do placed[card] = true end
+    for _, child in ipairs({ St.frame:GetChildren() }) do
+        if child.buttons and not placed[child] and child:IsShown() and child:GetAlpha() > 0
+            and (not child.leaving or takesMouse(child)) then
+            out[#out + 1] = child
+        end
+    end
+    return out
+end
+
+T.test("rolls stack: with room for two, three to five drops never leave a card over another", function()
+    for n = 3, 5 do
+        local S, RW = rollsLogin()
+        local St = S.RollStack
+        local one = RW.Drop({ name = "Item 0", link = "|cffa335ee|Hitem:900|h[Item 0]|h|r", players = SEVEN })
+        St.Layout()
+        local h = S.RollCard.Height(St.Cards()[1], St.Cards()[1].look)
+        S.RollData.Remove(one)
+        tick(S, 1); settle()
+        local room = 2 * (h + St.Settings().spacing) + DaylightUI.Style.SIZE.small + St.Settings().spacing + 1
+        St.Room = function() return room end
+        local ids = {}
+        -- All at once, the way a boss's loot comes, then out of order: a pick
+        -- from someone else on the newest while the others wait.
+        for i = 1, n do ids[i] = RW.Drop({ name = "Item " .. i, link = "|cffa335ee|Hitem:" .. (900 + i) .. "|h[Item " .. i .. "]|h|r", players = SEVEN }) end
+        RW.Pick(ids[n], "Bram Holloway", "need")
+        tick(S, 1); settle()
+        T.eq(#St.Cards(), 2, n .. " drops: two fit")
+        T.eq(#strayCards(St), 0, n .. " drops: only the placed cards show once settled")
+        -- The mouse going over a card, and more picks from the group: each lays
+        -- the stack out again.
+        for round = 1, 3 do
+            stub.MouseEnter(St.Cards()[1]); St.Cards()[1]:GetScript("OnEnter")(St.Cards()[1])
+            T.eq(#strayCards(St), 0, n .. " drops, hover " .. round .. ": no card comes back over the others")
+            stub.MouseLeave(St.Cards()[1]); St.Cards()[1]:GetScript("OnLeave")(St.Cards()[1])
+            RW.Pick(ids[1], SEVEN[round].name, "greed")
+            T.eq(#strayCards(St), 0, n .. " drops, pick " .. round .. ": no card comes back over the others")
+        end
+        -- Each placed card sits on its own row, under the next one.
+        local cards = St.Cards()
+        for i = 2, #cards do
+            T.truthy(cards[i].y >= cards[i - 1].y + cards[i - 1]:GetHeight(), n .. " drops: card " .. i .. " clear of the one below")
+        end
+        -- Your buttons on a waiting roll still work.
+        local drop = cards[1].drop
+        cards[1].buttons.need:Click()
+        T.truthy(drop.pending or drop.mine, n .. " drops: the press is taken")
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end
 end)
 
 T.test("rolls card: a folded part is never sized 0 and hides its pieces", function()
@@ -1433,4 +1591,52 @@ T.test("rolls api: the options page's sample cards are previews, never found", f
     T.eq(n, 2)
     T.isnil(DaylightUI.API.GetRollCard(-1))
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- In a raid every player's pick sends a Loot History update and a chat line;
+-- each one used to fill every card on screen again.
+T.test("rolls speed: a pick on one roll fills only its own card again", function()
+    local S, RW = rollsLogin()
+    local ids = {}
+    for i = 1, 4 do ids[i] = RW.Drop({ name = "Item " .. i, link = "|cffa335ee|Hitem:" .. (900 + i) .. "|h[Item " .. i .. "]|h|r", players = SEVEN }) end
+    local fills, others = 0, 0
+    local Fill = S.RollCard.Fill
+    S.RollCard.Fill = function(card, drop, look)
+        if drop.rollID == ids[4] then fills = fills + 1 else others = others + 1 end
+        return Fill(card, drop, look)
+    end
+    RW.Pick(ids[4], "Bram Holloway", "need")
+    RW.Pick(ids[4], "Tomas Reed", "greed")
+    S.RollCard.Fill = Fill
+    T.truthy(fills > 0, "the picked roll's card is filled")
+    T.eq(others, 0, "the other three cards are left as they are")
+    local d = S.RollData.drops[ids[4]]
+    T.eq(d.players[(S.RollChat.Names("Tomas Reed"))].pick, "greed")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("rolls speed: the stack reads its settings once, not every frame", function()
+    local S, RW = rollsLogin()
+    RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
+    local DUI = DaylightUI
+    local gets, Get = 0, DUI.Get
+    DUI.Get = function(self, scope, ...)
+        if scope == "Skins" then gets = gets + 1 end
+        return Get(self, scope, ...)
+    end
+    tick(S, 1)   -- ten frames
+    DUI.Get = Get
+    T.eq(gets, 0, "no setting read while the roll only ticks")
+    DUI:Set("Skins", "rolls.linger", 9)
+    stub.RunTimers()
+    T.eq(S.RollStack.Settings().linger, 9, "a changed setting is read again")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("rolls speed: reading a loot line makes no table per pattern", function()
+    local S = rollsLogin()
+    local line = "You receive loot: |cff9d9d9d|Hitem:2589|h[Linen Cloth]|h|rx2."
+    S.RollChat.Parse(line)
+    local KB = require("helpers").garbageMadeBy(function() S.RollChat.Parse(line) end, 200)
+    T.truthy(KB < 4, "about nothing per plain loot line, got " .. KB .. " KB for 200")
 end)

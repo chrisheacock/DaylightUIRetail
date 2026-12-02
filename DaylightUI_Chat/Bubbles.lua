@@ -8,6 +8,7 @@ local _, ns = ...
 local DUI = DaylightUI
 local Style = DUI.Style
 local Motion = DUI.Motion
+local Pixel = DUI.Pixel
 
 local Bubbles = {}
 ns.Bubbles = Bubbles
@@ -15,6 +16,14 @@ ns.Bubbles = Bubbles
 -- Wrap width at text size 12; it grows with the size.
 Bubbles.WRAP = 240
 Bubbles.PAD = 8
+-- Square corners with the bottom-right one cut at 45 degrees, as on the rich
+-- tooltip's cards. The accent band runs along the bottom, and the tail hangs
+-- under it, its tip in the middle over the speaker, kept clear of the cut.
+Bubbles.CUT = 0.29 -- of the bubble's height, so a bigger bubble keeps the same look
+Bubbles.BAND = 4
+Bubbles.TAIL_W = 10
+Bubbles.TAIL_H = 10
+Bubbles.TAIL_AT = 0.17 -- where along the line the tail's edge color is taken
 
 local WEAK = { __mode = "k" }
 local overlay = setmetatable({}, WEAK)  -- the game's bubble -> the frame drawing it
@@ -85,8 +94,15 @@ function Bubbles.PayBack()
     for child in pairs(owed) do giveBack(child) end
 end
 
+local function setting(key, fallback)
+    local db = ns.module and ns.module.db
+    local v = db and db[key]
+    if v == nil then return fallback end
+    return v
+end
+
 local function face(f)
-    local size = (ns.module and ns.module.db and ns.module.db.bubbleSize) or 12
+    local size = setting("bubbleSize", 12)
     Style.SetFace(f.text, Style.FontFile(ns.MEDIA.font), size, Style.Outline())
     return size
 end
@@ -102,8 +118,64 @@ local function newOverlay()
     -- The client refuses words on a font string that has no font yet.
     face(f)
     f:Hide()
-    Style.Shell(f)
+    -- A hairline of its own: the General border width is made for bars and
+    -- windows, and at a bubble's size a heavy one swallows the box.
+    f.look = { borderPx = 1, cornerPx = 0, flat = true, noBevel = true, shadowAlpha = 0, bgAlpha = setting("bubbleAlpha", 0.92),
+        borderColor = { 0.29, 0.27, 0.25 } }
+    Style.Shell(f, f.look)
+    -- The band lives in the shell, over the background but under the hairline,
+    -- so the outline along the cut corner is always drawn on top of it.
+    local shell = Style.GetShell(f)
+    local bg = shell.bg
+    f.band = shell:CreateTexture(nil, "BACKGROUND", nil, 7)
+    f.band:SetTexture("Interface\\Buttons\\WHITE8x8")
+    f.band:SetPoint("BOTTOMLEFT", bg, "BOTTOMLEFT")
+    f.band:SetPoint("BOTTOMRIGHT", bg, "BOTTOMRIGHT")
+    -- The tail is a small square with its corner cut away at 45 degrees,
+    -- leaving a triangle that points down at the speaker. It is dark like the
+    -- bubble, and the band's color runs down its two edges.
+    f.tail = CreateFrame("Frame", nil, f)
+    f.tail.tex = f.tail:CreateTexture(nil, "ARTWORK")
+    f.tail.tex:SetTexture("Interface\\Buttons\\WHITE8x8")
+    f.tail.tex:SetAllPoints()
+    f.tail.side = f.tail:CreateLine(nil, "OVERLAY")
+    f.tail.slope = f.tail:CreateLine(nil, "OVERLAY")
     return f
+end
+
+-- The speaker's class pair, its dark end lifted as the class accent does so
+-- the line still reads on the dark bubble. nil when it isn't known.
+local function classPair(token)
+    local G = DUI.Gradients
+    if type(token) ~= "string" or not G or not G.Has(token) then return nil end
+    local lo, hi = G.RGB(token)
+    local k = Style.CLASS_LIFT
+    return { lo[1] + (hi[1] - lo[1]) * k, lo[2] + (hi[2] - lo[2]) * k, lo[3] + (hi[3] - lo[3]) * k }, hi
+end
+
+-- Read the accent when painting, not at load: the player can change it any time.
+local function paint(f)
+    local lo, hi
+    if setting("bubbleColor", "accent") == "class" then lo, hi = classPair(f.class) end
+    local r, g, b
+    if lo then
+        f.band:SetVertexColor(1, 1, 1, 1)
+        f.band:SetGradient("HORIZONTAL", CreateColor(lo[1], lo[2], lo[3], 1), CreateColor(hi[1], hi[2], hi[3], 1))
+        local t = Bubbles.TAIL_AT
+        r, g, b = lo[1] + (hi[1] - lo[1]) * t, lo[2] + (hi[2] - lo[2]) * t, lo[3] + (hi[3] - lo[3]) * t
+    else
+        Style.PaintAccent(f.band)
+        r, g, b = Style.AccentAt(Bubbles.TAIL_AT)
+    end
+    local bg = Style.BACKGROUND
+    f.tail.tex:SetVertexColor(bg[1], bg[2], bg[3], f.look.bgAlpha)
+    -- With the line taken away, the tail's edges are the bubble's own hairline.
+    if not f.band:IsShown() then
+        local c = f.look.borderColor
+        r, g, b = c[1], c[2], c[3]
+    end
+    f.tail.side:SetColorTexture(r, g, b, 1)
+    f.tail.slope:SetColorTexture(r, g, b, 1)
 end
 
 -- A measurement can be refused or secret while the client places the bubble.
@@ -141,7 +213,43 @@ local function layout(f)
     f.text:SetWidth(width)
     local h = positive(f.text, f.text.GetStringHeight, size)
     if not h then return false end
-    f:SetSize(width + 2 * Bubbles.PAD, h + 2 * Bubbles.PAD)
+    local alpha = setting("bubbleAlpha", 0.92)
+    if f.look.bgAlpha ~= alpha then
+        f.look.bgAlpha = alpha
+        Style.Shell(f, f.look)
+    end
+    local band = Pixel.Snap(f, setting("bubbleBand", Bubbles.BAND))
+    local height = h + 2 * Bubbles.PAD + band
+    local cut = setting("bubbleCut", true) and Pixel.Snap(f, height * Bubbles.CUT) or 0
+    local total = width + 2 * Bubbles.PAD
+    f:SetSize(total, height)
+    -- Centered over the band, so the words sit in the middle of the dark part.
+    f.text:ClearAllPoints()
+    f.text:SetPoint("CENTER", f, "CENTER", 0, band / 2)
+    f.band:SetHeight(math.max(band, 1))
+    f.band:SetShown(band > 0)
+    -- The band lies on the cut corner too, so it takes the same mask.
+    Style.CutShell(f, cut)
+    Style.CutCorner(f, cut, f.band)
+    local tw, th = Pixel.Snap(f, Bubbles.TAIL_W), Pixel.Snap(f, Bubbles.TAIL_H)
+    f.tail:SetSize(tw, th)
+    f.tail:ClearAllPoints()
+    -- The client pins a bubble's words by their bottom middle on the speaker and
+    -- wraps the balloon evenly around them, so the speaker is always under the
+    -- middle. The balloon's own tail can't be read for this: it is reused from
+    -- bubble to bubble and can still sit where an older line had it, seen in
+    -- game 100 px off and flipping sides. Kept off the cut on a tiny bubble.
+    local tip = math.max(0, math.min(total / 2, total - cut - tw))
+    f.tail:SetPoint("TOPLEFT", f, "BOTTOMLEFT", Pixel.Snap(f, tip), 0)
+    Style.CutCorner(f.tail, tw, f.tail.tex)
+    local edge = Pixel.Px(f, band > 0 and 2 or 1)
+    f.tail.side:SetThickness(edge)
+    f.tail.side:SetStartPoint("TOPLEFT", f.tail, edge / 2, 0)
+    f.tail.side:SetEndPoint("BOTTOMLEFT", f.tail, edge / 2, 0)
+    f.tail.slope:SetThickness(edge)
+    f.tail.slope:SetStartPoint("TOPRIGHT", f.tail, 0, 0)
+    f.tail.slope:SetEndPoint("BOTTOMLEFT", f.tail, edge / 2, 0)
+    paint(f)
     return true
 end
 
@@ -161,6 +269,27 @@ end
 local function hide(f)
     f:Hide()
     f:ClearAllPoints()
+end
+
+-- The class of whoever last said each line, so a bubble can wear its speaker's
+-- color: the bubble itself doesn't say who is talking. Only a few lines are
+-- kept, and only plain ones (chat lockdown makes them secret).
+Bubbles.SPEAKERS = 20
+local spoken, spokenOrder = {}, {}
+
+function Bubbles.Heard(text, guid)
+    if DUI.IsSecret(text) or DUI.IsSecret(guid) then return end
+    if type(text) ~= "string" or text == "" or type(guid) ~= "string" or guid == "" then return end
+    if type(GetPlayerInfoByGUID) ~= "function" then return end
+    local _, class = GetPlayerInfoByGUID(guid)
+    if DUI.IsSecret(class) or type(class) ~= "string" then return end
+    if spoken[text] == nil then
+        spokenOrder[#spokenOrder + 1] = text
+        if #spokenOrder > Bubbles.SPEAKERS then
+            spoken[table.remove(spokenOrder, 1)] = nil
+        end
+    end
+    spoken[text] = class
 end
 
 -- Gives the game its bubble back and lets the stand-in fade away.
@@ -184,6 +313,10 @@ local function draw(outer)
     local ok, child, fs, isShown = pcall(parts, outer)
     if not ok or not child then return end
     if childOf[outer] and childOf[outer] ~= child then releaseChild(outer) end
+    -- The client pools balloons: one taken by a new speaker still carries the old
+    -- holder's stand-in, which would show the old words over the new speaker.
+    local prev = ownerOf[child]
+    if prev and prev ~= outer then release(prev) end
     if not isShown then return release(outer) end
     local okText, text = pcall(fs.GetText, fs)
     -- Secret words can be shown but not measured: the game's own bubble stays.
@@ -198,6 +331,7 @@ local function draw(outer)
     local was = shown[outer] and f:IsShown()
     if was and f.said == text and childOf[outer] == child then return end
     f.said = text
+    f.class = spoken[text]
     f.text:SetText(text)
     -- The game colors a bubble by its kind of chat; keep that color.
     local okC, r, g, b = pcall(fs.GetTextColor, fs)
@@ -241,6 +375,13 @@ function Bubbles.DressAll()
     -- Without forbidden ones: those can't be read or faded.
     local ok, list = pcall(C_ChatBubbles.GetAllChatBubbles)
     if not ok or type(list) ~= "table" then return end
+    -- A holder the client no longer lists may have lost its balloon to a line
+    -- Daylight UI can't draw, without hiding: let its stand-in go.
+    local listed = {}
+    for _, outer in pairs(list) do listed[outer] = true end
+    for outer in pairs(shown) do
+        if not listed[outer] then release(outer) end
+    end
     for _, outer in pairs(list) do
         if type(outer) == "table" then
             hook(outer)
@@ -272,9 +413,14 @@ end
 -- For the tests: the frame drawing a game bubble.
 function Bubbles.OverlayOf(outer) return overlay[outer] end
 
--- Say, yell and party lines (and monster versions) show bubbles; whispers, guild
--- and the rest never do.
-Bubbles.EVENTS = { "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_MONSTER_SAY", "CHAT_MSG_MONSTER_YELL", "CHAT_MSG_PARTY" }
+-- Every line the client can draw a bubble for: say, yell, emotes, party and raid
+-- (their leaders too, in the leader's own color), instance chat, and an NPC's
+-- lines. Whispers between players and guild chat never get one.
+Bubbles.EVENTS = { "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_EMOTE",
+    "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER",
+    "CHAT_MSG_INSTANCE_CHAT", "CHAT_MSG_INSTANCE_CHAT_LEADER",
+    "CHAT_MSG_MONSTER_SAY", "CHAT_MSG_MONSTER_YELL", "CHAT_MSG_MONSTER_EMOTE",
+    "CHAT_MSG_MONSTER_PARTY", "CHAT_MSG_MONSTER_WHISPER" }
 
 local built = false
 function Bubbles.Build(mod)
@@ -284,7 +430,8 @@ function Bubbles.Build(mod)
     -- A burst of lines in one frame (a whole group talking) looks once, the next
     -- frame; a line in a later frame checks again.
     local queuedAt
-    local function onMessage()
+    local function onMessage(event, text, _, _, _, _, _, _, _, _, _, _, guid)
+        if not event:find("^CHAT_MSG_MONSTER_") then Bubbles.Heard(text, guid) end
         -- With the skin off, still look when balloons are owed their alpha.
         if not on() and (inside or not next(owed)) then return end
         local now = GetTime()

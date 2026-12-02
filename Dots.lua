@@ -67,22 +67,28 @@ Dots.PATTERNS = {
     drain = "(%d+) health.-every (%d+%.?%d*) sec",
     lasts = "[Ll]asts (%d+%.?%d*) sec",
     awards = "Awards (%d+) combo point",
+    -- A hit before the DoT (Immolate's): "11 to 13 Fire damage", "11 Fire damage".
+    range = "(%d+) to (%d+)",
+    hit = "(%d+)[^%d]-damage",
     -- How the game groups big numbers and writes decimals here ("1,214").
     thousands = { "," },
 }
 
 -- The French client words its tooltips its own way: "inflige 40 points de
--- dégâts d'Ombre en 12 sec.", "perd 15 points de vie en 9 sec." (Rend).
+-- dégâts d'Ombre en 12 sec.", "perd 15 points de vie en 9 sec." (Rend). The
+-- seconds may also be written "12 s", so the patterns stop at the "s".
 Dots.LOCALES = {
     frFR = {
         finisher = "Coup de grâce",
-        perPoint = "(%d+) points?%s*:%s*(%d+)[^%d]-dégâts en (%d+%.?%d*) sec",
+        perPoint = "(%d+) points?%s*:%s*(%d+)[^%d]-dégâts en (%d+%.?%d*) s",
         weapon = "[Ee]nduit une arme",
         heal = "^Rend ",
-        over = "(%d+) points? ([^%d]-) en (%d+%.?%d*) sec",
-        drain = "(%d+) points de vie.-toutes les (%d+%.?%d*) sec",
-        lasts = "[Dd]ure (%d+%.?%d*) sec",
+        over = "(%d+) points? ([^%d]-) en (%d+%.?%d*) s",
+        drain = "(%d+) points de vie.-toutes les (%d+%.?%d*) s",
+        lasts = "[Dd]ure (%d+%.?%d*) s",
         awards = "gagnez (%d+) points? de combo",
+        range = "(%d+) à (%d+)",
+        hit = "(%d+) points? de dégâts",
         thousands = { "\194\160", "\226\128\175", " " }, decimal = ",",
     },
     -- Spanish puts the school after the damage: "causando 40 p. de daño de
@@ -138,7 +144,8 @@ Dots.LOCALES = {
         heal = "^Излечение",
         over = {
             { "(%d+) ед%.([^%d]-) за (%d+%.?%d*) сек" },
-            { "(%d+)([^%d]-урона[^%d]-) в течение (%d+%.?%d*) сек" },
+            -- Stops at a period: Earth Shock's hit and its 2 sec lockout are two sentences.
+            { "(%d+)([^%d]-урона[^%d%.]-) в течение (%d+%.?%d*) сек" },
             { "(%d+)( здоровья) за (%d+%.?%d*) сек" },
             { "в течение (%d+%.?%d*) сек%.[^%d]-урона %- (%d+)", order = "sa" },
         },
@@ -272,10 +279,23 @@ local GAME_SCHOOLS = {
     STRING_SCHOOL_HOLY = 2, STRING_SCHOOL_FIRE = 4, STRING_SCHOOL_NATURE = 8,
     STRING_SCHOOL_FROST = 16, STRING_SCHOOL_SHADOW = 32, STRING_SCHOOL_ARCANE = 64,
 }
+-- Kept between reads, built again only if one of the game's names differs.
+local parts, partsFrom = nil, {}
 local function schoolParts()
-    local parts = {}
+    local same = parts ~= nil
+    if same then
+        for global in pairs(GAME_SCHOOLS) do
+            if partsFrom[global] ~= _G[global] then
+                same = false
+                break
+            end
+        end
+    end
+    if same then return parts end
+    parts = {}
     for global, mask in pairs(GAME_SCHOOLS) do
         local word = _G[global]
+        partsFrom[global] = word
         if type(word) == "string" and word ~= "" then parts[word] = mask end
     end
     for part, mask in pairs(Dots.SCHOOL_PARTS) do parts[part] = parts[part] or mask end
@@ -360,6 +380,10 @@ local function plainNumbers(desc)
         for _ = 1, 2 do desc = string.gsub(desc, grouped, "%1%2") end -- twice for 1,234,567
     end
     if P.decimal then desc = string.gsub(desc, "(%d)" .. P.decimal .. "(%d)", "%1.%2") end
+    -- French puts a no-break space between a number and its word ("40 points",
+    -- "12 s"); the patterns are written with plain spaces.
+    desc = string.gsub(desc, "\194\160", " ")
+    desc = string.gsub(desc, "\226\128\175", " ")
     return desc
 end
 
@@ -461,11 +485,15 @@ local function changed(key) DUI.Fire("DotsChanged", key) end
 -- and the game's plate frame keeps the token it was given (SetUnit).
 local function plateToken(unit)
     if string.find(unit, "^nameplate%d+$") then return unit end
-    -- The client refuses chained tokens ("targettarget", "focustarget") here.
+    -- The client refuses chained tokens ("targettarget", "focustarget") and
+    -- arena tokens ("arena2") here. Any other refusal is reported and the
+    -- token has no plate.
     if #unit > 6 and string.sub(unit, -6) == "target" then return nil end
+    if string.find(unit, "^arena%d+$") then return nil end
     local get = C_NamePlate and C_NamePlate.GetNamePlateForUnit
     if type(get) ~= "function" then return nil end
-    local plate = get(unit, false)
+    local ok, plate = DUI.SafeReturn(get, unit, false)
+    if not ok then return nil end
     local token = type(plate) == "table" and plate.unitToken
     if type(token) == "string" and not isSecret(token) and string.find(token, "^nameplate%d+$") then return token end
     return nil
@@ -596,10 +624,12 @@ function Dots.Upfront(desc)
     if not last then return 0 end
     local head = string.sub(desc, 1, last.at - 1)
     if not string.find(head, "%d") then return 0 end
-    if Dots.PATTERNS ~= ENGLISH then return nil end
-    local lo, hi = string.match(head, "(%d+) to (%d+)")
+    -- A language with no hit pattern of its own can't be read here.
+    local P = Dots.PATTERNS
+    if P ~= ENGLISH and rawget(P, "hit") == nil then return nil end
+    local lo, hi = string.match(head, P.range)
     if lo then return (tonumber(lo) + tonumber(hi)) / 2 end
-    return tonumber(string.match(head, "(%d+)[^%d]-damage") or "")
+    return tonumber(string.match(head, P.hit) or "")
 end
 
 local function tallyCast(dot, direct)
@@ -877,7 +907,35 @@ local function onComboMoved()
     changed(cast.key)
 end
 
+-- The last reading of each spell's description, per combo point count: a
+-- spell cast again with the same text reads the same, and reading it takes
+-- a dozen string passes. A new rank, talent or bonus changes the text.
+local readings = {} -- spell id -> { [points or 0] = { desc, total, school, duration, stated, upfront } }
+local function reading(id, desc, points)
+    local byPoints = readings[id]
+    if not byPoints then
+        byPoints = {}
+        readings[id] = byPoints
+    end
+    local r = byPoints[points or 0]
+    if r and r.desc == desc and r.patterns == Dots.PATTERNS then return r end
+    r = r or {}
+    byPoints[points or 0] = r
+    r.desc, r.patterns, r.upfront, r.upfrontRead = desc, Dots.PATTERNS, nil, false
+    r.total, r.school, r.duration, r.stated = Dots.Parse(desc, points)
+    return r
+end
+
+local function upfrontOf(r)
+    if not r.upfrontRead then
+        r.upfront, r.upfrontRead = Dots.Upfront(r.desc), true
+    end
+    return r.upfront
+end
+
 local function onCast(castGUID, id)
+    -- Only a DoT, a finisher or a builder has anything to do here (as for its send).
+    if not mattersFor(id) then return end
     local s = type(castGUID) == "string" and sent[castGUID]
     local key
     if s then
@@ -902,7 +960,8 @@ local function onCast(castGUID, id)
         comboAtSend, counted, pendingBuilder = nil, 0, nil
         lastFinisher = { id = id, points = points, at = GetTime() }
     end
-    local total, school, duration, stated = Dots.Parse(desc, points)
+    local read = reading(id, desc, points)
+    local total, school, duration, stated = read.total, read.school, read.duration, read.stated
     if not total then return end
     if not key then
         tally.untracked[id] = true -- the meter still counts what it deals
@@ -928,7 +987,7 @@ local function onCast(castGUID, id)
     }
     byMob[key][name] = dot
     if tickKey then
-        tallyCast(dot, finisher and 0 or Dots.Upfront(desc)) -- a finisher's point list is no upfront hit
+        tallyCast(dot, finisher and 0 or upfrontOf(read)) -- a finisher's point list is no upfront hit
     else
         tally.untracked[id] = true -- a finisher with unknown points: no size of its own to learn
     end
@@ -1102,16 +1161,23 @@ end
 -- repeat from that token feeds another DoT, one from another token is a copy.
 local instantAt
 local instant = {} -- signature -> { unit, fed = { [dot] = true } }
+local spareRecords = {} -- an instant's records, reused by the next one
 local function hitRecord(signature, unit, now)
     if instantAt ~= now then
-        for k in pairs(instant) do instant[k] = nil end
+        for k, h in pairs(instant) do
+            instant[k] = nil
+            for dot in pairs(h.fed) do h.fed[dot] = nil end
+            h.unit = nil
+            spareRecords[#spareRecords + 1] = h
+        end
         instantAt = now
     end
     local h = instant[signature]
     if h then
         if h.unit ~= unit then return nil end
     else
-        h = { unit = unit, fed = {} }
+        h = table.remove(spareRecords) or { fed = {} }
+        h.unit = unit
         instant[signature] = h
     end
     return h

@@ -59,11 +59,22 @@ end)
 -- Text pieces
 -- ---------------------------------------------------------------------
 
-local function hex(c)
-    return string.format("|cff%02x%02x%02x", math.floor(c[1] * 255 + 0.5), math.floor(c[2] * 255 + 0.5),
-        math.floor(c[3] * 255 + 0.5))
+local function hexRGB(r, g, b)
+    return string.format("|cff%02x%02x%02x", math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5),
+        math.floor(b * 255 + 0.5))
 end
-local function word(s) return hex(DT.LABEL) .. s .. "|r" end
+local function hex(c) return hexRGB(c[1], c[2], c[3]) end
+
+-- Plugins paint the slots ("datatext" kind, API.md). A slot whose text a
+-- plugin claimed is drawn with no color codes, so the plugin's color shows.
+local R = DUI.APIReport
+local cur   -- the slot being drawn
+local function plain() return R ~= nil and cur ~= nil and R.OwnedOn(cur, "text") end
+
+local function word(text)
+    if plain() then return text end
+    return hex(DT.LABEL) .. text .. "|r"
+end
 -- The color a slot's number is drawn in, read at draw time. "accent" (the
 -- default) follows the accent, and with a gradient accent the slot's `spot`,
 -- how far along the strip it sits. A dark class accent on the dark strip is
@@ -83,8 +94,11 @@ function DT.Ink(s)
     return DUI.Style.AccentAt(s and s.spot)
 end
 
-local cur   -- the slot being drawn
-local function value(s, c) return hex(c or { DT.Ink(cur) }) .. s .. "|r" end
+local function value(s, c)
+    if plain() then return s end
+    if c then return hex(c) .. s .. "|r" end
+    return hexRGB(DT.Ink(cur)) .. s .. "|r"
+end
 DT.Word, DT.Value = word, value   -- used by Broker.lua
 
 local function thousands(n) return DUI.Thousands(math.floor(n)) end
@@ -511,6 +525,32 @@ local function openFriends()
     if InCombatLockdown() or padUI() then return end
     call(_G.ToggleFriendsFrame)
 end
+-- The game's clock window (alarm and stopwatch). Its own minimap clock sits in
+-- the hidden minimap cluster, so Daylight UI's clocks take its click: open the
+-- window, or turn a ringing alarm off. Out of a fight that click is the game
+-- button's own (DT.WindowOver); in one, the window isn't protected, so it is
+-- opened from here, except on a controller.
+local function alarmRinging()
+    local ringing = _G.TimeManager_IsAlarmFiring
+    return type(ringing) == "function" and ringing() == true
+end
+
+function DT.ClockClick()
+    if padUI() then return end
+    if alarmRinging() then
+        DUI.Sound.Play("toggle")
+        DUI.SafeCall(_G.TimeManager_TurnOffAlarm)
+    elseif type(_G.ToggleTimeManager) == "function" then
+        DUI.SafeCall(_G.ToggleTimeManager)
+    end
+end
+
+function DT.ClockHint()
+    if padUI() and (InCombatLockdown() or not DT.OpenClick("clock")) then return end
+    gap()
+    hint(alarmRinging() and L["Click: turn the alarm off"] or L["Click: alarm and stopwatch"])
+end
+
 local function openMap()
     if InCombatLockdown() then return end
     call(api("C_Map", "OpenWorldMap"))
@@ -616,8 +656,25 @@ end
 
 -- Redraw one text on every strip, for setting changes with no game event.
 DT.strips = {}
+-- Only strips showing the text redraw (a broker object nobody slotted changes
+-- all the time), with one key set reused.
+local redrawKeys = {}
+local function shows(S, key)
+    if not S.keys then return false end
+    for _, k in ipairs(S.keys) do if k == key then return true end end
+    return false
+end
+function DT.Slotted(key)
+    for _, S in ipairs(DT.strips) do if shows(S, key) then return true end end
+    return false
+end
 function DT.Redraw(key)
-    for _, S in ipairs(DT.strips) do S.Update(false, { [key] = true }) end
+    local had = redrawKeys[key]
+    redrawKeys[key] = true
+    for _, S in ipairs(DT.strips) do
+        if shows(S, key) then S.Update(false, redrawKeys) end
+    end
+    redrawKeys[key] = had
 end
 
 local function volumeClick(button, slot)
@@ -839,7 +896,8 @@ end
 -- runs the game's code as the player's own press, so the window opens untainted.
 -- A hidden button still takes the click (the chat hides the quick join one,
 -- which opens friends while it has no toast up).
-DT.OPENS = { character = "CharacterMicroButton", bags = "MainMenuBarBackpackButton", social = "QuickJoinToastButton" }
+DT.OPENS = { character = "CharacterMicroButton", bags = "MainMenuBarBackpackButton", social = "QuickJoinToastButton",
+             clock = "TimeManagerClockButton" }
 -- The /click for a window, or nil when the game didn't make its button.
 function DT.OpenClick(kind)
     local name = DT.OPENS[kind]
@@ -912,15 +970,20 @@ DT.speedLast = nil
 local function plainNumber(v)
     return type(v) == "number" and not isSecret(v) and v or nil
 end
+local function speedPct(v, base) return v and math.floor(v / base * 100 + 0.5) or nil end
+-- Polled: a new table only when a number changed (a returned one is never
+-- written again, so a caller can keep it).
 function DT.ReadSpeed()
     local now, run, fly, swim = call(GetUnitSpeed, "player")
     now, run, fly, swim = plainNumber(now), plainNumber(run), plainNumber(fly), plainNumber(swim)
     if not run then return DT.speedLast end
     local base = BASE_MOVEMENT_SPEED or 7
-    local function pct(v) return v and math.floor(v / base * 100 + 0.5) or nil end
     local going = now and now > 0 and now
         or (call(IsFlying) and fly) or (call(IsSwimming) and swim) or run
-    DT.speedLast = { now = pct(going), run = pct(run), fly = pct(fly), swim = pct(swim) }
+    local pNow, pRun, pFly, pSwim = speedPct(going, base), speedPct(run, base), speedPct(fly, base), speedPct(swim, base)
+    local last = DT.speedLast
+    if last and last.now == pNow and last.run == pRun and last.fly == pFly and last.swim == pSwim then return last end
+    DT.speedLast = { now = pNow, run = pRun, fly = pFly, swim = pSwim }
     return DT.speedLast
 end
 
@@ -961,6 +1024,13 @@ end
 
 DT.SHARD = 6265
 function DT.ReadShards()
+    -- Retail warlocks: Soul Shards are a power type, not bag items.
+    local E = _G.Enum and _G.Enum.PowerType
+    local shardPower = E and (E.SoulShards or E.SOUL_SHARDS)
+    if type(shardPower) == "number" and type(_G.UnitPower) == "function" then
+        local n = num(call(_G.UnitPower, "player", shardPower))
+        if n ~= nil then return n end
+    end
     local fn = api("C_Item", "GetItemCount") or _G.GetItemCount
     return num(call(fn, DT.SHARD))
 end
@@ -1186,8 +1256,26 @@ DT.TEXTS = {
     system = { name = "Framerate and latency", poll = true,
         text = function()
             local fps, ms = DT.ReadSystem()
-            return value(tostring(fps)) .. word(" fps  ") .. value(tostring(ms)) .. word(" ms"),
-                value(tostring(fps)) .. word(" fps · ") .. value(tostring(ms)) .. word(" ms")
+            -- Polled twice a second: the same numbers in the same colors give
+            -- back the strings built last time.
+            local slot = cur
+            local r, g, b = DT.Ink(slot)
+            local lab = DT.LABEL
+            local c = slot and slot.systemLast
+            if c and c[1] == fps and c[2] == ms and c[3] == r and c[4] == g and c[5] == b
+                and c[6] == lab[1] and c[7] == lab[2] and c[8] == lab[3] then
+                return c.long, c.short
+            end
+            local f, m = value(tostring(fps)), value(tostring(ms))
+            local long = f .. word(" fps  ") .. m .. word(" ms")
+            local short = f .. word(" fps · ") .. m .. word(" ms")
+            if slot then
+                c = c or {}
+                slot.systemLast = c
+                c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8] = fps, ms, r, g, b, lab[1], lab[2], lab[3]
+                c.long, c.short = long, short
+            end
+            return long, short
         end,
         tip = function()
             tipTitle(L["Performance"])
@@ -1211,7 +1299,9 @@ DT.TEXTS = {
                 local h, m = GetGameTime()
                 line(L["Server"], DT.FormatClock(h, m, twentyFour, sec))
             end
-        end },
+            DT.ClockHint()
+        end,
+        click = function() DT.ClockClick() end, opens = "clock" },
     xp = { name = "Experience", events = { "PLAYER_XP_UPDATE", "PLAYER_LEVEL_UP", "UPDATE_EXHAUSTION" },
         text = function()
             local pct = DT.ReadXP()
@@ -1417,11 +1507,15 @@ DT.TEXTS = {
         tip = function()
             tipTitle(L["Soul Shards"])
             line(L["In your bags"], tostring(DT.ReadShards()), { Style.Accent() })
-            local slots, free = 0, 0
-            if DT.SoulBagOn() then slots, free = DT.ReadSoulBag() end
-            if slots > 0 then
-                line(L["Soul bag slots"], tostring(slots))
-                line(L["Free slots"], tostring(free), { Style.Accent() })
+            if DT.SoulBagOn() then
+                local slots, free = DT.ReadSoulBag()
+                if slots > 0 then
+                    line(L["Soul bag slots"], tostring(slots))
+                    line(L["Free slots"], tostring(free), { Style.Accent() })
+                else
+                    -- Say why no size shows, or the switch looks broken.
+                    hint(L["No soul bag equipped."])
+                end
             end
             gap()
             hint(L["Click: bags"])
@@ -1629,7 +1723,9 @@ end
 -- Builds a strip of texts into S. DT is the panel's strip; DataBar.lua makes
 -- more. opts.tip(slot) places the tooltip, opts.hover(slot, on) reports
 -- mouseover, opts.spot(t) maps a position on the strip to the accent.
+local strips = {}   -- every strip made, for a plugin's repaint
 function DT.New(S, opts)
+    strips[#strips + 1] = S
     opts = opts or {}
     local cfg, area
     local slots, seps = {}, {}
@@ -1705,6 +1801,7 @@ function DT.New(S, opts)
             if t and t.wheel then DUI.SafeCall(t.wheel, delta, self) end
         end)
         slots[i] = s
+        if R then R.Made("datatext", s) end
         return s
     end
 
@@ -1778,6 +1875,8 @@ function DT.New(S, opts)
             local s = slots[i]
             s.wShort = measure(s, true)
             s.wLong = words and measure(s, false) or s.wShort
+            s.mShort, s.mLong = s.short, s.long
+            s.mFont, s.mSize, s.mFlags = s.text:GetFont()
             s.isShort = not words
             s.w = s.wLong + s.iconW
             sum = sum + s.w
@@ -1835,9 +1934,33 @@ function DT.New(S, opts)
 
     -- True if the new text has the same width as at the last layout (fps
     -- ticking 59 to 61), so nothing needs to move.
+    -- Same length, same letters, digits only swapped for other digits: measured
+    -- with every digit as the widest one, the two are the same width. Icons can
+    -- carry their size in digits, so a text with one is measured instead.
+    local BAR, ZERO, NINE, ICON_T, ICON_A = 124, 48, 57, 84, 65
+    local function sameShape(a, b)
+        if type(a) ~= "string" or type(b) ~= "string" or #a ~= #b then return false end
+        for i = 1, #a do
+            local x, y = a:byte(i), b:byte(i)
+            if x == BAR then
+                local nx = a:byte(i + 1)
+                if nx == ICON_T or nx == ICON_A then return false end
+            end
+            if x ~= y and not (x >= ZERO and x <= NINE and y >= ZERO and y <= NINE) then return false end
+        end
+        return true
+    end
+
     local function sameWidth(s)
         if not (s.wLong and s.wShort) then return false end
         local fs = s.text
+        -- Measuring sets the text twice per version: skip it when only digits
+        -- changed since the layout measured it, in the same font.
+        local font, size, flags = fs:GetFont()
+        if font == s.mFont and size == s.mSize and flags == s.mFlags and sameShape(s.short, s.mShort)
+            and (cfg.labels ~= true or sameShape(s.long, s.mLong)) then
+            return true
+        end
         local ws = steadyWidth(fs, s.short)
         local wl = ws
         if cfg.labels == true then wl = steadyWidth(fs, s.long) end
@@ -1867,6 +1990,7 @@ function DT.New(S, opts)
                     if long ~= s.long or short ~= s.short then
                         s.long, s.short = long, short
                         s.text:SetText(s.isShort and short or long)
+                        if R and R.Painting("datatext") then R.Painted("datatext", s) end
                         -- Lay out for gold's final value (rare, event-driven).
                         if key == "gold" then goldMoved, moved = true, true end
                         if t.count then
@@ -2023,4 +2147,20 @@ function DT.Build(parent, mod)
         DT.Update()
     end)
     DT.SaveMoney()
+end
+
+-- What a painter is told about a slot: its text's key, and the color
+-- Daylight UI would draw its number in (ink), for a plugin that colors it itself.
+if R then
+    R.Parts("datatext", function(s) return { text = s.text, icon = s.icon } end)
+    R.Info("datatext", function(s)
+        return { key = s.key, ink = function() return DT.Ink(s) end }
+    end)
+    -- Every strip drawn again from scratch: claimed texts get their color codes back.
+    R.Repainter("datatext", function()
+        for _, S in ipairs(strips) do
+            for _, slot in ipairs(S.slots or {}) do slot.long, slot.short = nil, nil end
+            if S.Update then DUI.SafeCall(S.Update) end
+        end
+    end, true)
 end
