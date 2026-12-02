@@ -12,6 +12,9 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased" },
+    { version = "0.2.2", date = "2026-12-02", summary = "Bag items can be used again on Retail Midnight without a Blizzard UI block.", fixed = {
+        { "Bags", "Right-clicking a bag item no longer pops \"blocked from an action available only to the Blizzard UI\"; uses go through a secure /use overlay on Retail" },
+    } },
     { version = "0.2.1", date = "2026-12-02", summary = "Folds upstream Daylight UI 2.5.6 into the Retail fork while Forever and Classic still never load it.", new = {
         { "Upstream", "Plugin themes, Shift vendor unit price, nameplate pure-red enemy names and right-to-left health fill, and the rest of 2.5.6 from dayightt/DaylightUI" },
         { "Retail", "Keeps the 0.x version line, Zygor/AutoBar skins, Name-Realm keys, and Forever-only paths gated off" },
