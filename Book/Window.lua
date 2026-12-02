@@ -35,7 +35,7 @@ ns.Window = Book
 Book.NAME = "DaylightUIBook"
 -- Retail Midnight class/spec/hero boards need more width than Forever's three
 -- classic trees; height follows the game's PlayerSpells talent panel.
-Book.SIZE = { spells = { 600, 600 }, talents = { 980, 640 }, training = { 600, 600 } }
+Book.SIZE = { spells = { 600, 600 }, talents = { 1040, 640 }, training = { 600, 600 } }
 Book.TOP = -104   -- fallback when there's no game frame to read: the game's center panel spot
 
 -- Fallback class icons from the core media, used when the UnitFrames module

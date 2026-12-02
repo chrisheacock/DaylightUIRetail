@@ -1,9 +1,12 @@
 -- Talents page: trees side by side from TalentData, with the game's arrows,
 -- ranks and rules. Each tree has a header (icon, name, points spent) over its
--- grid. On Retail (Midnight) the boards are Class | Spec | Hero and the top
--- row is loadouts + search. Forever still uses three display-group trees and
--- dual-spec tabs. The footer shows points left, the per-tree split, and
--- Apply/Undo (or Activate for an inactive Forever set).
+-- grid. On Retail (Midnight) the boards are Class | Hero | Spec (Blizzard
+-- order): hero sits narrower in the middle with a taller portrait header,
+-- nodes use square / circle / hex masks from TraitNodeEntryType, and rank
+-- counters sit under each tile as 0/N. The top row is loadouts + search.
+-- Forever still uses three display-group trees and dual-spec tabs. The
+-- footer shows points left, the per-tree split, and Apply/Undo (or Activate
+-- for an inactive Forever set).
 --
 -- Spending goes through Spend, which uses the game's staging. Click buys a
 -- rank, right-click refunds a staged one, and a refused click shakes the
@@ -28,20 +31,26 @@ local Talents = {}
 ns.Talents = Talents
 
 Talents.EDGE = 12        -- page edge
-Talents.GAP = 6          -- between trees
+Talents.GAP = 14         -- between trees (breathing room like Blizzard)
 Talents.TOP = 40         -- sets and search row
 Talents.FOOT = 60        -- footer
-Talents.HEAD = 38        -- tree header
+Talents.HEAD = 38        -- tree header (class / spec)
+Talents.HERO_HEAD = 72   -- hero board: name + large circular portrait
 Talents.PAD = 8          -- padding around each grid
 Talents.TILE = 0.74      -- tile size as a fraction of the pitch
 Talents.WIDE = 1.2       -- column spacing relative to rows, when there's room
 Talents.MAX_PITCH = 52
+Talents.HERO_WEIGHT = 0.62  -- hero column width vs class/spec
 Talents.DIM = 0.28       -- alpha for tiles the search doesn't match
 Talents.WAKE_STEP = 0.06 -- delay between tiles when a row wakes
 Talents.RING = 3         -- ring width around a tile
 Talents.TIP = 11         -- glowing tip on a sweeping ring, px
 Talents.WAVE = 0.8       -- seconds for the Apply wave to cross a tree
 Talents.WAVE_H = 70      -- wave band height
+Talents.HEX_MASK = DUI.MEDIA .. "mask-hex.png"
+Talents.CIRCLE_MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+-- Gold for hero board titles (matches Blizzard's hero tree header).
+Talents.HERO_GOLD = { 0.95, 0.82, 0.42 }
 
 -- Ring colors. Partly learned rings use the accent.
 Talents.LOCKED = { 0.14, 0.13, 0.11 }
@@ -104,6 +113,24 @@ end
 -- Tiles
 -- ---------------------------------------------------------------------
 
+-- Apply square / circle / hex icon mask from TraitNodeEntryType.
+function Talents.ShapeTile(b, shape)
+    shape = shape or "square"
+    if b.shape == shape then return end
+    if b.mask and b.icon:GetNumMaskTextures() > 0 then
+        b.icon:RemoveMaskTexture(b.mask)
+    end
+    b.shape = shape
+    if shape == "square" then return end
+    if not b.mask then
+        b.mask = b:CreateMaskTexture()
+        b.mask:SetAllPoints(b.icon)
+    end
+    local path = shape == "hex" and Talents.HEX_MASK or Talents.CIRCLE_MASK
+    b.mask:SetTexture(path, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    b.icon:AddMaskTexture(b.mask)
+end
+
 local function makeTile(parent)
     local b = CreateFrame("Button", nil, parent)
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -135,13 +162,14 @@ local function makeTile(parent)
     b.shine = tex(b, "OVERLAY", 7)
     b.shine:SetBlendMode("ADD")
     b.shine:Hide()
+    -- Rank counter under the tile (Blizzard 0/N), not a corner badge.
     b.badge = CreateFrame("Frame", nil, b)
-    b.badge:SetSize(24, 13)
-    b.badge:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 6, -6)
+    b.badge:SetSize(28, 12)
+    b.badge:SetPoint("TOP", b, "BOTTOM", 0, -1)
     b.badge:SetFrameLevel(b:GetFrameLevel() + 2)
     b.badge.bg = tex(b.badge, "BACKGROUND")
     b.badge.bg:SetAllPoints(b.badge)
-    b.badge.bg:SetVertexColor(0.047, 0.047, 0.055, 1)
+    b.badge.bg:SetVertexColor(0.047, 0.047, 0.055, 0.85)
     b.rank = Style.Text(b.badge, Style.SIZE.tiny, "CENTER")
     b.rank:SetPoint("CENTER", b.badge, "CENTER", 0, 0)
     b:SetScript("OnEnter", function(self)
@@ -321,7 +349,8 @@ function Talents.PaintTile(b)
     local light = (b.over and 1) or (state == "locked" and 0.36) or (state == "avail" and Talents.AVAIL_LIGHT) or 1
     if b.over and state == "locked" then light = 0.52 end
     b.icon:SetVertexColor(light, light, light, 1)
-    b.badge:SetShown(state ~= "locked")
+    -- Always show 0/N under the node, including locked talents.
+    b.badge:Show()
     -- A rank spent or taken back rolls; a tile showing another talent writes at once.
     DUI.Motion.Roll(b.rank, string.format("%d/%d", node.rank, node.max), nil, node.id)
     local c = Talents.Staged(node) and Talents.STAGED or state == "max" and Talents.FULL or state == "part" and { Style.Pop() } or state == "avail" and Style.INK.LABEL or Style.INK.OFF
@@ -605,6 +634,42 @@ function Talents.MakeTree(page)
     return box
 end
 
+-- Class/spec: icon + name left, points right. Hero: gold centered name over
+-- a large circular portrait (Blizzard Midnight hero column).
+function Talents.PaintHeader(box, t)
+    local hero = t.kind == "hero"
+    local head = hero and Talents.HERO_HEAD or Talents.HEAD
+    box.headH = head
+    box.glow:SetHeight(head + 30)
+    if hero then
+        box.icon:SetSize(36, 36)
+        box.icon:ClearAllPoints()
+        box.icon:SetPoint("TOP", box, "TOP", 0, -22)
+        box.name:ClearAllPoints()
+        box.name:SetJustifyH("CENTER")
+        box.name:SetPoint("TOP", box, "TOP", 0, -6)
+        box.name:SetPoint("LEFT", box, "LEFT", Talents.PAD, 0)
+        box.name:SetPoint("RIGHT", box, "RIGHT", -Talents.PAD, 0)
+        box.pts:ClearAllPoints()
+        box.pts:SetPoint("TOPRIGHT", box, "TOPRIGHT", -Talents.PAD - 2, -6)
+        local g = Talents.HERO_GOLD
+        box.name:SetTextColor(g[1], g[2], g[3], 1)
+        box.bg:SetVertexColor(0.05, 0.05, 0.06, 0.95)
+    else
+        box.icon:SetSize(22, 22)
+        box.icon:ClearAllPoints()
+        box.icon:SetPoint("LEFT", box, "TOPLEFT", Talents.PAD + 2, -Talents.HEAD / 2)
+        box.name:ClearAllPoints()
+        box.name:SetJustifyH("LEFT")
+        box.name:SetPoint("LEFT", box.icon, "RIGHT", 7, 0)
+        box.pts:ClearAllPoints()
+        box.pts:SetPoint("RIGHT", box, "TOPRIGHT", -Talents.PAD - 2, -Talents.HEAD / 2)
+        box.name:SetPoint("RIGHT", box.pts, "LEFT", -6, 0)
+        box.name:SetTextColor(Talents.TreeColor(box.index or 1, box.token or classToken()))
+        box.bg:SetVertexColor(0.06, 0.06, 0.068, 0.9)
+    end
+end
+
 local function tile(box, i)
     local b = box.tiles[i]
     if not b then
@@ -633,17 +698,23 @@ end
 function Talents.FillTree(box, t, pitch, size, data, px)
     box.data = data
     box.tree = t
+    Talents.PaintHeader(box, t)
     if t.icon then box.icon:SetTexture(t.icon) end
     box.icon:SetShown(t.icon ~= nil)
     box.name:SetText(t.name)
     DUI.Motion.Roll(box.pts, tostring(t.spent), nil, t.id or t.name)
     Style.InkText(box.pts, t.spent > 0 and "VALUE" or "OFF")
-    box.name:SetTextColor(Talents.TreeColor(box.index or 1, box.token or classToken()))
+    if t.kind ~= "hero" then
+        box.name:SetTextColor(Talents.TreeColor(box.index or 1, box.token or classToken()))
+    end
     local ar, ag, ab = Style.Accent()
     box.glow:SetGradient("VERTICAL", CreateColor(ar, ag, ab, 0), CreateColor(ar, ag, ab, 0.1))
-    local gw, gh = (t.cols - 1) * px + size, (t.rows - 1) * pitch + size
+    local head = box.headH or Talents.HEAD
+    -- Leave room under each tile for the 0/N counter.
+    local rankGap = 14
+    local gw, gh = (t.cols - 1) * px + size, (t.rows - 1) * pitch + size + rankGap
     box.grid:ClearAllPoints()
-    box.grid:SetPoint("TOP", box, "TOP", 0, -Talents.HEAD)
+    box.grid:SetPoint("TOP", box, "TOP", 0, -head)
     box.grid:SetSize(gw, gh)
     local byID = {}
     box.byNode = {}
@@ -652,6 +723,7 @@ function Talents.FillTree(box, t, pitch, size, data, px)
         if b.node and b.node.id ~= node.id then Talents.StopSweep(b) end
         b.node = node
         b.icon:SetTexture(node.icon)
+        Talents.ShapeTile(b, node.shape or "square")
         b.at = { node.col * px, -node.row * pitch }
         b:ClearAllPoints()
         b:SetPoint("TOPLEFT", box.grid, "TOPLEFT", b.at[1], b.at[2])
@@ -970,15 +1042,13 @@ end
 -- only while visible.
 Talents.Soon = Win.Soon(function() return Talents.page end, function(page) Talents.Fill(page) end)
 
--- Largest tile-to-tile pitch that fits every tree in w x h.
-local function pitchFor(data, w, h)
-    local cols, rows = 4, 7
-    for _, t in ipairs(data.trees) do
-        if t.cols > cols then cols = t.cols end
-        if t.rows > rows then rows = t.rows end
-    end
+-- Largest tile-to-tile pitch that fits this tree in w x h (header height varies).
+local function pitchForTree(t, w, h)
+    local cols, rows = math.max(t.cols or 4, 1), math.max(t.rows or 7, 1)
+    local head = (t.kind == "hero") and Talents.HERO_HEAD or Talents.HEAD
+    local rankGap = 14
     local byW = (w - 2 * Talents.PAD) / (cols - 1 + Talents.TILE)
-    local byH = (h - Talents.HEAD - Talents.PAD) / (rows - 1 + Talents.TILE)
+    local byH = (h - head - Talents.PAD - rankGap) / (rows - 1 + Talents.TILE)
     return math.floor(math.min(byW, byH, Talents.MAX_PITCH)), cols
 end
 
@@ -990,10 +1060,30 @@ local function pitchAcross(pitch, size, cols, w)
 end
 
 -- Row pitch, tile size and column pitch for one tree's area of w x h.
-function Talents.Fit(data, w, h)
-    local pitch, cols = pitchFor(data, w, h)
+function Talents.Fit(t, w, h)
+    local pitch, cols = pitchForTree(t, w, h)
     local size = math.floor(pitch * Talents.TILE)
     return pitch, size, pitchAcross(pitch, size, cols, w)
+end
+
+-- Column widths: Class and Spec share equally; Hero is narrower in the middle.
+function Talents.ColumnWidths(trees, avail)
+    local n = #trees
+    if n == 0 then return {} end
+    local weights, total = {}, 0
+    for i, t in ipairs(trees) do
+        local w = (t.kind == "hero") and Talents.HERO_WEIGHT or 1
+        weights[i] = w
+        total = total + w
+    end
+    local widths, used = {}, 0
+    for i = 1, n - 1 do
+        local w = math.floor(avail * weights[i] / total)
+        widths[i] = w
+        used = used + w
+    end
+    widths[n] = avail - used
+    return widths
 end
 
 function Talents.Fill(page)
@@ -1053,26 +1143,30 @@ function Talents.Fill(page)
     page.shownBefore = true
 end
 
--- Lay out the trees for a window size: equal shares of the width, with the
--- pitch fitted to the space.
+-- Lay out the trees for a window size. Retail uses Class | Hero | Spec with a
+-- narrower hero column; Forever still gets equal shares.
 function Talents.Layout(page, data, ww, wh)
     local pw, ph = ww, wh - Win.HEADER - 1
     local n = #data.trees
-    local w = math.floor((pw - 2 * Talents.EDGE - (n - 1) * Talents.GAP) / n)
+    local avail = pw - 2 * Talents.EDGE - (n - 1) * Talents.GAP
+    local widths = Talents.ColumnWidths(data.trees, avail)
     local h = ph - Talents.TOP - Talents.FOOT
-    local pitch, size, px = Talents.Fit(data, w, h)
+    local x = Talents.EDGE
     for i, t in ipairs(data.trees) do
         local box = page.trees[i]
         if not box then
             box = Talents.MakeTree(page)
             page.trees[i] = box
         end
+        local w = widths[i] or math.floor(avail / math.max(n, 1))
+        local pitch, size, px = Talents.Fit(t, w, h)
         box:ClearAllPoints()
-        box:SetPoint("TOPLEFT", page, "TOPLEFT", Talents.EDGE + (i - 1) * (w + Talents.GAP), -Talents.TOP)
+        box:SetPoint("TOPLEFT", page, "TOPLEFT", x, -Talents.TOP)
         box:SetSize(w, h)
         box:Show()
         box.index = i
         Talents.FillTree(box, t, pitch, size, data, px)
+        x = x + w + Talents.GAP
     end
     for i = n + 1, #page.trees do page.trees[i]:Hide() end
     page.foot:SetWidth(pw - 2 * Talents.EDGE - 8)

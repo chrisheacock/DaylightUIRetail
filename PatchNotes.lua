@@ -12,6 +12,11 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased" },
+    { version = "0.2.5", date = "2026-12-02", summary = "Retail talents match Blizzard's Class | Hero | Spec layout with node shapes and under-node ranks.", changed = {
+        { "Talents", "Boards ordered Class | Hero | Spec; hero column is narrower with a gold portrait header" },
+        { "Talents", "Active, passive and choice nodes use square, circle and hex masks like the game's tree" },
+        { "Talents", "Rank counters sit under each node as 0/N; connectors read closer to Blizzard's silver lines" },
+    } },
     { version = "0.2.4", date = "2026-12-02", summary = "Retail talents window rebuilt for Midnight class, specialization and hero trees with loadouts.", new = {
         { "Talents", "Class, specialization and hero talent boards instead of Forever's three specialization trees" },
         { "Talents", "Named loadouts for the current spec (load, save, new, rename, delete) plus talent-string copy and paste" },

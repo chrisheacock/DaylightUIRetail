@@ -1,3 +1,12 @@
+# DaylightUI 0.2.5
+
+Retail talents match Blizzard's Class | Hero | Spec layout with node shapes and under-node ranks.
+
+## Changed
+- Talents: Boards ordered Class | Hero | Spec; hero column is narrower with a gold portrait header
+- Talents: Active, passive and choice nodes use square, circle and hex masks like the game's tree
+- Talents: Rank counters sit under each node as 0/N; connectors read closer to Blizzard's silver lines
+
 # DaylightUI 0.2.4
 
 Retail talents window rebuilt for Midnight class, specialization and hero trees with loadouts.
