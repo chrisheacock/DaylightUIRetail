@@ -649,23 +649,31 @@ local USED_IN_PLACE = {
     [CONTEXT_ACTION_LABEL_OPEN or L["Open"]] = true, [CONTEXT_ACTION_LABEL_READ or L["Read"]] = true,
 }
 
--- X uses, equips, opens or reads an item by bag and slot, the way a macro's
--- /use does, not by clicking this bag's item button. The button is this
--- addon's, so the game's click code runs tainted, and so does every event the
--- use fires inside it (CURRENT_SPELL_CAST_CHANGED, ITEM_LOCK_CHANGED): the
+-- X uses, equips, opens, reads, sells or deposits an item by bag and slot, the
+-- way a macro's /use does, not by clicking this bag's item button. The button is
+-- this addon's, so the game's click code runs tainted, and so does every event
+-- the use fires inside it (CURRENT_SPELL_CAST_CHANGED, ITEM_LOCK_CHANGED): the
 -- game's bag frames then call CloseAllBags tainted, and the controller refuses
--- SetPreferredGamepadInteractTarget until a reload. Where a right click hands the
--- item over (Window.HandsOver), X keeps the item button's own click: the secure
--- use would use or equip the item there instead. So does a locked slot
--- (Guard.lua): its click is switched off at a vendor and under Disenchant, and a
--- use by bag and slot would go around that.
+-- SetPreferredGamepadInteractTarget until a reload.
+-- Forever: only Use/Equip/Open/Read go through /use; hand-over (vendor/bank/mail…)
+-- keeps the slot click. Retail Midnight blocks that click, and /use bag slot is
+-- still UseContainerItem (sells and deposits when those windows are open), so
+-- hand-over labels use the same secure macro. A locked slot (Guard.lua) keeps
+-- its own (switched-off) click either way, so a use by bag and slot can't go
+-- around the lock at a vendor or under Disenchant.
 function Window.PadUseSecure(window, slotButton)
     local label = Window.PadUseLabel(window, slotButton)
     if not label then return nil end
     local info, bag, slot = padItem(slotButton)
-    if info and USED_IN_PLACE[label] and not slotButton.dluiGuarded and not Window.HandsOver(info) then
+    if not info or slotButton.dluiGuarded then
+        return { type = "click", clickbutton = slotButton }
+    end
+    local retail = DUI.Client and DUI.Client.Retail and DUI.Client.Retail()
+    local secure = retail or (USED_IN_PLACE[label] and not Window.HandsOver(info))
+    if secure then
         -- A /use macro rather than the "item" action, which would equip a quest
-        -- item you can wear instead of starting its quest (Items.UseOver).
+        -- item you can wear instead of starting its quest (Items.UseOver), and
+        -- would prefer EquipItemByName over selling at a vendor.
         return { type = "macro", macrotext = "/use " .. bag .. " " .. slot }
     end
     return { type = "click", clickbutton = slotButton }

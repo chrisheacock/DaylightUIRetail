@@ -12,6 +12,9 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased" },
+    { version = "0.2.3", date = "2026-12-02", summary = "Bag right-clicks at vendors, banks, mail and trade stay on the secure path on Retail Midnight.", fixed = {
+        { "Bags", "Selling, depositing and attaching from a bag right-click no longer falls back to the tainted slot click Midnight blocks; Retail keeps the secure /use overlay for those hand-overs too" },
+    } },
     { version = "0.2.2", date = "2026-12-02", summary = "Bag items can be used again on Retail Midnight without a Blizzard UI block.", fixed = {
         { "Bags", "Right-clicking a bag item no longer pops \"blocked from an action available only to the Blizzard UI\"; uses go through a secure /use overlay on Retail" },
     } },
