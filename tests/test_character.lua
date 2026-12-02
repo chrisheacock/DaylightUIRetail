@@ -144,12 +144,15 @@ end
 T.test("character stats: attributes, with buffed and lowered", function()
     local S = stats()
     local rows = S.Read("attributes")
-    T.eq(#rows, 8, "the five, then the game's General group: Health, power, Movement speed")
+    -- Retail: Strength..Intellect (no Spirit), Health, power, Movement speed.
+    -- Mastery/versatility/leech/avoidance hide at 0.
+    T.eq(#rows, 7, "four attributes, then Health, power, Movement speed")
     T.eq(rows[1].label, "Strength")
     T.eq(S.Text(rows[1]), "130")
     T.eq(rows[1].buff, "up")
     T.eq(rowOf(rows, "sta").buff, "down")
     T.isnil(rowOf(rows, "agi").buff)
+    T.isnil(rowOf(rows, "spi"), "Spirit is Forever-only")
 end)
 
 T.test("character stats: Movement speed under the attributes, as the game's sheet has it: run, swim or fly by what you're doing", function()
@@ -196,7 +199,7 @@ T.test("character stats: attack rows and their text", function()
     T.eq(S.Text(rowOf(rows, "dmg")), "120 - 180")
     T.eq(S.Text(rowOf(rows, "speed")), "2.60 s")
     T.eq(S.Text(rowOf(rows, "ap")), "950")
-    T.eq(S.Text(rowOf(rows, "hit")), "4.50%")
+    T.isnil(rowOf(rows, "hit"), "hit is Forever-only")
     T.eq(S.Text(rowOf(rows, "crit")), "20.04%")
 end)
 
@@ -212,30 +215,42 @@ T.test("character stats: health and power, in the game's own word for it", funct
     T.eq(rowOf(stats({ class = "MAGE" }).Read("attributes"), "power").label, "Mana")
 end)
 
-T.test("character stats: dual wielding shows the off hand's damage, speed and expertise", function()
+T.test("character stats: dual wielding shows the off hand's damage and speed", function()
     local S = stats()
     T.isnil(rowOf(S.Read("attack"), "ohdmg"), "one weapon")
-    T.eq(S.Text(rowOf(S.Read("attack"), "expertise")), "5.00%", "expertise is a percent")
+    T.isnil(rowOf(S.Read("attack"), "expertise"), "expertise is Forever-only")
     local st = CW.state.stats
     st.dual, st.damage, st.speed, st.ohExpertise = true, { 120, 180, 60, 90 }, { 2.6, 1.8 }, 3
     local rows = S.Read("attack")
     T.eq(S.Text(rowOf(rows, "ohdmg")), "60 - 90")
     T.eq(S.Text(rowOf(rows, "speed")), "2.60 / 1.80 s")
-    T.eq(S.Text(rowOf(rows, "expertise")), "5.00% / 3.00%")
+    T.isnil(rowOf(rows, "expertise"), "still Forever-only while dual wielding")
 end)
 
-T.test("character stats: haste and penetration show once there is some, as the game's sheet", function()
+T.test("character stats: haste shows once there is some; Forever penetration stays off", function()
     local S = stats()
     T.isnil(rowOf(S.Read("attack"), "haste"), "hidden at 0")
-    T.isnil(rowOf(S.Read("attack"), "armorpen"))
-    T.isnil(rowOf(S.Read("spell"), "spen"))
+    T.isnil(rowOf(S.Read("attack"), "armorpen"), "armor pen is Forever-only")
+    T.isnil(rowOf(S.Read("spell"), "spen"), "spell pen is Forever-only")
     local st = CW.state.stats
     st.mhaste, st.rhaste, st.shaste, st.armorPen, st.spellPen = 5, { 15, 3 }, 2.5, 140, 20
     T.eq(S.Text(rowOf(S.Read("attack"), "haste")), "5.00%")
     T.eq(S.Text(rowOf(S.Read("ranged"), "rhaste")), "18.00%", "the weapon's plus the quiver's")
     T.eq(S.Text(rowOf(S.Read("spell"), "shaste")), "2.50%")
-    T.eq(S.Text(rowOf(S.Read("attack"), "armorpen")), "140")
-    T.eq(S.Text(rowOf(S.Read("spell"), "spen")), "20")
+    T.isnil(rowOf(S.Read("attack"), "armorpen"))
+    T.isnil(rowOf(S.Read("spell"), "spen"))
+end)
+
+T.test("character stats: Retail mastery, versatility, leech and avoidance sit under Attributes", function()
+    local S = stats()
+    T.isnil(rowOf(S.Read("attributes"), "mastery"), "hidden at 0")
+    T.isnil(rowOf(S.Read("attributes"), "spi"), "Spirit is Forever-only")
+    local st = CW.state.stats
+    st.mastery, st.versatility, st.versBonus, st.leech, st.avoidance = 12.5, 4, 1.5, 2, 3
+    T.eq(S.Text(rowOf(S.Read("attributes"), "mastery")), "12.50%")
+    T.eq(S.Text(rowOf(S.Read("attributes"), "versatility")), "5.50%", "rating plus GetVersatilityBonus")
+    T.eq(S.Text(rowOf(S.Read("attributes"), "leech")), "2.00%")
+    T.eq(S.Text(rowOf(S.Read("attributes"), "avoidance")), "3.00%")
 end)
 
 T.test("character stats: no parry or dodge row at 0, no ranged damage without a ranged weapon", function()
@@ -253,21 +268,12 @@ T.test("character stats: mana regen is the one while casting, as the game shows 
     T.eq(M.Text(rowOf(M.Read("spell"), "regen")), "16 every 5 s")
 end)
 
-T.test("character stats: one Hit, the same number under melee, ranged and spell, for every class", function()
-    -- Hit is one stat on Forever, so every section shows the number
-    -- PaperDollFrame_SetHitChance does, whichever call it came from.
-    local function sameEverywhere(S, want)
-        for _, group in ipairs({ "attack", "ranged", "spell" }) do
-            T.eq(S.Text(rowOf(S.Read(group), "hit")), want, group)
-        end
+T.test("character stats: Hit rows stay off on Retail", function()
+    -- Forever showed one combined Hit under melee, ranged and spell. Retail
+    -- dropped hit from the sheet; the row defs stay gated behind Client.Forever.
+    for _, group in ipairs({ "attack", "ranged", "spell" }) do
+        T.isnil(rowOf(stats().Read(group), "hit"), group)
     end
-    local M = stats({ class = "MAGE" })
-    CW.state.stats.hit, CW.state.stats.hitRating, CW.state.stats.spellHit = 0, 0, 6
-    sameEverywhere(M, "6.00%")
-    local H = stats({ class = "HUNTER" })
-    CW.state.stats.hit, CW.state.stats.hitRating, CW.state.stats.rhit, CW.state.stats.rhitRating = 1, 0, 3, 2
-    sameEverywhere(H, "5.00%")
-    sameEverywhere(stats(), "4.50%")
 end)
 
 T.test("character stats: block only with a shield, mana regen only with mana", function()
@@ -1449,26 +1455,12 @@ T.test("character page: a reused row drops the last stat's tooltip title", funct
     T.isnil(offSpeed)
 end)
 
--- Camelot PaperDollFrameStats.lua: PaperDollFrame_ExpertiseOnEnter reads a global
--- `category` nothing sets, so it always says CR_RANGED_EXPERTISE_TOOLTIP.
-T.test("character page: expertise's tooltip says the melee sentence, not the game's ranged one", function()
+-- Expertise is Forever-only on this Retail fork; the melee tooltip path stayed
+-- with Forever and is not exercised here.
+T.test("character page: expertise rows are not on the Retail sheet", function()
     local P, ns = charPage()
     local page = openChar(ns)
-    local g = { "PaperDollFrame_ExpertiseOnEnter", "PaperDollFrame_SetExpertise", "PaperDollStatTooltip", "CR_EXPERTISE_TOOLTIP",
-        "CR_RANGED_EXPERTISE_TOOLTIP", "PAPERDOLLFRAME_TOOLTIP_FORMAT", "COMBAT_RATING_NAME24", "CR_EXPERTISE",
-        "HIGHLIGHT_FONT_COLOR_CODE", "FONT_COLOR_CODE_CLOSE", "NORMAL_FONT_COLOR" }
-    local was = {}
-    for _, k in ipairs(g) do was[k] = _G[k] end
-    _G.PaperDollFrame_ExpertiseOnEnter = function() GameTooltip:AddLine(string.format(_G.CR_RANGED_EXPERTISE_TOOLTIP, "?")) end
-    _G.PaperDollFrame_SetExpertise = function(f) f.onEnterFunc = _G.PaperDollFrame_ExpertiseOnEnter end
-    _G.PaperDollStatTooltip = function() end
-    _G.CR_EXPERTISE_TOOLTIP, _G.CR_RANGED_EXPERTISE_TOOLTIP = "Melee %s", "Ranged %s"
-    _G.PAPERDOLLFRAME_TOOLTIP_FORMAT, _G.COMBAT_RATING_NAME24, _G.CR_EXPERTISE = "%s", "Expertise", 24
-    _G.HIGHLIGHT_FONT_COLOR_CODE, _G.FONT_COLOR_CODE_CLOSE, _G.NORMAL_FONT_COLOR = "", "", { r = 1, g = 0.82, b = 0 }
-    P.StatTip(rowFrame(page, "attack", "expertise"))
-    for _, k in ipairs(g) do _G[k] = was[k] end
-    T.deq(CW.Calls("tipText"), { "Expertise 5.0%" })
-    T.eq(CW.Calls("tipLine")[1], "Melee 5.0%")
+    T.isnil(rowFrame(page, "attack", "expertise"), "no expertise row to tip")
 end)
 
 -- Camelot PaperDollFrame.lua: PaperDollFrame_SetSpellPower keeps the lowest
@@ -3010,16 +3002,15 @@ end)
 T.test("character header: your name in its own style", function()
     local DUI, ns = load()
     stub.units.player = stub.units.player or { name = UnitName("player") }
-    stub.units.player.lastName = "Dadoopy"
+    -- On Retail UnitFullName's second return is a realm, never a surname. Styles
+    -- only apply when Total RP 3 supplies a last name.
+    stub.units.player.lastName = "Stormrage"
     DUI:Set("general", "lastNames.player", false)   -- the player frame's switch isn't this one
     ns.Window.PaintHeader()
     T.eq(ns.window.nameText:GetText(), UnitName("player"), "on by default: first name only")
-    DUI:Set("general", "lastNames.character", false)
-    ns.Window.PaintHeader()
-    T.eq(ns.window.nameText:GetText(), UnitName("player"), "off: the first name")
     DUI:Set("general", "lastNames.character", "firstInitial")
     ns.Window.PaintHeader()
-    T.eq(ns.window.nameText:GetText(), UnitName("player") .. " D.", "a short style")
+    T.eq(ns.window.nameText:GetText(), UnitName("player"), "no RP surname: still the first name alone")
     DUI:Set("general", "lastNames.character", "first")
     local found
     for _, g in ipairs(ns.OPTIONS.pages[1].groups) do

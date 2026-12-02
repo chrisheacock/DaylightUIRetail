@@ -266,6 +266,20 @@ local function installStats()
     _G.GetRangedHaste = function() return many(st().rhaste[1], st().rhaste[2]) end
     _G.GetArmorPenetration = function() return secret(st().armorPen) end
     _G.GetSpellPenetration = function() return secret(st().spellPen) end
+    -- Retail enhancements (Character/Stats.lua attributes rows).
+    _G.GetMasteryEffect = function() return secret(st().mastery or 0), 1 end
+    _G.GetLifesteal = function() return secret(st().leech or 0) end
+    _G.GetAvoidance = function() return secret(st().avoidance or 0) end
+    _G.CR_VERSATILITY_DAMAGE_DONE = 29
+    local wasCombatRatingBonus = _G.GetCombatRatingBonus
+    _G.GetCombatRatingBonus = function(cr)
+        if cr == 29 then return secret(st().versatility or 0) end
+        return wasCombatRatingBonus(cr)
+    end
+    _G.GetVersatilityBonus = function(cr)
+        if cr == 29 then return secret(st().versBonus or 0) end
+        return 0
+    end
     _G.MANA, _G.RAGE, _G.ENERGY = "Mana", "Rage", "Energy"   -- the game's power words
     -- A school's own power (CW stats.schools[school]) or the shared one.
     _G.GetSpellBonusDamage = function(school)

@@ -174,3 +174,17 @@ T.test("skins: Zygor Guides and AutoBar switches are registered", function()
     T.eq(keys.zygor, "ZygorGuidesViewer")
     T.eq(keys.autobar, "AutoBar")
 end)
+
+T.test("character stats: Retail sheet drops Forever hit/expertise and offers mastery", function()
+    stub.Load({ character = true })
+    local S = stub.character.Stats
+    local defs = {}
+    for _, g in ipairs({ "attributes", "attack", "spell" }) do
+        for _, d in ipairs(S.ROWS[g] or {}) do defs[d.id] = d end
+    end
+    T.truthy(defs.mastery and defs.mastery.skip and not defs.mastery.skip(), "mastery on Retail")
+    T.truthy(defs.versatility)
+    T.truthy(defs.expertise and defs.expertise.skip and defs.expertise.skip(), "expertise gated off")
+    T.truthy(defs.hit and defs.hit.skip and defs.hit.skip(), "hit gated off")
+    T.truthy(defs.spi and defs.spi.skip and defs.spi.skip(), "Spirit gated off")
+end)

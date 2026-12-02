@@ -7,6 +7,7 @@ Folds upstream Daylight UI 2.5.5 into the Retail fork. Forever clients still nev
 - Retail: Keeps Name-Realm keys, StableFrame, map level API, and Forever-only data gated off
 - Skins: Zygor Guides window chrome and AutoBar bar holders, behind Other addons switches
 - Map: Forever-only Hyjal and Riverglades flight masters left out of the pin data
+- Character: Stats sheet drops Forever hit/expertise/Spirit and shows Mastery, Versatility, Leech, Avoidance
 
 ## Fixed
 - Merge: Retail load gates and happiness/map/CDM Forever paths preserved through the upstream fold

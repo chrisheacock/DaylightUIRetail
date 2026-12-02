@@ -17,6 +17,7 @@ DUI.PatchNotes = {
         { "Retail", "Keeps Retail-only load, Name-Realm keys, StableFrame, and Forever-only map/CDM paths gated off" },
         { "Skins", "Zygor Guides window chrome and AutoBar bar holders, behind Other addons switches" },
         { "Map", "Forever-only Hyjal and Riverglades flight masters left out of the pin data" },
+        { "Character", "Stats sheet drops Forever hit/expertise/Spirit and shows Mastery, Versatility, Leech, Avoidance" },
     } },
     { version = "2.5.5", date = "2026-12-01", summary = "Much less stuttering all over, a new Very simple tooltip style, wider frames, and lots of fixes.", new = {
         { "Options", "Unit frames, cast bars, Cooldown Manager bars and the quest tracker can be up to 600 wide (was 400)" },
