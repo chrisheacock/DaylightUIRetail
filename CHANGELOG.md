@@ -5,9 +5,12 @@ Folds upstream Daylight UI 2.5.5 into the Retail fork. Forever clients still nev
 ## New
 - Upstream: Proc Alerts module, Dodges helper, Watchdog, performance work, plugin API expansions, and the rest of 2.3–2.5.5 from dayightt/DaylightUI
 - Retail: Keeps Name-Realm keys, StableFrame, map level API, and Forever-only data gated off
+- Skins: Zygor Guides window chrome and AutoBar bar holders, behind Other addons switches
+- Map: Forever-only Hyjal and Riverglades flight masters left out of the pin data
 
 ## Fixed
 - Merge: Retail load gates and happiness/map/CDM Forever paths preserved through the upstream fold
+- Tests: stub gains screen-edge helpers and Client.lua load; map pin tests no longer expect Forever ENTRANCES
 
 # DaylightUI 2.5.5
 

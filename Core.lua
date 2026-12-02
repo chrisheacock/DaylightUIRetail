@@ -227,19 +227,15 @@ end
 
 function DUI.UnitName(unit, element)
     if type(UnitFullName) ~= "function" then return UnitName(unit) end
-    local first, last = UnitFullName(unit)
+    local first = UnitFullName(unit)
     element = element or (type(unit) == "string" and unit:match("^(%a+)%d*$")) or unit
     local style = DUI.NameStyle(element)
     if plainString(first) then
         local rpFirst, rpLast = roleplayName(unit)
         if rpFirst then return DUI.StyleName(rpFirst, rpLast, style) end
     end
-    if not full or type(last) ~= "string" then return first end
-    if issecretvalue and (issecretvalue(first) or issecretvalue(last)) then return first end
-    if type(first) ~= "string" or last == "" then return first end
-    -- UnitFullName's second return is the realm on Retail. Joining it would
-    -- print "Name Stormrage" on a cross-realm unit. Roleplay last names come
-    -- from Total RP 3 above, not from this value.
+    -- UnitFullName's second return is the realm on Retail. It is never a
+    -- surname to style with. Roleplay last names come from Total RP 3 above.
     return first
 end
 

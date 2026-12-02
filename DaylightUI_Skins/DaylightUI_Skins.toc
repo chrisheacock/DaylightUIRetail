@@ -52,6 +52,8 @@ Packs\Addons\PrettyTooltip.lua
 Packs\Addons\Bagnon.lua
 Packs\Addons\Baganator.lua
 Packs\Addons\Spoken.lua
+Packs\Addons\ZygorGuides.lua
+Packs\Addons\AutoBar.lua
 MapMove.lua
 MapRevealData.lua
 MapReveal.lua

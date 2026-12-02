@@ -103,9 +103,6 @@ ns.MapPinsData = {
     { 85, 0, 3109.3, -4285.1, 3, "Northpass Tower, Eastern Plaguelands" },
     { 86, 0, 2499.2, -4742.9, 3, "Eastwall Tower, Eastern Plaguelands" },
     { 87, 0, 1857.6, -3658.5, 3, "Crown Guard Tower, Eastern Plaguelands" },
-    { 559, 1, 5283.2, -3306.7, 3, "Summit of Eternity, Mount Hyjal" },
-    { 3203, 0, -7923.7, -4783, 2, "Rog'mar, Riverglades" },
-    { 3242, 1, 4393.5, -2836.4, 3, "Tainted Foothills, Mount Hyjal" },
-    { 3276, 0, -9104.1, -4830.5, 1, "Farholde Keep, Riverglades" },
+    -- Forever-only flight masters (Hyjal / Riverglades) omitted on Retail.
     },
 }

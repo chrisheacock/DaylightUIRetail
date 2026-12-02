@@ -724,6 +724,23 @@ function Widget:GetPoint(i)
     return unpack(p, 1, 5)
 end
 function Widget:GetCenter() if self.__center then return self.__center[1], self.__center[2] end end
+-- Screen edges in the frame's own units. From __center when a test set one;
+-- UIParent fills the screen from (0, 0). Nil when nothing has been laid out,
+-- so callers that need a real rect (RollStack.Room) can skip until then.
+local function edgeRect(self)
+    local w, h = self:GetWidth() or 0, self:GetHeight() or 0
+    if self.__center then
+        local cx, cy = self.__center[1], self.__center[2]
+        return cx - w / 2, cy + h / 2, cx + w / 2, cy - h / 2
+    end
+    if self == _G.UIParent or self.__name == "UIParent" then
+        return 0, h, w, 0
+    end
+end
+function Widget:GetLeft() local l = edgeRect(self); return l end
+function Widget:GetTop() local _, t = edgeRect(self); return t end
+function Widget:GetRight() local _, _, r = edgeRect(self); return r end
+function Widget:GetBottom() local _, _, _, b = edgeRect(self); return b end
 function Widget:SetScale(s) guard(self, "SetScale"); self.__scale = s end
 function Widget:GetScale() return self.__scale end
 -- A frame set to ignore its parent's scale has only its own, as in the client.
@@ -802,6 +819,10 @@ function Widget:GetAttribute(k, name, suffix)
     return v
 end
 function Widget:StartMoving() self.__moving = true end
+function Widget:SetMovable(v) self.__movable = v and true or false end
+function Widget:IsMovable() return self.__movable == true end
+function Widget:SetToplevel(v) self.__toplevel = v and true or false end
+function Widget:IsToplevel() return self.__toplevel == true end
 function Widget:SetClampedToScreen(v) self.__clamped = v and true or false end
 function Widget:IsClampedToScreen() return self.__clamped == true end
 -- The part of the frame the screen keeps in view: insets into its own rect
@@ -1284,6 +1305,12 @@ function Widget:GetTextInsets()
     return i[1], i[2], i[3], i[4]
 end
 function Widget:SetJustifyH(j) self.__justifyH = j end
+function Widget:SetJustifyV(j) self.__justifyV = j end
+function Widget:GetJustifyV() return self.__justifyV or "MIDDLE" end
+function Widget:SetAutoFocus(v) self.__autoFocus = v and true or false end
+function Widget:IsAutoFocus() return self.__autoFocus == true end
+function Widget:SetSwipeTexture(tex) self.__swipeTexture = tex end
+function Widget:GetSwipeTexture() return self.__swipeTexture end
 function Widget:GetJustifyH() return self.__justifyH or "CENTER" end
 -- The room between a wrapped text's lines (FontString:SetSpacing; the docs
 -- say it refuses a secret).
@@ -1329,7 +1356,24 @@ function Widget:GetTextColor()
     return r, g, b, a
 end
 function Widget:SetShadowOffset(x, y) self.__shadowOffset = { x, y } end
+function Widget:GetShadowOffset()
+    local o = self.__shadowOffset or { 0, 0 }
+    return o[1], o[2]
+end
 function Widget:SetShadowColor(r, g, b, a) self.__shadowColor = { r, g, b, a } end
+function Widget:GetShadowColor()
+    local c = self.__shadowColor or { 0, 0, 0, 0 }
+    return c[1], c[2], c[3], c[4]
+end
+function Widget:SetTextureSliceMargins(l, r, t, b) self.__sliceMargins = { l, r, t, b } end
+function Widget:GetTextureSliceMargins()
+    local m = self.__sliceMargins or { 0, 0, 0, 0 }
+    return m[1], m[2], m[3], m[4]
+end
+function Widget:CanWordWrap() return self.__wordWrap == true end
+function Widget:SetWordWrap(v) self.__wordWrap = v == true end
+function Widget:GetSpacing() return self.__spacing or 0 end
+function Widget:SetSpacing(v) self.__spacing = v end
 -- StatusBar
 -- A file goes on the fill texture, as in game (a texture object becomes the fill).
 function Widget:SetStatusBarTexture(p)
@@ -1341,6 +1385,13 @@ function Widget:GetStatusBarTexture()
     return self.__fill
 end
 function Widget:SetMinMaxValues(lo, hi) self.__min, self.__max = lo, hi end
+function Widget:SetValueStep(v) self.__step = v end
+function Widget:GetValueStep() return self.__step or 1 end
+function Widget:SetObeyStepOnDrag(v) self.__obeyStep = v == true end
+function Widget:SetToFinalAlpha(v) self.__toFinalAlpha = v == true end
+function Widget:IsToFinalAlpha() return self.__toFinalAlpha == true end
+function Widget:SetThumbTexture(tex) self.__thumb = tex end
+function Widget:GetThumbTexture() return self.__thumb end
 -- The fill texture is sized by the value, so a secret value gives it secret
 -- anchoring: its width and height read back secret, as seen in game.
 function Widget:SetValue(v, interp)
@@ -1409,6 +1460,14 @@ function Widget:GetDrawSwipe() if self.__drawSwipe == nil then return true end r
 function Widget:SetSwipeColor(r, g, b, a) self.__swipeColor = { r, g, b, a } end
 function Widget:SetReverse(v) self.__cdReverse = v == true end
 function Widget:GetReverse() return self.__cdReverse == true end
+function Widget:SetDrawEdge(v) self.__drawEdge = v == true end
+function Widget:GetDrawEdge() return self.__drawEdge == true end
+function Widget:SetDrawBling(v) self.__drawBling = v == true end
+function Widget:GetDrawBling() return self.__drawBling ~= false end
+function Widget:SetHideCountdownNumbers(v) self.__hideCountdown = v == true end
+function Widget:SetMaxLetters(n) self.__maxLetters = n end
+function Widget:GetMaxLetters() return self.__maxLetters end
+function Widget:SetNumeric(v) self.__numeric = v == true end
 function Widget:SetClipsChildren(v) self.__clips = v == true end
 function Widget:DoesClipChildren() return self.__clips == true end
 function Widget:SetOrientation(v) self.__orientation = v end
@@ -4903,7 +4962,7 @@ function stub.WrapSecrets()
     end
 end
 
-stub.CORE_FILES = { "Locales/Locales.lua", "Locales/ruRU.lua", "Locales/zhCN.lua", "Locales/koKR.lua", "Locales/frFR.lua", "Locales/esES.lua", "Locales/deDE.lua", "Core.lua", "DB.lua", "Pixel.lua", "Style.lua", "Tips.lua", "GameFonts.lua", "DamageText.lua", "Motion.lua", "Sound.lua", "Pad.lua", "Media.lua", "Health.lua", "Weapons.lua", "Threat.lua", "Interrupt.lua", "Dodges.lua", "Spots.lua", "Dots.lua", "DotsDraw.lua", "PrivateAuras.lua", "Taint.lua", "Watchdog.lua", "BugReport.lua", "PlateReport.lua", "WorldWatch.lua", "Gradients.lua", "BarFx.lua", "BarFxStyles.lua", "BarFxSoft.lua", "BarFxDaybreak.lua", "Movers.lua", "Fade.lua", "FadeUpgrade.lua", "EditMode.lua", "EditModeBase.lua", "GameMovers.lua", "PTRButton.lua", "QuestieAside.lua", "PrettyAside.lua", "OpenMap.lua", "CombatText/Kinds.lua", "CombatText/Lines.lua", "CombatText/Feed.lua", "CombatText/Page.lua", "Options/Registry.lua", "Options/Theme.lua",
+stub.CORE_FILES = { "Locales/Locales.lua", "Locales/ruRU.lua", "Locales/zhCN.lua", "Locales/koKR.lua", "Locales/frFR.lua", "Locales/esES.lua", "Locales/deDE.lua", "Client.lua", "Core.lua", "DB.lua", "Pixel.lua", "Style.lua", "Tips.lua", "GameFonts.lua", "DamageText.lua", "Motion.lua", "Sound.lua", "Pad.lua", "Media.lua", "Health.lua", "Weapons.lua", "Threat.lua", "Interrupt.lua", "Dodges.lua", "Spots.lua", "Dots.lua", "DotsDraw.lua", "PrivateAuras.lua", "Taint.lua", "Watchdog.lua", "BugReport.lua", "PlateReport.lua", "WorldWatch.lua", "Gradients.lua", "BarFx.lua", "BarFxStyles.lua", "BarFxSoft.lua", "BarFxDaybreak.lua", "Movers.lua", "Fade.lua", "FadeUpgrade.lua", "EditMode.lua", "EditModeBase.lua", "GameMovers.lua", "PTRButton.lua", "QuestieAside.lua", "PrettyAside.lua", "OpenMap.lua", "CombatText/Kinds.lua", "CombatText/Lines.lua", "CombatText/Feed.lua", "CombatText/Page.lua", "Options/Registry.lua", "Options/Theme.lua",
                     "Options/Widgets.lua", "Options/SampleStrip.lua", "Options/Nav.lua", "Options/Results.lua", "Options/Panel.lua", "GameMenu.lua", "Installer.lua", "InstallerDraft.lua", "InstallerPages.lua", "InstallerCards.lua", "InstallerScreen.lua", "InstallerUI.lua", "InstallerChrome.lua", "InstallerSteps.lua", "InstallerPlugins.lua", "InstallerLooks.lua", "InstallerDuel.lua", "Welcome.lua", "Clashes.lua", "Profiles.lua", "Alts.lua", "Plugins.lua", "API.lua", "Donators.lua", "PatchNotes.lua", "PatchNotesUI.lua", "TestBox.lua", "Windows/Feel.lua", "Windows/Frame.lua", "Windows/Room.lua", "Windows/Follow.lua", "Windows/Swap.lua", "Windows/Parts.lua", "Windows/Keys.lua", "Windows/Cast.lua", "Tour.lua" }
 stub.BUFFS_FILES = { "Core.lua", "Categories.lua", "Data.lua", "Classify.lua", "Auras.lua", "Spells.lua", "Layout.lua",
                      "Scan.lua", "Preview.lua", "Widgets.lua", "Bar.lua", "Feel.lua", "DebuffBar.lua", "Private.lua", "PreviewBar.lua", "ReminderData.lua", "ReminderRow.lua", "Reminder.lua", "ReminderSelf.lua", "ReminderItems.lua", "ReminderPicker.lua", "EdgeEditor.lua", "Commands.lua",
@@ -4960,7 +5019,7 @@ end
 -- Another addon's tests load their own files the same way (DaylightMogul).
 stub.LoadFiles = loadFiles
 
-stub.SKINS_FILES = { "Defaults.lua", "Kit.lua", "Engine.lua", "Packs/NPC.lua", "Packs/Spells.lua", "Packs/Social.lua", "Packs/Collections.lua", "Packs/System.lua", "Packs/Breath.lua", "Packs/LossOfControl.lua", "Rolls/Chat.lua", "Rolls/Data.lua", "Rolls/Card.lua", "Rolls/Sample.lua", "Rolls/Stack.lua", "Packs/Game/Spellbook.lua", "Packs/Game/Character.lua", "Packs/Game/Npc.lua", "Packs/Game/Inspect.lua", "Packs/Game/Lfg.lua", "Packs/Game/Mail.lua", "Packs/Game/Social.lua", "Packs/Game/Legacy.lua", "Packs/Addons/Ace3.lua", "Packs/Addons/Questie.lua", "Packs/Addons/RXPGuides.lua", "Packs/Addons/ForeverDungeonJournal.lua", "Packs/Addons/NeedRoll.lua", "Packs/Addons/DBM.lua", "Packs/Addons/BigWigs.lua", "Packs/Addons/Attune.lua", "Packs/Addons/OPie.lua", "Packs/Addons/Hekili.lua", "Packs/Addons/PrettyTooltip.lua", "Packs/Addons/Bagnon.lua", "Packs/Addons/Baganator.lua", "Packs/Addons/Spoken.lua", "MapMove.lua", "MapRevealData.lua", "MapReveal.lua", "MapPinsData.lua", "MapPins.lua", "MapLevels.lua", "WindowScale.lua", "WindowMove.lua", "Options.lua", "Module.lua" }
+stub.SKINS_FILES = { "Defaults.lua", "Kit.lua", "Engine.lua", "Packs/NPC.lua", "Packs/Spells.lua", "Packs/Social.lua", "Packs/Collections.lua", "Packs/System.lua", "Packs/Breath.lua", "Packs/LossOfControl.lua", "Rolls/Chat.lua", "Rolls/Data.lua", "Rolls/Card.lua", "Rolls/Sample.lua", "Rolls/Stack.lua", "Packs/Game/Spellbook.lua", "Packs/Game/Character.lua", "Packs/Game/Npc.lua", "Packs/Game/Inspect.lua", "Packs/Game/Lfg.lua", "Packs/Game/Mail.lua", "Packs/Game/Social.lua", "Packs/Game/Legacy.lua", "Packs/Addons/Ace3.lua", "Packs/Addons/Questie.lua", "Packs/Addons/RXPGuides.lua", "Packs/Addons/ForeverDungeonJournal.lua", "Packs/Addons/NeedRoll.lua", "Packs/Addons/DBM.lua", "Packs/Addons/BigWigs.lua", "Packs/Addons/Attune.lua", "Packs/Addons/OPie.lua", "Packs/Addons/Hekili.lua", "Packs/Addons/PrettyTooltip.lua", "Packs/Addons/Bagnon.lua", "Packs/Addons/Baganator.lua", "Packs/Addons/Spoken.lua", "Packs/Addons/ZygorGuides.lua", "Packs/Addons/AutoBar.lua", "MapMove.lua", "MapRevealData.lua", "MapReveal.lua", "MapPinsData.lua", "MapPins.lua", "MapLevels.lua", "WindowScale.lua", "WindowMove.lua", "Options.lua", "Module.lua" }
 
 -- Loads the core (and optionally the unit frames module) into fresh namespaces
 -- the way the client does, then fires the load events.

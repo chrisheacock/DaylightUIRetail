@@ -153,37 +153,26 @@ T.test("first and last names: UnitFullName's second value is a realm, never join
     T.eq(DUI.UnitName("party1"), "Bone", "no second name: just the first")
 end)
 
-T.test("name styles: every style on every element, and the fallbacks", function()
+T.test("name styles: StyleName formats first+last; UnitName ignores Retail realms", function()
     local DUI = stub.Load()
-    stub.units.party1 = { name = "Bone", lastName = "Money", isPlayer = true }
+    -- StyleName still formats roleplay (or Forever) first+last pairs.
     local want = { full = "Bone Money", first = "Bone", last = "Money", initialLast = "B. Money",
         firstInitial = "Bone M.", initials = "B. M." }
     for _, style in ipairs(DUI.NAME_STYLE_ORDER) do
         T.truthy(DUI.NAME_STYLES[style], style .. " has a label")
-        DUI:Set("general", "lastNames.party", style)
-        T.eq(DUI.UnitName("party1"), want[style], style)
-        T.eq(DUI.UnitName("party1", "nameplates"), "Bone Money", "other elements keep theirs: " .. style)
+        T.eq(DUI.StyleName("Bone", "Money", style), want[style], style)
     end
-    -- Letters past ASCII keep their whole first letter.
-    stub.units.party1 = { name = "Élodie", lastName = "Ånstrøm", isPlayer = true }
-    DUI:Set("general", "lastNames.party", "initials")
-    T.eq(DUI.UnitName("party1"), "É. Å.")
-    -- No last name (most NPCs): every style shows the one name whole.
-    stub.units.party1 = { name = "Defias Pillager" }
+    T.eq(DUI.StyleName("Élodie", "Ånstrøm", "initials"), "É. Å.")
+    T.eq(DUI.StyleName("Defias Pillager", nil, "full"), "Defias Pillager", "no last name")
+    -- On Retail, UnitFullName's second value is a realm: never styled as a surname.
+    stub.units.party1 = { name = "Bone", lastName = "Money", isPlayer = true }
     for _, style in ipairs(DUI.NAME_STYLE_ORDER) do
         DUI:Set("general", "lastNames.party", style)
-        T.eq(DUI.UnitName("party1"), "Defias Pillager", "no last name: " .. style)
+        T.eq(DUI.UnitName("party1"), "Bone", "realm is not a surname: " .. style)
     end
-    -- A hidden name can't be cut: it shows as the game gives it.
     stub.units.party1 = { name = stub.Secret("Bone"), lastName = stub.Secret("Money"), isPlayer = true }
     DUI:Set("general", "lastNames.party", "initialLast")
     T.truthy(issecretvalue(DUI.UnitName("party1")), "a secret name passes through")
-    -- Old saved switches still read right.
-    stub.units.party1 = { name = "Bone", lastName = "Money", isPlayer = true }
-    DUI.DB.General().lastNames.party = true
-    T.eq(DUI.UnitName("party1"), "Bone Money", "an old saved on")
-    DUI.DB.General().lastNames.party = false
-    T.eq(DUI.UnitName("party1"), "Bone", "an old saved off")
 end)
 
 T.test("name styles: old on/off switches in a profile become styles", function()
