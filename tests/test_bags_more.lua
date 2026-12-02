@@ -3545,18 +3545,19 @@ T.test("bags on a controller: X attaches a usable item at the mailbox", function
     local f = open(ns)
     stub.RunTimers()
     local a = ns.Window.PadUseSecure(f, at)
-    T.eq(a.type, "click"); T.eq(a.clickbutton, at)
+    -- Retail: hand-over also goes through /use (UseContainerItem). Forever kept the slot click.
+    T.eq(a.type, "macro"); T.eq(a.macrotext, "/use 0 1")
     _G.MailFrame:Hide()
     a = ns.Window.PadUseSecure(f, at)
     T.eq(a.type, "macro"); T.eq(a.macrotext, "/use 0 1")
-    -- Equipping goes the same way; selling keeps the right click.
+    -- Equipping and selling both use the secure /use on Retail.
     local equippable = C_Item.IsEquippableItem
     C_Item.IsEquippableItem = function() return true end
     a = ns.Window.PadUseSecure(f, at)
     T.eq(a.type, "macro"); T.eq(a.macrotext, "/use 0 1")
     _G.MerchantFrame = CreateFrame("Frame", "MerchantFrame", UIParent)
     a = ns.Window.PadUseSecure(f, at)
-    T.eq(a.type, "click"); T.eq(a.clickbutton, at)
+    T.eq(a.type, "macro"); T.eq(a.macrotext, "/use 0 1", "Sell at a vendor is /use on Retail")
     _G.MerchantFrame:Hide()
     _G.MerchantFrame = nil
     C_Item.IsEquippableItem = equippable
@@ -3590,11 +3591,11 @@ T.test("bags on a controller: a right-click goes through a secure use on the slo
     modifierDown = false
     _G.MerchantFrame = CreateFrame("Frame", "MerchantFrame", UIParent)
     enter(slotButton)
-    T.falsy(useButton:IsShown(), "at a vendor a right-click sells: the slot's own click")
+    T.truthy(useButton:IsShown(), "at a vendor Retail still uses the secure /use (sells via UseContainerItem)")
     _G.MerchantFrame:Hide(); _G.MerchantFrame = nil
     _G.GuildBankFrame = CreateFrame("Frame", "GuildBankFrame", UIParent)
     enter(slotButton)
-    T.falsy(useButton:IsShown(), "at the guild bank a right-click deposits: the slot's own click")
+    T.truthy(useButton:IsShown(), "at the guild bank Retail still uses the secure /use (deposits)")
     _G.GuildBankFrame:Hide(); _G.GuildBankFrame = nil
     enter(slotButton)
     T.truthy(useButton:IsShown())
