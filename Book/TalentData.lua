@@ -7,8 +7,12 @@
 -- groupIDs, and its tree is whichever of them is a display group. Positions
 -- sit on a 600-unit grid: rows are shared by all three trees, columns start
 -- at each tree's own leftmost x. Tier requirements are trait conditions with
--- spentAmountRequired, and the game's own text is shown for them. Talent
--- data is never secret.
+-- spentAmountRequired, and the game's own text is shown for them.
+--
+-- On Retail (Midnight) a config is one TraitTree with class talents on the
+-- left, specialization talents on the right (largest X gap), and hero
+-- talents as SubTrees. There are no classic display groups. Talent data is
+-- never secret.
 
 local _, DUI = ...
 DUI.Book = DUI.Book or {}   -- the book window's own namespace
@@ -91,6 +95,11 @@ local function choicesOf(n)
     if sel and type(n.entryIDs) == "table" and #n.entryIDs > 1 then return n.entryIDs end
 end
 
+local function isSubTreePick(n)
+    local T = Enum and Enum.TraitNodeType
+    return T and n.type == T.SubTreeSelection or (not T and n.type == 3)
+end
+
 local function readNode(C, configID, id, n)
     local entryID = type(n.activeEntry) == "table" and n.activeEntry.entryID or (type(n.entryIDs) == "table" and n.entryIDs[1]) or nil
     local entry = entryID and call(C.GetEntryInfo, configID, entryID)
@@ -112,7 +121,117 @@ local function readNode(C, configID, id, n)
         available = n.isAvailable ~= false and n.meetsEdgeRequirements ~= false,
         edgesMet = n.meetsEdgeRequirements ~= false, rule = rule(C, configID, n), edges = edges,
         choices = choicesOf(n), chosen = type(n.activeEntry) == "table" and n.activeEntry.entryID ~= nil,
+        subTreeID = type(n.subTreeID) == "number" and n.subTreeID or nil,
+        subTreeActive = n.subTreeActive == true, heroPick = isSubTreePick(n) or nil,
+        type = n.type,
     }
+end
+
+-- Largest gap in sorted unique X positions: class tree left of it, spec right.
+-- Returns the cut value (nodes with x < cut are class), or nil when there's
+-- no clear gap (keep one board).
+function TD.ClassSpecCut(xs)
+    if type(xs) ~= "table" or #xs < 4 then return nil end
+    local uniq, seen = {}, {}
+    for _, x in ipairs(xs) do
+        if type(x) == "number" and not seen[x] then seen[x] = true; uniq[#uniq + 1] = x end
+    end
+    table.sort(uniq)
+    if #uniq < 4 then return nil end
+    local bestI, bestD = nil, 0
+    for i = 2, #uniq do
+        local d = uniq[i] - uniq[i - 1]
+        if d > bestD then bestD, bestI = d, i end
+    end
+    -- Need a real gap relative to typical column spacing.
+    local step = TD.Step(uniq)
+    if not bestI or bestD < step * 2.5 then return nil end
+    return (uniq[bestI - 1] + uniq[bestI]) / 2
+end
+
+local function className()
+    local name = type(UnitClass) == "function" and UnitClass("player")
+    return type(name) == "string" and name or (L["Class"] or "Class")
+end
+
+local function specLook()
+    local idx = type(GetSpecialization) == "function" and call(GetSpecialization)
+    if type(idx) ~= "number" then return nil, nil end
+    local id, name, _, icon = call(GetSpecializationInfo, idx)
+    return type(name) == "string" and name or nil, icon
+end
+
+local function heroInfo(C, configID, subTreeID)
+    local info = call(C.GetSubTreeInfo, configID, subTreeID)
+    if type(info) ~= "table" then return { name = L["Hero talents"] or "Hero talents", icon = nil, currency = nil } end
+    return { name = info.name or (L["Hero talents"] or "Hero talents"), icon = info.iconElementID, currency = info.traitCurrencyID, active = info.isActive == true }
+end
+
+-- Split a flat Retail node list into Class | Spec | Hero boards.
+local function retailBoards(C, configID, nodes)
+    local main, heroes, picks = {}, {}, {}
+    for _, node in ipairs(nodes) do
+        if node.heroPick then
+            picks[#picks + 1] = node
+        elseif node.subTreeID then
+            local bucket = heroes[node.subTreeID]
+            if not bucket then
+                local look = heroInfo(C, configID, node.subTreeID)
+                bucket = { subTreeID = node.subTreeID, name = look.name, icon = look.icon,
+                    currency = look.currency, active = look.active or node.subTreeActive, spent = 0, nodes = {} }
+                heroes[node.subTreeID] = bucket
+            end
+            if node.subTreeActive then bucket.active = true end
+            bucket.nodes[#bucket.nodes + 1] = node
+            bucket.spent = bucket.spent + node.rank
+        else
+            main[#main + 1] = node
+        end
+    end
+    local xs = {}
+    for _, n in ipairs(main) do xs[#xs + 1] = n.x end
+    local cut = TD.ClassSpecCut(xs)
+    local classT = { kind = "class", name = className(), spent = 0, nodes = {} }
+    local specName, specIcon = specLook()
+    local specT = { kind = "spec", name = specName or (L["Specialization"] or "Specialization"), icon = specIcon, spent = 0, nodes = {} }
+    local boards = {}
+    if cut then
+        for _, n in ipairs(main) do
+            local t = n.x < cut and classT or specT
+            t.nodes[#t.nodes + 1] = n
+            t.spent = t.spent + n.rank
+            n.tree = t
+        end
+        if #classT.nodes > 0 then boards[#boards + 1] = classT end
+        if #specT.nodes > 0 then boards[#boards + 1] = specT end
+    else
+        local one = { kind = "talents", name = specName or className(), icon = specIcon, spent = 0, nodes = main }
+        for _, n in ipairs(main) do n.tree = one; one.spent = one.spent + n.rank end
+        if #one.nodes > 0 then boards[#boards + 1] = one end
+    end
+    -- Prefer the active hero tree; otherwise the first available. Picker nodes
+    -- sit on that board so choosing a hero tree stays next to its talents.
+    local heroOrder = {}
+    for _, t in pairs(heroes) do heroOrder[#heroOrder + 1] = t end
+    table.sort(heroOrder, function(a, b)
+        if a.active ~= b.active then return a.active end
+        return (a.name or "") < (b.name or "")
+    end)
+    local hero = heroOrder[1]
+    if hero then
+        for _, p in ipairs(picks) do
+            hero.nodes[#hero.nodes + 1] = p
+            p.tree = hero
+        end
+        for _, n in ipairs(hero.nodes) do n.tree = hero end
+        hero.kind = "hero"
+        boards[#boards + 1] = hero
+    elseif #picks > 0 then
+        local pickBoard = { kind = "hero", name = L["Hero talents"] or "Hero talents", spent = 0, nodes = picks }
+        for _, p in ipairs(picks) do p.tree = pickBoard end
+        boards[#boards + 1] = pickBoard
+    end
+    return boards
 end
 
 local function round(v) return math.floor(v + 0.5) end
@@ -212,7 +331,7 @@ function TD.Read(configID, opts)
             order[#order + 1] = t
         end
         table.sort(order, function(a, b) return a.order < b.order end)
-        local whole   -- used when the tree has no display groups
+        local flat = {}   -- Retail (no display groups): collect, then split
         for _, id in ipairs(call(C.GetTreeNodes, treeID) or {}) do
             local n = call(C.GetNodeInfo, configID, id)
             if type(n) == "table" and n.isVisible ~= false and type(n.posX) == "number" and type(n.posY) == "number" then
@@ -220,23 +339,28 @@ function TD.Read(configID, opts)
                 for _, g in ipairs(type(n.groupIDs) == "table" and n.groupIDs or {}) do
                     if mine[g] then t = mine[g] break end
                 end
-                if not t and #order == 0 then
-                    whole = whole or { name = "", spent = 0, nodes = {} }
-                    t = whole
-                end
+                local node = readNode(C, configID, id, n)
+                if pending[id] then node.staged = true end
+                out.byID[id] = node
                 if t then
-                    local node = readNode(C, configID, id, n)
-                    if pending[id] then node.staged = true end
                     node.tree = t
                     t.nodes[#t.nodes + 1] = node
                     t.spent = t.spent + node.rank
-                    out.byID[id] = node
+                elseif #order == 0 then
+                    flat[#flat + 1] = node
                 end
             end
         end
-        if whole then order[#order + 1] = whole end
-        for _, t in ipairs(order) do
-            if #t.nodes > 0 then out.trees[#out.trees + 1] = t; t.index = #out.trees; out.spent = out.spent + t.spent end
+        if #order > 0 then
+            for _, t in ipairs(order) do
+                if #t.nodes > 0 then out.trees[#out.trees + 1] = t; t.index = #out.trees; out.spent = out.spent + t.spent end
+            end
+        elseif #flat > 0 then
+            for _, t in ipairs(retailBoards(C, configID, flat)) do
+                out.trees[#out.trees + 1] = t
+                t.index = #out.trees
+                out.spent = out.spent + t.spent
+            end
         end
         local cur = call(C.GetTreeCurrencyInfo, configID, treeID, false)
         for i, c in ipairs(type(cur) == "table" and cur or {}) do
@@ -246,9 +370,8 @@ function TD.Read(configID, opts)
             end
         end
     end
-    -- Classic display groups (the three trees of a Forever-shaped class config
-    -- the Book still models) sit on a 600-unit 4x7 grid. Retail class, spec and
-    -- hero trees have no display groups: the step is measured and the board grows.
+    -- Classic display groups (Forever) sit on a 600-unit 4x7 grid. Retail class,
+    -- spec and hero boards measure their own spacing and grow with the tree.
     local classic = false
     for _, t in ipairs(out.trees) do
         if t.groupID then classic = true break end

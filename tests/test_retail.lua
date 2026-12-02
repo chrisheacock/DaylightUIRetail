@@ -69,13 +69,75 @@ T.test("talents: the tree's own spacing is measured instead of a fixed classic g
     }
     local ok, err = pcall(function()
         local d = DUI.Book.TalentData.Read()
-        T.eq(#d.trees, 1, "one tree when the client has no classic display groups")
+        T.eq(#d.trees, 1, "one board when there's no clear class/spec gap")
         T.eq(#d.trees[1].nodes, 2, "a node far off a classic tile still fits")
         T.eq(d.trees[1].nodes[1].col, 0)
         T.eq(d.trees[1].nodes[2].col, 1)
     end)
     _G.C_Traits, _G.C_ClassTalents, _G.C_Spell = nil, nil, nil
     if not ok then error(err, 0) end
+end)
+
+T.test("talents: Midnight class and spec boards split on the largest X gap", function()
+    local DUI = stub.Load()
+    _G.GetSpecialization = function() return 2 end
+    _G.GetSpecializationInfo = function() return 72, "Fury", "", 132347 end
+    _G.C_ClassTalents = { GetActiveConfigID = function() return 5 end }
+    _G.C_Spell = { GetSpellName = function(id) return "Talent " .. id end, GetSpellTexture = function() return 1, 1 end }
+    -- Four class columns at 0..3000, then a wide gap, then four spec columns at 10000..
+    local nodes = {
+        { id = 1, x = 0, y = 0 }, { id = 2, x = 1000, y = 0 }, { id = 3, x = 2000, y = 0 }, { id = 4, x = 3000, y = 0 },
+        { id = 5, x = 10000, y = 0 }, { id = 6, x = 11000, y = 0 }, { id = 7, x = 12000, y = 0 }, { id = 8, x = 13000, y = 0 },
+        { id = 9, x = 2000, y = 5000, subTreeID = 60, subTreeActive = true }, -- hero
+        { id = 10, x = 3000, y = 5000, subTreeID = 60, subTreeActive = true },
+    }
+    _G.C_Traits = {
+        GetConfigInfo = function() return { treeIDs = { 9 } } end,
+        GetStagedChanges = function() return {}, {}, {} end,
+        GetTreeNodes = function()
+            local ids = {}
+            for _, n in ipairs(nodes) do ids[#ids + 1] = n.id end
+            return ids
+        end,
+        GetNodeInfo = function(_, id)
+            for _, n in ipairs(nodes) do
+                if n.id == id then
+                    return { posX = n.x, posY = n.y, isVisible = true, entryIDs = { 100 + id },
+                        ranksPurchased = 0, maxRanks = 1, activeRank = 0, canPurchaseRank = true,
+                        meetsEdgeRequirements = true, visibleEdges = {}, conditionIDs = {}, groupIDs = {},
+                        subTreeID = n.subTreeID, subTreeActive = n.subTreeActive }
+                end
+            end
+        end,
+        GetEntryInfo = function() return { definitionID = 1 } end,
+        GetDefinitionInfo = function() return { spellID = 1 } end,
+        GetSubTreeInfo = function(_, id) return { ID = id, name = "Slayer", isActive = true, subTreeSelectionNodeIDs = {}, posX = 2500, posY = 5000 } end,
+        GetTreeCurrencyInfo = function() return { { quantity = 2, traitCurrencyID = 1 } } end,
+    }
+    local ok, err = pcall(function()
+        local d = DUI.Book.TalentData.Read()
+        T.eq(#d.trees, 3, "class, spec, hero")
+        T.eq(d.trees[1].kind, "class")
+        T.eq(#d.trees[1].nodes, 4)
+        T.eq(d.trees[2].kind, "spec")
+        T.eq(d.trees[2].name, "Fury")
+        T.eq(#d.trees[2].nodes, 4)
+        T.eq(d.trees[3].kind, "hero")
+        T.eq(d.trees[3].name, "Slayer")
+        T.eq(#d.trees[3].nodes, 2)
+        T.eq(DUI.Book.TalentData.ClassSpecCut({ 0, 1000, 2000, 3000, 10000, 11000, 12000, 13000 }) > 3000, true)
+    end)
+    _G.C_Traits, _G.C_ClassTalents, _G.C_Spell = nil, nil, nil
+    _G.GetSpecialization, _G.GetSpecializationInfo = nil, nil
+    if not ok then error(err, 0) end
+end)
+
+T.test("version: Retail fork is 0.2.4 after the talents rework", function()
+    local DUI = stub.Load()
+    T.eq(DUI.Notes.Latest(), "0.2.4")
+    local f = assert(io.open("DaylightUI.toc", "r"))
+    local toc = f:read("*a"); f:close()
+    T.eq(string.match(toc, "## Version:%s*(%S+)"), "0.2.4")
 end)
 
 T.test("pet happiness: options stay hidden without the classic happiness API", function()
@@ -159,12 +221,9 @@ T.test("info panel: Soul Shards prefer the warlock power type", function()
     _G.Enum.PowerType = nil
 end)
 
-T.test("version: Retail fork is 0.2.3 after the bags hand-over fix", function()
+T.test("version: Retail fork stayed on 0.x through 0.2.3", function()
     local DUI = stub.Load()
-    T.eq(DUI.Notes.Latest(), "0.2.3")
-    local f = assert(io.open("DaylightUI.toc", "r"))
-    local toc = f:read("*a"); f:close()
-    T.eq(string.match(toc, "## Version:%s*(%S+)"), "0.2.3")
+    T.truthy(DUI.Notes.Latest():find("^0%."))
 end)
 
 T.test("skins: Zygor Guides and AutoBar switches are registered", function()

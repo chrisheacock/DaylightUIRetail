@@ -1,9 +1,21 @@
+# DaylightUI 0.2.4
+
+Retail talents window rebuilt for Midnight class, specialization and hero trees with loadouts.
+
+## New
+- Talents: Class, specialization and hero talent boards instead of Forever's three specialization trees
+- Talents: Named loadouts for the current spec (load, save, new, rename, delete) plus talent-string copy and paste
+- Talents: Choice and hero-tree picks open a menu the way the game's talent frame does
+
+## Changed
+- Talents: Wider talents window for Midnight trees; Forever dual-spec tabs stay gated off on Retail
+
 # DaylightUI 0.2.3
 
-Vendor sell, bank deposit, mail and trade right-clicks on bag items use the same secure path as plain use on Retail Midnight.
+Bag right-clicks at vendors, banks, mail and trade stay on the secure path on Retail Midnight.
 
 ## Fixed
-- Bags: Right-click sell / deposit / attach (vendor, bank, mail, trade, AH) no longer falls back to the tainted slot click that Midnight blocks; Retail keeps the secure /use overlay for those hand-overs too
+- Bags: Selling, depositing and attaching from a bag right-click no longer falls back to the tainted slot click Midnight blocks; Retail keeps the secure /use overlay for those hand-overs too
 
 # DaylightUI 0.2.2
 
