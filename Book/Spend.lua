@@ -2,12 +2,15 @@
 -- frame uses (Blizzard_SharedTalentFrame.lua, Blizzard_ClassTalentsFrame.lua).
 -- Click stages a rank with PurchaseRank. Right-click refunds a staged rank,
 -- and Shift also clears dependents, like ClassTalentUtil.ShouldRefundClearEdges.
--- Undo calls RollbackConfig. Apply calls C_ClassTalents.CommitConfig(nil).
+-- Choice / hero-pick nodes open a menu and call SetSelection. Undo calls
+-- RollbackConfig. Apply calls C_ClassTalents.CommitConfig(nil).
+--
+-- On Retail the live config is always the active one (loadouts stage into it).
+-- Forever dual-spec "view the other set" locking is kept for that client only.
 --
 -- All permission checks come from the game, never from tier math done here:
 -- canPurchaseRank / canRefundRank, GetNodeCost against the tree's currency,
--- whether the shown set is the active one, whether a commit is pending, and
--- CanChangeTalents for Apply (its error explains a disabled Apply button).
+-- whether a commit is pending, and CanChangeTalents for Apply.
 
 local _, DUI = ...
 DUI.Book = DUI.Book or {}   -- the book window's own namespace
@@ -27,13 +30,17 @@ end
 
 local function traits() return type(C_Traits) == "table" and C_Traits or nil end
 
--- The talent set on screen and its config.
+-- The talent set on screen and its config. Retail loadouts stage into this
+-- same live config (TalentData falls through to GetActiveConfigID when there
+-- is no Forever combat-config-per-group).
 function Spend.Group() return (ns.Talents and ns.Talents.group) or ns.TalentData.ActiveGroup() end
 function Spend.Config() return ns.TalentData.ConfigID(Spend.Group()) end
 
--- True when the shown set isn't the active one, or an Apply is pending.
+-- True when spending is blocked: Apply pending, or (Forever) viewing the
+-- inactive dual-spec set.
 function Spend.Locked()
     if Spend.committing then return true end
+    if DUI.Client.Retail() then return false end
     return Spend.Group() ~= ns.TalentData.ActiveGroup()
 end
 
@@ -58,16 +65,49 @@ function Spend.CanRefund(node)
     return node ~= nil and not Spend.Locked() and node.canRefund or false
 end
 
--- Buy and Refund return true when the game accepted the change.
-function Spend.Buy(node, data)
+local function choiceNames(configID, node)
+    local C = traits()
+    local keys, values = {}, {}
+    for _, entryID in ipairs(node.choices) do
+        local e = call(C.GetEntryInfo, configID, entryID)
+        local sub = type(e) == "table" and type(e.subTreeID) == "number" and e.subTreeID or nil
+        local name
+        if sub and C.GetSubTreeInfo then
+            local info = call(C.GetSubTreeInfo, configID, sub)
+            name = type(info) == "table" and info.name or nil
+        end
+        if type(name) ~= "string" or name == "" then
+            local def = type(e) == "table" and e.definitionID and call(C.GetDefinitionInfo, e.definitionID)
+            name = type(def) == "table" and (def.overrideName or (def.spellID and type(C_Spell) == "table" and call(C_Spell.GetSpellName, def.spellID)))
+        end
+        keys[#keys + 1] = entryID
+        values[entryID] = type(name) == "string" and name ~= "" and name or tostring(entryID)
+    end
+    return keys, values
+end
+
+-- Buy returns true when the game accepted the change, or "asked" when a
+-- choice / hero-pick menu was opened (its pick calls SetSelection).
+function Spend.Buy(node, data, owner)
     if not Spend.CanBuy(node, data) then return false end
-    local C, configID = traits(), Spend.Config()
+    local C, configID = traits(), (data and data.configID) or Spend.Config()
+    if node.choices and not node.chosen then
+        local keys, values = choiceNames(configID, node)
+        DUI.Widgets.OpenMenu(owner, keys, values, nil, function(entryID)
+            if call(C.SetSelection, configID, node.id, entryID) == true then
+                if DUI.Sound then DUI.Sound.Play("spend") end
+                if ns.Talents then ns.Talents.Soon() end
+            end
+        end, nil, { atCursor = true })
+        return "asked"
+    end
     return call(C.PurchaseRank, configID, node.id) == true
 end
 
 function Spend.Refund(node)
     if not Spend.CanRefund(node) then return false end
     local C, configID = traits(), Spend.Config()
+    if node.choices and node.rank <= 1 then return call(C.SetSelection, configID, node.id, nil) == true end
     local clear = type(IsShiftKeyDown) == "function" and IsShiftKeyDown() and true or false
     return call(C.RefundRank, configID, node.id, clear) == true
 end
@@ -128,7 +168,9 @@ function Spend.Finished(ok)
 end
 
 -- Switch talent sets, like the game's Activate button. This starts a cast.
+-- Forever dual-spec only; Retail uses Loadouts.Load.
 function Spend.Activate(group)
+    if DUI.Client.Retail() then return false end
     local S = C_SpecializationInfo
     if type(S) ~= "table" or group == ns.TalentData.ActiveGroup() then return false end
     if InCombatLockdown() then return false end
@@ -166,4 +208,3 @@ function Spend.Init()
         Spend.activating = nil
     end)
 end
-

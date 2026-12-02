@@ -1,8 +1,9 @@
--- Talents page: the class's three trees side by side, built from TalentData
--- with the game's arrows, ranks and rules. Each tree has a header (icon,
--- name, points spent) over its grid. The top row has the talent set tabs and
--- search; the footer shows points left, the per-tree split, and Apply/Undo,
--- or Activate for an inactive set.
+-- Talents page: trees side by side from TalentData, with the game's arrows,
+-- ranks and rules. Each tree has a header (icon, name, points spent) over its
+-- grid. On Retail (Midnight) the boards are Class | Spec | Hero and the top
+-- row is loadouts + search. Forever still uses three display-group trees and
+-- dual-spec tabs. The footer shows points left, the per-tree split, and
+-- Apply/Undo (or Activate for an inactive Forever set).
 --
 -- Spending goes through Spend, which uses the game's staging. Click buys a
 -- rank, right-click refunds a staged one, and a refused click shakes the
@@ -765,7 +766,7 @@ function Talents.Animate(page, data)
 end
 
 -- ---------------------------------------------------------------------
--- Talent set tabs (Primary / Secondary)
+-- Forever talent set tabs (Primary / Secondary). Retail uses Loadouts.
 -- ---------------------------------------------------------------------
 
 local function makeSet(page, i)
@@ -791,6 +792,11 @@ local function makeSet(page, i)
 end
 
 local function paintSets(page)
+    if DUI.Client.Retail() then
+        if page.sets then for _, b in ipairs(page.sets) do b:Hide() end end
+        if ns.Loadouts then ns.Loadouts.Paint() end
+        return
+    end
     local TD = ns.TalentData
     local active, count = TD.ActiveGroup(), TD.NumGroups()
     local shown = Talents.group or active
@@ -805,11 +811,13 @@ local function paintSets(page)
         x = x + b:GetWidth() + 10
         b.dot:SetShown(count > 1 and i == active)
         b.Pick(i == shown, true)
+        b:Show()
     end
 end
 
--- View a set; nil means the active one.
+-- View a Forever set; nil means the active one. No-op on Retail.
 function Talents.ShowSet(group)
+    if DUI.Client.Retail() then return end
     if group == ns.TalentData.ActiveGroup() then group = nil end
     if Talents.group == group then return end
     Talents.group = group
@@ -817,7 +825,7 @@ function Talents.ShowSet(group)
 end
 
 -- ---------------------------------------------------------------------
--- Footer buttons: Apply and Undo, or Activate
+-- Footer buttons: Apply and Undo, or Activate (Forever inactive set)
 -- ---------------------------------------------------------------------
 
 function Talents.Undo()
@@ -833,7 +841,7 @@ function Talents.Buttons(page)
     local Spend, TD = ns.Spend, ns.TalentData
     local bar = page.actions
     local shown = Talents.group or TD.ActiveGroup()
-    if shown ~= TD.ActiveGroup() then
+    if not DUI.Client.Retail() and shown ~= TD.ActiveGroup() then
         -- Like the game's button, never off while the switch casts: moving cuts
         -- the cast short with no event, and the next click has to go through.
         local busy = InCombatLockdown()
@@ -909,7 +917,12 @@ function Talents.Build(page)
     box:SetWidth(150)
     box:SetPoint("TOPRIGHT", page, "TOPRIGHT", -Talents.EDGE, -8)
     page.search = box
-    page.sets = { makeSet(page, 1), makeSet(page, 2) }
+    if DUI.Client.Retail() then
+        page.sets = {}
+        if ns.Loadouts then ns.Loadouts.Build(page) end
+    else
+        page.sets = { makeSet(page, 1), makeSet(page, 2) }
+    end
     ns.Builds.Build(page)
     page.trees = {}
     -- Footer: points left and the per-tree split on the left, Apply and
@@ -985,10 +998,12 @@ end
 
 function Talents.Fill(page)
     local TD = ns.TalentData
-    -- Reset if the viewed set no longer exists or became the active one.
-    if Talents.group and (Talents.group > TD.NumGroups() or Talents.group == TD.ActiveGroup()) then Talents.group = nil end
+    -- Reset if the viewed Forever set no longer exists or became the active one.
+    if not DUI.Client.Retail() and Talents.group and (Talents.group > TD.NumGroups() or Talents.group == TD.ActiveGroup()) then
+        Talents.group = nil
+    end
     paintSets(page)
-    local configID = TD.ConfigID(Talents.group)
+    local configID = DUI.Client.Retail() and ns.Spend.Config() or TD.ConfigID(Talents.group)
     local data = configID and TD.Read(configID) or nil
     Talents.data = data
     local foot = page.foot
@@ -997,7 +1012,8 @@ function Talents.Fill(page)
         for _, box in ipairs(page.trees) do box:Hide() end
         foot:Hide()
         page.search:Hide()
-        page.builds:Hide()
+        if page.builds then page.builds:Hide() end
+        if page.loadouts then page.loadouts:Hide() end
         page.note:SetText(Talents.group and L["This set hasn't been used yet. Activate it to spend its points."]
             or L["Talents aren't available yet."])
         page.note:Show()
@@ -1008,7 +1024,8 @@ function Talents.Fill(page)
     page.note:Hide()
     foot:Show()
     page.search:Show()
-    page.builds:Show()
+    if page.loadouts then page.loadouts:Show() end
+    if page.builds and not DUI.Client.Retail() then page.builds:Show() end
     page.actions.frame:Show()
     Talents.Layout(page, data, ns.Window.PageSize("talents"))
     -- Count to the new value, with a bump when points go up (level up, reset).
@@ -1082,7 +1099,11 @@ end
 
 -- Pieces in the order they animate in when the page opens.
 function Talents.Pieces(page)
-    local out = { page.sets[1], page.sets[2], page.builds, page.search }
+    local out = {}
+    if page.loadouts then out[#out + 1] = page.loadouts end
+    if page.sets then for _, s in ipairs(page.sets) do out[#out + 1] = s end end
+    if page.builds and page.builds:IsShown() then out[#out + 1] = page.builds end
+    out[#out + 1] = page.search
     for _, box in ipairs(page.trees) do if box:IsShown() then out[#out + 1] = box end end
     out[#out + 1] = page.foot
     out[#out + 1] = page.actions.frame
@@ -1092,7 +1113,8 @@ end
 -- ---------------------------------------------------------------------
 -- A controller: the game's talent buttons (SetUpTalentsGamepad in
 -- Blizzard_PlayerSpellsFrame.lua). A adds a point, Y takes one back and held
--- undoes every change, X held applies them, LB and RB step the talent sets.
+-- undoes every change, X held applies them, LB and RB step loadouts (Retail)
+-- or talent sets (Forever).
 -- ---------------------------------------------------------------------
 
 local function padNode(b)
@@ -1101,15 +1123,19 @@ local function padNode(b)
     return b.node
 end
 
-local function viewingActive() return (Talents.group or ns.TalentData.ActiveGroup()) == ns.TalentData.ActiveGroup() end
+local function viewingActive()
+    if DUI.Client.Retail() then return true end
+    return (Talents.group or ns.TalentData.ActiveGroup()) == ns.TalentData.ActiveGroup()
+end
 
 function Talents.PadSelect(b)
     if padNode(b) and viewingActive() then return GAMEPAD_TALENT_ADD_POINT or L["Add point"] end
     return nil
 end
 
--- The talent sets, when there's a second one to switch to.
+-- Loadouts (Retail) or talent sets (Forever), when there's more than one.
 function Talents.PadTabs()
+    if DUI.Client.Retail() and ns.Loadouts then return ns.Loadouts.PadTabs() end
     local page = Talents.page
     local out, at = {}, nil
     if not (page and page.sets) or ns.TalentData.NumGroups() < 2 then return out end
@@ -1137,7 +1163,7 @@ function Talents.PadKeys(on)
           end,
           hold = { label = L["Undo"], when = function() return Spend().HasChanges() end, run = Talents.Undo } },
         { key = "X", label = TALENT_SPEC_ACTIVATE or L["Activate"],
-          when = function() return on() and not viewingActive() and not InCombatLockdown() end,
+          when = function() return on() and not DUI.Client.Retail() and not viewingActive() and not InCombatLockdown() end,
           run = Talents.Activate },
         { key = "X", when = function() return on() and viewingActive() and Spend().HasChanges() end,
           hold = { label = TALENT_FRAME_APPLY_BUTTON_TEXT or L["Apply"],

@@ -99,6 +99,7 @@ return {
     pcalls = {
         ["API.lua"] = 8,
         ["Book/Builds.lua"] = 1,
+        ["Book/Loadouts.lua"] = 1,
         ["Book/LoadoutString.lua"] = 1,
         ["Book/Spells.lua"] = 1,
         ["Book/Spend.lua"] = 1,

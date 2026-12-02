@@ -13,7 +13,7 @@
 ## Category: DaylightUI
 ## X-Curse-Project-ID: 1712997
 ## X-Wago-ID: n6VYLONd
-## Version: 0.2.3
+## Version: 0.2.4
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## SavedVariables: DaylightUIDB
 ## AddonCompartmentFunc: DaylightUI_OpenOptions
@@ -150,6 +150,7 @@ Book\Arrows.lua
 Book\Spend.lua
 Book\Talents.lua
 Book\LoadoutString.lua
+Book\Loadouts.lua
 Book\Builds.lua
 Book\SpellData.lua
 Book\Cast.lua

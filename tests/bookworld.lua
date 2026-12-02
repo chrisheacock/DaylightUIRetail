@@ -378,7 +378,9 @@ local function nodeInfo(tree, node)
     return {
         ID = node.id, posX = node.x, posY = node.y, type = 0, flags = 0,
         ranksPurchased = rank, activeRank = BW.state.activeFollows and rank or rank - (node.staged or 0), currentRank = rank, maxRanks = node.max,
-        canPurchaseRank = avail and rank < node.max, canRefundRank = (node.staged or 0) > 0,
+        -- Retail Midnight refunds applied ranks; Forever only staged ones.
+        canPurchaseRank = avail and rank < node.max,
+        canRefundRank = (node.staged or 0) > 0 or (DaylightUI and DaylightUI.Client and DaylightUI.Client.Retail() and rank > 0),
         isAvailable = condMet(tree, node), isVisible = node.hidden ~= true, meetsEdgeRequirements = edgesMet(tree, node),
         groupIDs = { node.group + 3, 12826, node.group }, conditionIDs = conds,
         entryIDs = { node.id + 24730 }, activeEntry = { entryID = node.id + 24730, rank = rank },
@@ -417,9 +419,11 @@ local function refund(configID, nodeID, clearEdges)
     record("RefundRank", configID, nodeID, clearEdges)
     local tree = treeOf(configID)
     local node = tree and BW.Node(nodeID, configID)
-    if not node or tree.committing or (node.staged or 0) < 1 then return false end
+    if not node or tree.committing then return false end
+    local retail = DaylightUI and DaylightUI.Client and DaylightUI.Client.Retail()
+    if (node.staged or 0) < 1 and not (retail and (node.rank or 0) > 0) then return false end
     node.rank = node.rank - 1
-    node.staged = node.staged - 1
+    if (node.staged or 0) > 0 then node.staged = node.staged - 1 end
     tree.left = tree.left + 1
     changed(node)
     return true
