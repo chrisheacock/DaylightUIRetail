@@ -11,7 +11,7 @@
 ## Notes-deDE: Die Aktionsleisten des Spiels im DaylightUI-Stil: gerahmte Tasten, eine mittige Anordnung mit verblassenden Seitenrastern, im Entsperrmodus verschiebbar.
 ## Author: Daylight
 ## Category: DaylightUI
-## Version: 0.1.0
+## Version: 0.2.0
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## Dependencies: DaylightUI
 
@@ -29,6 +29,7 @@ RankUp.lua
 Keys.lua
 Small.lua
 PadSkin.lua
+TotemSets.lua
 Bars.lua
 Cooldowns.lua
 BuffBars.lua
@@ -37,6 +38,7 @@ CdmTether.lua
 CdmSpells.lua
 CdmCustom.lua
 CdmEffects.lua
+CdmWindow.lua
 CdmRows.lua
 CdmOwn.lua
 CdmAuras.lua

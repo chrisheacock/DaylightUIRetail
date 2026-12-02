@@ -163,10 +163,22 @@ local function setup(opts)
                 function a:IsPlaying() return self.playing end
                 f[k] = a
             end
+            -- The store glow (Interface\Store\store-item-highlight, a soft blue
+            -- square): ContainerFrame.xml gives it no hidden flag, so it shows from
+            -- the start, and UpdateNewItem shows it instead of the new-item glow
+            -- while C_Container.IsBattlePayItem says so.
+            f.BattlepayItemTexture = f:CreateTexture()
+            f.BattlepayItemTexture:SetSize(64, 64)
             local rec = f.UpdateNewItem
             f.UpdateNewItem = function(self, ...)
                 rec(self, ...)
-                self.NewItemTexture:Show(); self.flash:Show()
+                local key = self:GetBagID() .. ":" .. self:GetID()
+                if world.battlepay and world.battlepay[key] then
+                    self.NewItemTexture:Hide(); self.BattlepayItemTexture:Show()
+                else
+                    self.BattlepayItemTexture:Hide(); self.NewItemTexture:Show()
+                end
+                self.flash:Show()
                 self.flashAnim:Play(); self.newitemglowAnim:Play()
             end
             -- No SplitStack here. The game sets it on every shift-click
@@ -283,4 +295,125 @@ T.test("bags on a controller: X on a wearable quest starter uses it, as the game
     stub.SecureClick(twin, "RightButton", false)
     T.deq(did, { "use 0 1" }, "used by bag and slot: the quest starts, nothing is equipped")
     _G.GamepadMode, _G.InputUtil, _G.SmartNavigation = nil, nil, nil
+end)
+
+-- Ticket: with the controller UI on, X did nothing on an item that only starts a
+-- quest (no use spell, can't be worn). The game's bag footer offers Use on it
+-- (ContainerFrame.lua: useAction when C_Item.IsUsableItem), and a right click
+-- starts the quest through UseContainerItem.
+T.test("bags on a controller: X on an item that starts a quest uses it", function()
+    local ns = login()
+    local did = sashWorld()
+    C_Item.IsEquippableItem = function() return false end
+    padOn()
+    local f = open(ns)
+    local slotButton = ns.Bags.buttons[0][1]
+    T.eq(ns.Window.PadUseLabel(f, slotButton), CONTEXT_ACTION_LABEL_USE or "Use", "X says Use, as the game's footer does")
+    local action = ns.Window.PadUseSecure(f, slotButton)
+    T.truthy(action, "X acts on it")
+    local twin = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
+    twin:SetAttribute("useOnKeyDown", false)
+    for k, v in pairs(action or {}) do twin:SetAttribute(k, v) end
+    stub.SecureClick(twin, "RightButton", false)
+    T.deq(did, { "use 0 1" }, "used by bag and slot: the quest starts")
+    -- A quest it started already: nothing to use.
+    C_Container.GetContainerItemQuestInfo = function() return { isQuestItem = true, questID = 800, isActive = true } end
+    T.isnil(ns.Window.PadUseLabel(f, slotButton), "a quest already taken: X says nothing")
+    _G.GamepadMode, _G.InputUtil, _G.SmartNavigation = nil, nil, nil
+end)
+
+-- Ticket: a hunter on a controller found no Feed Pet in the bag's More actions,
+-- which the game's own bag has for food the pet eats (ContainerFrame.lua
+-- Gamepad_FeedToPet). Feeding casts a spell, so A on that row must go through a
+-- secure button: the spell, then the food in that slot.
+T.test("bags on a controller: Y's menu feeds the pet the food under the D-pad", function()
+    local ns = login()
+    world.items[0][1].itemID = 117   -- Tough Jerky
+    local cast, used = {}, {}
+    local hand = false
+    local saved = { IsPlayerSpell = _G.IsPlayerSpell, UnitExists = _G.UnitExists, PetInfo = _G.C_PetInfo,
+                    usable = C_Spell.IsSpellUsable, can = _G.SpellCanTargetItem }
+    _G.IsPlayerSpell = function(id) return id == 6991 end
+    _G.UnitExists = function(u) return u == "pet" or u == "player" end
+    _G.C_PetInfo = { CanPetEatItem = function(id) return id == 117 end }
+    C_Spell.IsSpellUsable = function(id) return id == 6991, false end
+    stub.CastSpell = function(spell) cast[#cast + 1] = tonumber(spell); hand = true end
+    _G.SpellCanTargetItem = function() return hand end
+    C_Container.UseContainerItem = function(bag, slot) if hand then used[#used + 1] = bag .. ":" .. slot; hand = false end end
+    stub.FireEvent("SPELLS_CHANGED")
+
+    padOn()
+    local m = _G.GamepadMode.FrameControlsManager
+    function m:HandlePopupShown(frame)
+        local old = self.focused
+        if old and old.UnfocusGamepad then old:UnfocusGamepad() end
+        self:FrameShown(frame)
+    end
+    function m:HandlePopupHide(frame) self:FrameHidden(frame) end
+    local f = open(ns)
+    local W = DaylightUI.Widgets
+    local function feedRow()
+        for i = 1, 10 do
+            local r = W.MenuRow(i)
+            if r and r.key == "feed" then return r end
+        end
+    end
+    _G.SmartNavigation = { GetCurrentButton = function() return feedRow() end }
+    stub.secure = true
+    ns.Window.PadMore(ns.Bags.buttons[0][1])
+    local row = feedRow()
+    T.truthy(row, "a Feed Pet row for food the pet eats")
+    T.eq(row and row.text:GetText(), CONTEXT_ACTION_LABEL_FEED_TO_PET or "Feed Pet")
+    local a = stub.overrides.PAD1
+    T.truthy(a, "A is bound on the Feed Pet row")
+    if a then stub.SecureClick(_G[a.click], a.button or "LeftButton", false) end
+    T.deq(cast, { 6991 }, "Feed Pet is cast")
+    T.deq(used, { "0:1" }, "on the food in that slot")
+    T.falsy(W.menuOwner, "the menu closes")
+
+    -- Food the pet won't eat, or no pet: no row.
+    W.CloseMenu()
+    _G.C_PetInfo = { CanPetEatItem = function() return false end }
+    ns.Window.PadMore(ns.Bags.buttons[0][1])
+    T.isnil(feedRow(), "no row for food the pet won't eat")
+    W.CloseMenu()
+
+    stub.secure, stub.CastSpell = false, nil
+    _G.IsPlayerSpell, _G.UnitExists, _G.C_PetInfo = saved.IsPlayerSpell, saved.UnitExists, saved.PetInfo
+    C_Spell.IsSpellUsable, _G.SpellCanTargetItem = saved.usable, saved.can
+    _G.GamepadMode, _G.InputUtil, _G.SmartNavigation = nil, nil, nil
+end)
+
+-- Ticket: blue glows stayed in bag slots, empty ones too, after selling and
+-- moving things around. The blue is the game's store glow on its bag button
+-- (BattlepayItemTexture); Daylight UI hid the new-item glow but not this one.
+-- Whether the client still calls an emptied slot new isn't known, so the fake
+-- game keeps both flags after the item leaves: the worst case.
+local function glowing(btn)
+    local t = btn.BattlepayItemTexture
+    return t:IsShown() and (t:GetAlpha() or 1) > 0
+end
+
+T.test("bags: the game's blue store glow never shows on a slot, filled or emptied", function()
+    local ns = login()
+    world.battlepay = { ["0:1"] = true, ["0:3"] = true }
+    world.items[0][3] = { iconFileID = 103, stackCount = 1, quality = 1, hyperlink = "|Hitem:3|h" }
+    local f = open(ns)
+    ns.FillAll(); stub.RunTimers()
+    local a, b, empty
+    for _, s in ipairs(f.set.Slots()) do
+        local id = s.button:GetID()
+        if s.bag == 0 and id == 1 then a = s.button end
+        if s.bag == 0 and id == 3 then b = s.button end
+        if s.bag == 0 and id == 9 then empty = s.button end
+    end
+    T.falsy(glowing(a), "a store item gets no blue glow")
+    T.falsy(glowing(b))
+    T.falsy(glowing(empty), "nor a slot that never held anything")
+    -- Sold (or moved) while the bag is open: the slot empties, its flags stay.
+    world.items[0][3] = nil
+    ns.Window.Changed(f, { [0] = true })
+    stub.RunTimers()
+    T.falsy(glowing(b), "the emptied slot keeps no glow")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

@@ -80,8 +80,18 @@ Kinds.SPLIT = {
             system = { "pvp", "pet", "misc", "icons", "bnalert" } },
     [7] = {}, -- not a split, see Kinds.LEFT_OUT
     [8] = {}, -- not a split, see Kinds.EVERYTHING_LEAVES
+    [9] = {}, -- not a split: Battle.net whispers went under Whispers here, see Kinds.UNMERGED
+    [10] = {}, -- not a split, see Kinds.UNMERGED
 }
-Kinds.VERSION = 8
+Kinds.VERSION = 10
+
+-- Tab version 9 put Battle.net whispers under the Whispers switch; version 10
+-- gives them their own again, as the game's chat settings have (players kept a
+-- tab for each). A tab saved in between gets a Battle.net switch matching its
+-- Whispers (kind -> the kind it copies); a tab saved before still has its own.
+Kinds.UNMERGED = {
+    [10] = { bnet = "whisper" },
+}
 
 -- Kinds a saved tab stops showing at that tab version. Crafting reached every
 -- tab that showed everything, and loot tabs through the split above, so a busy
@@ -102,7 +112,8 @@ Kinds.EVERYTHING_LEAVES = {
 -- switch predates its split, so if it was saved off it stays off.
 function Kinds.Upgrade(tab)
     if type(tab) ~= "table" or (tab.v or 1) >= Kinds.VERSION then return end
-    for v = (tab.v or 1) + 1, Kinds.VERSION do
+    local from = tab.v or 1
+    for v = from + 1, Kinds.VERSION do
         if type(tab.kinds) == "table" then
             for old, more in pairs(Kinds.SPLIT[v]) do
                 if tab.kinds[old] then
@@ -125,6 +136,12 @@ function Kinds.Upgrade(tab)
             for _, k in ipairs(Kinds.EVERYTHING_LEAVES[v] or {}) do
                 tab.kinds = type(tab.kinds) == "table" and tab.kinds or {}
                 tab.kinds[k] = false
+            end
+        end
+        -- Only a tab saved while the two were one switch.
+        if from == v - 1 and type(tab.kinds) == "table" then
+            for kind, like in pairs(Kinds.UNMERGED[v] or {}) do
+                if tab.kinds[kind] == nil then tab.kinds[kind] = tab.kinds[like] end
             end
         end
     end

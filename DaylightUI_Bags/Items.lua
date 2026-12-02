@@ -119,8 +119,11 @@ Items.LOCK_SIZE = 11         -- lock mark, px
 Items.DOT_GLOW = 2.2        -- glow size, times the dot
 Items.DOT_GLOW_ALPHA = 0.3
 Items.DOT_PX = 6            -- new-item dot, centered on the slot's top left corner
+Items.DONE_SIZE = 11         -- check on a quest item no quest needs, px
 Items.KEEP_PX = 2           -- line under a kept slot (Keep.lua)
-Items.LOCK_ATLAS = "QuestSharing-Padlock"   -- the game's own padlock (from its action button level lock)
+Items.LOCK_ART = "ui-lock.png"   -- white art, tinted below
+Items.LOCK_COLOR = Style.ACCENT  -- the palette's soft warm gray, the same on every accent
+Items.LOCK_EDGE = 1              -- black outline, px at 1080p (Pixel.Art)
 Items.LEVEL_SIZE = Style.SIZE.tiny   -- gear item level, bottom left (same size as the character window's)
 Items.COOLDOWN_SIZE = Style.SIZE.body   -- the game's countdown text ("37m"), fits the smallest slot
 -- The game's art has its own fixed size, drawn for a 37 px slot. It never follows
@@ -155,10 +158,41 @@ local function font(fs, size) Style.DressText(fs, size) end
 -- What's in a bag slot (nil if empty or the game refused). Shared by the bag
 -- helpers (Stack, Swap, Junk) so cursor and combat checks live in one place.
 -- Saved copies (Saved.lua) are read from there.
-function Items.InfoAt(bag, slot)
+local function readInfo(bag, slot)
     if ns.Saved.Is(bag) then return ns.Saved.Info(bag, slot) end
     local ok, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
     return ok and info or nil
+end
+
+-- While a layout runs (Items.HoldInfo), each slot is read from the game once:
+-- grouping, the record of what each slot held and the stale-fill check all ask
+-- about the same slots, every read makes a new table in the game, and nothing in
+-- the bags can change before the layout ends. Kept for that frame only.
+local heldInfo, holding, heldAt = {}, 0, nil
+
+function Items.HoldInfo(on)
+    local now = GetTime()
+    if on then
+        -- A layout that broke off with an error last frame left the count up.
+        if heldAt ~= now then holding = 0; wipe(heldInfo); heldAt = now end
+        holding = holding + 1
+        return
+    end
+    holding = holding - 1
+    if holding <= 0 then holding = 0; wipe(heldInfo) end
+end
+
+function Items.InfoAt(bag, slot)
+    if holding > 0 and type(bag) == "number" and type(slot) == "number" and heldAt == GetTime() then
+        local key = bag * 1024 + slot
+        local v = heldInfo[key]
+        if v == nil then
+            v = readInfo(bag, slot) or false
+            heldInfo[key] = v
+        end
+        return v or nil
+    end
+    return readInfo(bag, slot)
 end
 
 -- A bag's free slots and family (what it can hold), like the game's
@@ -279,6 +313,17 @@ function Items.Cursor()
     if tryOn or (slotButton.dluiReadable and not selling) then ShowInspectCursor() end
 end
 
+-- The game's tooltip refreshes its owner every TOOLTIP_UPDATE_TIME (GameTooltip.lua
+-- GameTooltip_IsUpdateNeeded), and the slot's refresh puts the plain pointer back.
+-- So the pointer is set again only on the frame that refresh ran, when the
+-- tooltip's timer was just set back to the full period, not on every frame.
+-- A modifier pressed mid-hover (Ctrl to try on) sets it at once.
+local function refreshed(tip)
+    -- A tooltip without the game's timer refreshes its owner on every update.
+    local t = tip.updateTooltipTimer
+    return t == nil or t == (TOOLTIP_UPDATE_TIME or 0.2)
+end
+
 local function cursorOver(slotButton)
     -- Only the game's own bag button: an alt's saved item has no pointer of its own.
     if not slotButton.GetBagID then return end
@@ -286,7 +331,10 @@ local function cursorOver(slotButton)
     if not tooltipWatched and GameTooltip and GameTooltip.HookScript then
         tooltipWatched = true
         GameTooltip:HookScript("OnUpdate", function(tip)
-            if cursorSlot and tip:GetOwner() == cursorSlot then Items.Cursor() end
+            if cursorSlot and refreshed(tip) and tip:GetOwner() == cursorSlot then Items.Cursor() end
+        end)
+        DUI.RegisterEvent("MODIFIER_STATE_CHANGED", function()
+            if cursorSlot and GameTooltip:GetOwner() == cursorSlot then Items.Cursor() end
         end)
     end
     Items.Cursor()
@@ -472,6 +520,17 @@ function Items.Hover(btn, on, snap)
     end)
 end
 
+-- The game's new-item glows on a slot. Its store glow (BattlepayItemTexture, a
+-- blue square) starts out shown, and the game's UpdateNewItem shows it for a new
+-- store item. Blue squares were seen staying in emptied slots after selling.
+local GLOWS = { "flash", "NewItemTexture", "BattlepayItemTexture" }
+local function hideGlows(btn)
+    for _, key in ipairs(GLOWS) do
+        local t = btn[key]
+        if type(t) == "table" and t.Hide then t:Hide() end
+    end
+end
+
 -- Restyles a new button (once).
 function Items.Dress(btn)
     if dressed[btn] then return dressed[btn] end
@@ -483,6 +542,7 @@ function Items.Dress(btn)
     p.well:SetColorTexture(w[1], w[2], w[3], 1)
     p.well:Hide()
     hideGameArt(btn)
+    hideGlows(btn)
     -- Original size of each piece of the game's art (Items.ScaleArt).
     p.art = {}
     for _, key in ipairs(Items.GAME_SIZED) do
@@ -497,6 +557,12 @@ function Items.Dress(btn)
     local cd = btn.Cooldown or btn.cooldown
     local countdown = type(cd) == "table" and cd.GetCountdownFontString and cd:GetCountdownFontString()
     if countdown then font(countdown, Items.COOLDOWN_SIZE) end
+    -- The client writes the numbers itself, from the formatter it's given. With its
+    -- own, an hour's cooldown (a sleeping bag, the Hearthstone) read "1h" until it
+    -- was over; Daylight UI's duration format goes by the time left, as the aura
+    -- icons' does.
+    local clock = Style.DurationFormatter()
+    if clock and type(cd) == "table" and cd.SetCountdownFormatter then DUI.SafeCall(cd.SetCountdownFormatter, cd, clock) end
     p.shade = btn:CreateTexture(nil, "ARTWORK", nil, 3)
     p.shade:SetTexture(Items.SHADE)
     p.shade:SetVertexColor(0, 0, 0, Items.SHADE_ALPHA)
@@ -511,10 +577,27 @@ function Items.Dress(btn)
     p.set:Hide()
     -- Locked item (never sold or disenchanted): a small padlock top right, with the
     -- set mark next to it.
-    p.lock = btn:CreateTexture(nil, "OVERLAY", nil, 4)
-    p.lock:SetAtlas(Items.LOCK_ATLAS)
-    p.lock:SetDesaturated(true)
+    -- Its own layer above the ring's corner caps (the shell draws those ten
+    -- levels up), since the lock sits right on the slot's corner.
+    p.lockLayer = CreateFrame("Frame", nil, btn)
+    p.lockLayer:SetAllPoints(btn)
+    p.lockLayer:SetFrameLevel(btn:GetFrameLevel() + 12)
+    p.lock = p.lockLayer:CreateTexture(nil, "OVERLAY", nil, 4)
+    p.lock:SetTexture(DUI.MEDIA .. Items.LOCK_ART)
     p.lock:Hide()
+    -- The game's padlock art came out near black once tinted with a dark accent,
+    -- and an accent-colored one blended into the icon art: a light gray lock over
+    -- a solid black copy a little bigger reads on any icon.
+    p.lockShade = p.lockLayer:CreateTexture(nil, "OVERLAY", nil, 3)
+    p.lockShade:SetTexture(DUI.MEDIA .. Items.LOCK_ART)
+    p.lockShade:SetVertexColor(0, 0, 0, 1)
+    local c = Items.LOCK_COLOR
+    p.lock:SetVertexColor(c[1], c[2], c[3], 1)
+    p.lockShade:Hide()
+    -- A quest item no quest needs any more (QuestNeed.lua): a small check bottom left.
+    p.done = btn:CreateTexture(nil, "OVERLAY", nil, 4)
+    p.done:SetTexture(DUI.MEDIA .. "ui-check.png")
+    p.done:Hide()
     -- A slot Clean Up leaves alone (Keep.lua): an accent line along the bottom.
     p.keep = btn:CreateTexture(nil, "OVERLAY", nil, 2)
     p.keep:SetColorTexture(1, 1, 1, 1)
@@ -561,24 +644,30 @@ function Items.Dress(btn)
     local pushed = btn.GetPushedTexture and btn:GetPushedTexture()
     if pushed then pushed:SetColorTexture(0, 0, 0, 0.3) end
     -- Alt-right-click picks this item's group (the game does nothing with that
-    -- click on a bag item). A plain right click at the Auction House also puts
-    -- the item on the Sell tab of Daylight UI's auction window when it's open.
+    -- click on a bag item). A plain right click or an Alt-left-click at the
+    -- Auction House puts the item on the Sell tab of Daylight UI's auction
+    -- window; the auction addon decides which of the two its setting takes.
     btn:HookScript("OnClick", function(self, button)
-        if button ~= "RightButton" then return end
-        if IsAltKeyDown and IsAltKeyDown() and ns.Categories then
-            ns.Categories.Menu(self)
-        elseif DUI.AuctionHouseSell and not (IsModifierKeyDown and IsModifierKeyDown()) then
-            local bag, slot = bagAndSlotOf(self)
-            if type(bag) == "number" and type(slot) == "number" then DUI.AuctionHouseSell(bag, slot) end
+        local alt = IsAltKeyDown and IsAltKeyDown()
+        local other = (IsShiftKeyDown and IsShiftKeyDown()) or (IsControlKeyDown and IsControlKeyDown())
+        if button == "RightButton" and alt then
+            if ns.Categories then ns.Categories.Menu(self) end
+            return
         end
+        if not DUI.AuctionHouseSell or other then return end
+        local click = (button == "RightButton" and not alt and "right")
+            or (button == "LeftButton" and alt and "alt") or nil
+        if not click then return end
+        local bag, slot = bagAndSlotOf(self)
+        if type(bag) == "number" and type(slot) == "number" then DUI.AuctionHouseSell(bag, slot, click) end
     end)
     -- A locked item's slot takes no clicks at a vendor or while Disenchant is targeting.
     -- Looking at a new item clears its dot.
     -- Reaching for a slot mid-cleanup shows the real items first (Window.SortTouched).
     btn:HookScript("OnEnter", function(self)
-        Items.NoCompare(self)
         Items.Hover(self, true)
         cursorOver(self)
+        Items.RecheckIcon(self)
         -- Entered again through the secure use button over it (Items.UseOver):
         -- the pointer never left this slot, so the rest already ran.
         if enteringFromUseButton then return end
@@ -615,23 +704,6 @@ function Items.Dress(btn)
     if ns.Stack then ns.Stack.Hook(btn) end
     Items.Place(btn)
     return p
-end
-
--- With compareItems off, a bag item's tooltip stands alone: the game's slot
--- has just shown the worn item beside it (its "always compare" setting), so
--- that goes, and the flag keeps the 0.2 s refresh from bringing it back until
--- the tooltip hides. Holding Shift still compares, as in the game.
-function Items.NoCompare(btn)
-    if ns.Setting("compareItems") ~= false then return end
-    local tip = _G.GameTooltip
-    if type(tip) ~= "table" or tip:GetOwner() ~= btn then return end
-    if type(GameTooltip_SuppressAutomaticCompareItem) == "function" then
-        GameTooltip_SuppressAutomaticCompareItem(tip)
-    end
-    if IsModifiedClick and IsModifiedClick("COMPAREITEMS") then return end
-    if type(GameTooltip_HideShoppingTooltips) == "function" and type(tip.shoppingTooltips) == "table" then
-        GameTooltip_HideShoppingTooltips(tip)
-    end
 end
 
 -- Scales the game's art to this slot's size, keeping the shape and position it
@@ -699,16 +771,23 @@ function Items.Place(btn)
     p.level:ClearAllPoints()
     p.level:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", T + 1, T + 2)
     Style.InkText(p.level, "VALUE")
-    local m = Pixel.Px(btn, Items.SET_SIZE)
+    local m = Pixel.Art(btn, Items.SET_SIZE)
     p.set:ClearAllPoints()
     p.set:SetSize(m, m)
     p.set:SetPoint("TOPRIGHT", btn, "TOPRIGHT", -T - 1, -T - 1)
     p.setBeside = nil
-    local k = Pixel.Px(btn, Items.LOCK_SIZE)
+    local k = Pixel.Art(btn, Items.LOCK_SIZE)
     p.lock:ClearAllPoints()
     p.lock:SetSize(k, k)
-    p.lock:SetPoint("TOPRIGHT", btn, "TOPRIGHT", -T, -T)
-    local dot = Pixel.Px(btn, Items.DOT_PX)
+    local edge = Pixel.Art(btn, Items.LOCK_EDGE)
+    -- On the slot's corner, its outline flush with the slot's edge.
+    p.lock:SetPoint("TOPRIGHT", btn, "TOPRIGHT", -edge, -edge)
+    p.lockSize = k
+    p.lockLayer:SetFrameLevel(btn:GetFrameLevel() + 12)
+    p.lockShade:ClearAllPoints()
+    p.lockShade:SetPoint("TOPLEFT", p.lock, "TOPLEFT", -edge, edge)
+    p.lockShade:SetPoint("BOTTOMRIGHT", p.lock, "BOTTOMRIGHT", edge, -edge)
+    local dot = Pixel.Art(btn, Items.DOT_PX)
     p.newDot:ClearAllPoints()
     p.newDot:SetSize(dot, dot)
     p.newDot:SetPoint("CENTER", btn, "TOPLEFT", -2, 2)
@@ -716,6 +795,10 @@ function Items.Place(btn)
     p.newGlow:ClearAllPoints()
     p.newGlow:SetSize(glow, glow)
     p.newGlow:SetPoint("CENTER", p.newDot, "CENTER", 0, 0)
+    local d = Pixel.Art(btn, Items.DONE_SIZE)
+    p.done:ClearAllPoints()
+    p.done:SetSize(d, d)
+    p.done:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", T + 1, T + 1)
     p.keep:ClearAllPoints()
     p.keep:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", T, T)
     p.keep:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -T, T)
@@ -770,9 +853,10 @@ function Items.Paint(btn, hasItem, quality, itemID, bag)
     end
     local icon = btn.icon or btn.Icon
     local poor = hasItem and type(quality) == "number" and quality <= 0 and setting(btn, "greyPoor") == true
+    local faded = poor or (hasItem and btn.dluiQuestDone ~= nil)
     if icon then
-        icon:SetAlpha(not hasItem and 0 or poor and Items.POOR_ALPHA or 1)
-        if poor then icon:SetDesaturated(true) end
+        icon:SetAlpha(not hasItem and 0 or faded and Items.POOR_ALPHA or 1)
+        if faded then icon:SetDesaturated(true) end
     end
     p.shade:SetShown(hasItem and true or false)
     p.well:SetShown(not hasItem)
@@ -787,15 +871,21 @@ local shone = {}
 
 local seen = {}   -- bag:slot:item keys whose dot was cleared by a hover
 
+-- Whether the game flags a slot's item as new. A saved copy never is.
+function Items.IsNew(bag, slot)
+    if not (C_NewItems and C_NewItems.IsNewItem) or ns.Saved.Is(bag) then return false end
+    local ok, new = pcall(C_NewItems.IsNewItem, bag, slot)
+    return ok and new == true
+end
+
 function Items.NoteNew(btn, bag, slot, info)
     btn.dluiShine, btn.dluiNew = nil, nil
     local quality = info and info.quality
     local p = dressed[btn]
     if type(quality) == "number" and quality >= Items.SHINE_QUALITY and not ns.Saved.Is(bag) then
         local id = info.itemID or info.hyperlink
-        if id ~= nil and C_NewItems and C_NewItems.IsNewItem then
-            local ok, new = pcall(C_NewItems.IsNewItem, bag, slot)
-            if ok and new == true then
+        if id ~= nil then
+            if Items.IsNew(bag, slot) then
                 local key = bag .. ":" .. slot .. ":" .. tostring(id)
                 if not shone[key] then btn.dluiShine = key end
                 if not seen[key] then btn.dluiNew = key end
@@ -861,7 +951,7 @@ function Items.PaintCheap(btn, on)
     end
     if not p.cheapDot then return end
     if on then
-        local dot = Pixel.Px(btn, Items.DOT_PX)
+        local dot = Pixel.Art(btn, Items.DOT_PX)
         p.cheapDot:ClearAllPoints()
         p.cheapDot:SetSize(dot, dot)
         p.cheapDot:SetPoint("CENTER", btn, "BOTTOMLEFT", -2, -2)
@@ -974,8 +1064,46 @@ end
 Items.UNUSABLE = DUI.Npc.Shop.BAD_ICON
 Items.RECIPE = Enum and Enum.ItemClass and Enum.ItemClass.Recipe or 9
 local unusable = {}   -- link -> true / false
+local recipes = {}    -- link -> true for the recipes in unusable
 
-function Items.ForgetUsable() wipe(unusable) end
+-- What a change can turn: nil forgets every answer. "red" forgets only items
+-- read as unusable: a level, a skill point or a newly learned skill only ever
+-- makes things usable, so the rest keep their answer and no tooltip is read
+-- again for them. "recipes" also forgets every recipe (one just learned reads
+-- Already known on its other copies).
+function Items.ForgetUsable(what)
+    if what == nil then
+        wipe(unusable)
+        wipe(recipes)
+        return
+    end
+    for link, bad in pairs(unusable) do
+        if bad or (what == "recipes" and recipes[link]) then
+            unusable[link], recipes[link] = nil, nil
+        end
+    end
+end
+
+-- Whether a skill line or profession went since the last look (unlearning one
+-- can turn usable things red). True when it can't be told, so everything is
+-- read again as before.
+local lastSkills, lastProfs
+local function known(...)
+    local n = 0
+    for i = 1, select("#", ...) do
+        if select(i, ...) ~= nil then n = n + 1 end
+    end
+    return n
+end
+function Items.SkillsLost()
+    local api = C_SkillInfo
+    local count = type(api) == "table" and type(api.GetNumSkillLines) == "function" and api.GetNumSkillLines()
+    if type(count) ~= "number" then return true end
+    local profs = type(GetProfessions) == "function" and known(GetProfessions()) or 0
+    local lost = lastSkills == nil or count < lastSkills or profs < (lastProfs or 0)
+    lastSkills, lastProfs = count, profs
+    return lost
+end
 
 -- Red as the game writes it (RED_FONT_COLOR 1 / 0.125 / 0.125, read back rounded).
 -- nil when the color is secret (client restrictions), so unknown.
@@ -1057,11 +1185,13 @@ local function readUnusable(bag, slot, link)
     if classID == Items.RECIPE then
         -- A recipe's tooltip includes the crafted item's lines (its level in red too),
         -- so ask the game whether the recipe can be learned instead.
-        if not C_Item.IsUsableItem then return false end
+        if not C_Item.IsUsableItem then return false, true end
         local ok, usable = pcall(C_Item.IsUsableItem, link)
         if not ok or isSecret(usable) then return nil end
-        if not usable then return true end
-        return recipeSkillTooLow(bag, slot)
+        if not usable then return true, true end
+        local low = recipeSkillTooLow(bag, slot)
+        if low == nil then return nil end
+        return low, true
     end
     local equip = C_Item.IsEquippableItem and C_Item.IsEquippableItem(link)
     local spell = C_Item.GetItemSpell and C_Item.GetItemSpell(link)
@@ -1092,9 +1222,10 @@ function Items.Unusable(bag, slot, info)
     if type(link) ~= "string" or ns.Saved.Is(bag) then return false end
     local known = unusable[link]
     if known ~= nil then return known end
-    local ok, bad = pcall(readUnusable, bag, slot, link)
+    local ok, bad, recipe = pcall(readUnusable, bag, slot, link)
     if not ok or bad == nil then return nil end     -- unknown for now, asked again on the next fill
     unusable[link] = bad
+    recipes[link] = recipe or nil
     return bad
 end
 
@@ -1124,6 +1255,23 @@ function Items.Retint(btn, all)
         if classID ~= Items.RECIPE then return end
     end
     tintSlot(btn, bag, slot, info, info and (info.iconFileID or btn.dluiShown))
+end
+
+-- The check on a quest item no quest needs any more, in the accent; fades in
+-- when it newly appears on a slot already in view.
+function Items.PaintDone(btn)
+    local p = dressed[btn]
+    if not p then return end
+    local on = btn.dluiQuestDone ~= nil
+    if on then
+        local r, g, b = Style.Accent()
+        p.done:SetVertexColor(r, g, b, 1)
+    end
+    if on ~= p.done:IsShown() then
+        p.done:SetShown(on)
+        if on and p.doneSeen and btn:IsVisible() and DUI.Motion then DUI.Motion.Fade(p.done, 0, 1, DUI.Motion.FAST) end
+    end
+    p.doneSeen = true
 end
 
 -- Icon in the vendor red, or normal.
@@ -1177,14 +1325,14 @@ function Items.Details(btn, info, bag, slot)
     end
     p.set:SetShown(inSet)
     local locked = info ~= nil and ns.Categories ~= nil and ns.Categories.IsLocked(info.itemID)
-    if locked then
-        local r, g, b = Style.Accent()
-        p.lock:SetVertexColor(r, g, b, 1)
-    end
     if locked ~= p.lock:IsShown() then
         p.lock:SetShown(locked)
+        p.lockShade:SetShown(locked)
         -- Fade the lock in when it's newly set (not on a slot's first fill).
-        if locked and p.lockSeen and btn:IsVisible() and DUI.Motion then DUI.Motion.Fade(p.lock, 0, 1, DUI.Motion.FAST) end
+        if locked and p.lockSeen and btn:IsVisible() and DUI.Motion then
+            DUI.Motion.Fade(p.lock, 0, 1, DUI.Motion.FAST)
+            DUI.Motion.Fade(p.lockShade, 0, 1, DUI.Motion.FAST)
+        end
     end
     p.lockSeen = true
     local keptSlot = ns.Keep.Offered(btn, bag, slot) and ns.Keep.At(bag, slot) ~= nil
@@ -1196,7 +1344,7 @@ function Items.Details(btn, info, bag, slot)
     if inSet and locked ~= (p.setBeside == true) then
         local T = Items.Inset(btn)
         p.set:ClearAllPoints()
-        if locked then p.set:SetPoint("TOPRIGHT", p.lock, "TOPLEFT", -1, -1)
+        if locked then p.set:SetPoint("TOPRIGHT", btn, "TOPRIGHT", -T - 1 - (p.lockSize or 0), -T - 1)
         else p.set:SetPoint("TOPRIGHT", btn, "TOPRIGHT", -T - 1, -T - 1) end
         p.setBeside = locked or nil
     end
@@ -1234,15 +1382,113 @@ end
 -- Fills a slot from the game in the same order the game fills its own
 -- (ContainerFrameMixin:UpdateItems). Each call is guarded, so methods this
 -- client lacks are skipped.
+-- Slots holding an item whose picture hasn't arrived yet (button -> { id, left }).
+-- Seen in game on mail and on loot opened at once: the slot sat blank (hover
+-- still showed the item) until something moved it. The game is asked for the
+-- item, and ITEM_DATA_LOAD_RESULT fills the slot again (Items.Loaded). An item
+-- the client already knows gets no answer though, while its picture can still
+-- come a moment later, so a slot in view also checks again every ICON_RETRY
+-- seconds, ICON_TRIES times. Once the tries run out the slot stays on the list:
+-- the picture can come much later (a quest item looted with full bags sat blank
+-- for good after the tries), so an answer for its item, the slot being hovered,
+-- a new fill or its window opening still draw it, and the latter three try again.
+Items.ICON_RETRY = 0.5
+Items.ICON_TRIES = 20
+local iconWait = setmetatable({}, { __mode = "k" })
+local retryDue = false
+
+local function tooltipOwner()
+    return GameTooltip and GameTooltip:IsShown() and GameTooltip:GetOwner() or nil
+end
+
+local checkLater
+local function retrySoon()
+    if retryDue then return end
+    retryDue = true
+    C_Timer.After(Items.ICON_RETRY, checkLater)
+end
+
+-- The game says an item's data is in (ITEM_DATA_LOAD_RESULT, GET_ITEM_INFO_RECEIVED).
+-- A slot that still has no picture after its fill stays waiting, with no new
+-- request, so an answer never asks again.
+function Items.Loaded(itemID)
+    -- GET_ITEM_INFO_RECEIVED comes often (other addons ask for items too): skip it
+    -- at once when no slot waits.
+    if type(itemID) ~= "number" or next(iconWait) == nil then return end
+    local due = {}
+    for btn, w in pairs(iconWait) do
+        if w.id == itemID and btn:IsShown() then due[#due + 1] = btn end
+    end
+    for _, btn in ipairs(due) do Items.Fill(btn, tooltipOwner()) end
+end
+
+-- Fills each waiting slot in view whose picture can now be read (or whose item
+-- changed); one in view that still has none uses up a try. Hidden ones wait for
+-- their window to open (Items.CheckIcons from its OnShow). again: the slots get
+-- their tries back (an opening, a hover).
+local function checkIcons(fromTimer, again)
+    if fromTimer then retryDue = false end
+    local due = {}
+    for btn in pairs(iconWait) do
+        if btn:IsVisible() then due[#due + 1] = btn end
+    end
+    local more = false
+    for _, btn in ipairs(due) do
+        local w = iconWait[btn]
+        if w and again then w.left = Items.ICON_TRIES end
+        local holder = btn:GetParent()
+        local info = w and holder and Items.InfoAt(holder:GetID(), btn:GetID())
+        if w and (not info or info.itemID ~= w.id or Items.IconOf(info) ~= nil) then
+            Items.Fill(btn, tooltipOwner())
+        elseif w and w.left > 0 then
+            w.left = w.left - 1
+        end
+        w = iconWait[btn]
+        if w and w.left > 0 then more = true end
+    end
+    if more then retrySoon() end
+end
+checkLater = function() checkIcons(true) end
+function Items.CheckIcons() checkIcons(false, true) end
+
+-- The pointer on a slot still waiting for its picture: the tooltip loads the
+-- item, so look again now and for a while.
+function Items.RecheckIcon(btn)
+    if iconWait[btn] then checkIcons(false, true) end
+end
+
+local function waitForIcon(btn, info, shown)
+    local id = info and info.itemID
+    if shown ~= nil or type(id) ~= "number" or isSecret(id) then
+        iconWait[btn] = nil
+        return
+    end
+    local w = iconWait[btn]
+    if w and w.id == id then
+        -- Filled again with the picture still missing: try again for a while.
+        if w.left <= 0 then
+            w.left = Items.ICON_TRIES
+            retrySoon()
+        end
+        return
+    end
+    iconWait[btn] = { id = id, left = Items.ICON_TRIES }
+    if C_Item and type(C_Item.RequestLoadItemDataByID) == "function" then
+        DUI.SafeCall(C_Item.RequestLoadItemDataByID, id)
+    end
+    retrySoon()
+end
+
 function Items.Fill(btn, tooltipOwner)
     local holder = btn:GetParent()
     local bag, slot = holder and holder:GetID(), btn:GetID()
     local info = Items.InfoAt(bag, slot)
     local texture = info and info.iconFileID
     -- A slot can report an item with no icon yet (seen on a freshly looted pattern
-    -- in Forever) and still have none after the single wait below. Fall back to the
-    -- item's own icon, otherwise it stayed blank until the item moved.
+    -- in Forever). Fall back to the item's own icon; with none yet either, the
+    -- slot fills again once the item loads (waitForIcon).
     local shown = Items.IconOf(info)
+    if not ns.Saved.Is(bag) then waitForIcon(btn, info, shown) end
     local count = info and info.stackCount
     local locked = info and info.isLocked
     local quality = info and info.quality
@@ -1259,6 +1505,9 @@ function Items.Fill(btn, tooltipOwner)
     btn.dluiTexture, btn.dluiShown = texture, shown
     -- The item this slot shows on screen, so an eased layout can glide it from here.
     btn.dluiKey = info and (info.itemID or info.hyperlink) or nil
+    -- The game's new flag this fill saw, so a change of flags refills only the
+    -- slots it touched (Window.NewFlagsChanged).
+    btn.dluiNewFlag = info ~= nil and Items.IsNew(bag, slot) or nil
     btn.dluiReadable = readable or nil
     -- Never the button's SetHasItem, SetReadable or UpdateCooldown (it calls
     -- SetHasItem): run from here they leave hasItem and readable tainted on the
@@ -1280,14 +1529,19 @@ function Items.Fill(btn, tooltipOwner)
     run(SetItemButtonDesaturated, btn, locked)
     call(btn, "UpdateExtended")
     call(btn, "UpdateQuestItem", q.isQuestItem, q.questID, q.isActive)
+    -- A quest item no quest needs any more loses the game's quest border or "!"
+    -- (a done quest's starter still got the "!"), and Paint fades it.
+    local done = info ~= nil and ns.QuestNeed.At(bag, slot, info, quest)
+    btn.dluiQuestDone = done and info.itemID or nil
+    if done and type(btn.IconQuestTexture) == "table" and btn.IconQuestTexture.Hide then btn.IconQuestTexture:Hide() end
     call(btn, "UpdateNewItem", quality)
     -- No shimmer and no glow frame: stop the sweep and pulse the game just started and
-    -- hide its glow (white on common items, a second frame around the ring). New loot is
-    -- marked by the Recent group and the small new-item dot instead.
+    -- hide its glows (white on common items, a second frame around the ring; the store
+    -- item's blue square too). New loot is marked by the Recent group and the small
+    -- new-item dot instead.
     if type(btn.flashAnim) == "table" and btn.flashAnim.Stop then btn.flashAnim:Stop() end
     if type(btn.newitemglowAnim) == "table" and btn.newitemglowAnim.Stop then btn.newitemglowAnim:Stop() end
-    if type(btn.flash) == "table" and btn.flash.Hide then btn.flash:Hide() end
-    if type(btn.NewItemTexture) == "table" and btn.NewItemTexture.Hide then btn.NewItemTexture:Hide() end
+    hideGlows(btn)
     -- An item marked as junk by hand gets the game's junk coin like a gray one.
     local marked = info and ns.Categories.IsMarkedJunk(info.itemID)
     call(btn, "UpdateJunkItem", marked and 0 or quality, noValue)
@@ -1306,6 +1560,7 @@ function Items.Fill(btn, tooltipOwner)
     Items.Paint(btn, shown ~= nil, quality, info and info.itemID, bag)
     tintSlot(btn, bag, slot, info, shown)
     local pending = Items.Details(btn, info, bag, slot)
+    Items.PaintDone(btn)
     ns.Plugins.Paint(btn, info, bag, slot)   -- other addons' marks (Plugins.lua)
     ns.ItemTree.Paint(btn, info, bag)        -- ItemTree's keep, sell or use-now dot
     Items.Report(btn, bag, slot, info)
@@ -1376,13 +1631,22 @@ function Items.Fits(bag, slot, info, w, quest)
     if fits and w and w == ns.window and ns.Disenchant and ns.Disenchant.on then
         fits = ns.Disenchant.Takes(bag, slot, info)
     end
+    -- At the bank: what can't go into the bank shown dims, as the game's bags do.
+    if fits and info and w and w == ns.window and ns.Bank and ns.Bank.Refuses(bag, slot) then
+        fits = false
+    end
     return fits
 end
 
 -- The slot now holds something other than its last fill: the bag update arrived
--- before the item did (mail, loot).
+-- before the item did (mail, loot). The picture alone can't tell: an item that
+-- lands with no picture yet reads the same as the empty slot it fell into, so it
+-- was laid out but never filled, and stayed blank with its tooltip there. A slot
+-- filled before its picture came is out of date once the picture can be read.
 function Items.Outdated(btn, info)
-    return (info and info.iconFileID) ~= btn.dluiTexture
+    if (info and info.iconFileID) ~= btn.dluiTexture then return true end
+    if (info and (info.itemID or info.hyperlink) or nil) ~= btn.dluiKey then return true end
+    return info ~= nil and btn.dluiShown == nil and Items.IconOf(info) ~= nil
 end
 
 -- Only the locked look (an item picked up or put down). If outdated (only the
@@ -1394,6 +1658,20 @@ function Items.FillLocked(btn)
     run(SetItemButtonDesaturated, btn, info and info.isLocked)
     Items.Paint(btn, info ~= nil and (info.iconFileID or btn.dluiShown) ~= nil, info and info.quality, info and info.itemID, holder:GetID())
     if btn.dluiTwin and btn.dluiTwin:IsShown() then Items.FillLocked(btn.dluiTwin) end
+end
+
+-- The game's junk coin shows only while a vendor's window is open (its
+-- UpdateJunkItem reads MerchantFrame), so it's asked again when one opens or
+-- closes. A slot filled while the bag was shut kept no coin at the vendor.
+function Items.FillJunk(btn)
+    local holder = btn:GetParent()
+    local bag = holder and holder:GetID()
+    if type(bag) ~= "number" or ns.Saved.Is(bag) then return end
+    local info = Items.InfoAt(bag, btn:GetID())
+    if not info then return end
+    local marked = ns.Categories.IsMarkedJunk(info.itemID)
+    call(btn, "UpdateJunkItem", marked and 0 or info.quality, info.hasNoValue)
+    if btn.dluiTwin and btn.dluiTwin:IsShown() then Items.FillJunk(btn.dluiTwin) end
 end
 
 -- The cooldown sweep, and the dimmed icon of an item that can't be used yet, drawn

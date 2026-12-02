@@ -5,9 +5,14 @@ build on its frames: add healer features to the raid tiles, put a marker on name
 own window in the same shells, fonts and colors, or put your settings on Daylight UI's own options
 pages.
 
-Build on what's on this page: it keeps working from update to update. You (or your AI) may read
-any of Daylight UI's files to see how it works and which function to hook, but never copy its code,
-art or text into your addon: write your own.
+Matching Daylight UI's look is a choice, never a rule. A plugin can just as well give Daylight UI a
+look of its own, from one bar's fill up to every frame: see [Your own look](#your-own-look).
+
+Build on what's on this page: it keeps working from update to update. When nothing here does what
+you need, you may use Daylight UI's own functions and tables too
+([Daylight UI's internals](#daylight-uis-internals)), knowing those can change in any update. You
+(or your AI) may read any of Daylight UI's files to see how it works and what to call or hook, but
+never copy its code, art or text into your addon: write your own.
 
 Having an AI write the code? Read the next section first. The rest of the page is the full list
 of calls.
@@ -22,17 +27,21 @@ I'm writing a World of Warcraft addon for WoW Retail (Midnight, Interface 120105
 modern client (Midnight 12.x rules): secret values in combat and under addon restrictions, C_*
 namespaces. DaylightUI.Client.Retail() is true while Daylight UI is loaded.
 It builds on the Daylight UI addon, through DaylightUI.API. Rules:
-- Use the calls in Daylight UI's API.md (I'll paste it) first. Don't invent DaylightUI calls.
+- Use the calls in Daylight UI's API.md (I'll paste it) first. When none does what I want, you may
+  use Daylight UI's own functions and tables (DaylightUI.Style, DaylightUI:GetModule(name).ns...),
+  but tell me each one you used: they aren't promised and can change in any update. Never invent a
+  call that isn't in API.md or in Daylight UI's files.
 - You may read any of Daylight UI's files (the DaylightUI folder and every DaylightUI_ module
-  folder) to understand how it works and find the function to Paint over or hook. Never copy its
-  code, art or text into my addon: write the code yourself, in your own words.
-- Make windows and controls with API.Skin, API.Text, API.Button, API.Close, API.Switch, API.Input,
-  API.Bar and API.Menu, not the game's templates or hand-made textures.
-- Text colors from API.Colors() (VALUE, TEXT, LABEL, OFF, GOOD, WARN, BAD) or API.Accent(); text
-  sizes "tiny", "small", "body", "head", "title". No typed-in colors.
+  folder) to understand how it works and find the function to Paint over, call or hook. Never copy
+  its code, art or text into my addon: write the code yourself, in your own words.
+- If I want my addon to match Daylight UI's look: make windows and controls with API.Skin,
+  API.Text, API.Button, API.Close, API.Switch, API.Input, API.Bar and API.Menu; text colors from
+  API.Colors() (VALUE, TEXT, LABEL, OFF, GOOD, WARN, BAD) or API.Accent(); text sizes "tiny",
+  "small", "body", "head", "title". If I want a look of my own, draw it my way: that's allowed.
 - To restyle Daylight UI's frames use me.Paint(kind, fn, { owns = {...} }) and the parts it hands
-  over; to add things, draw on API.Attach(frame). Never move, resize, show or hide Daylight UI's
-  frames.
+  over; to add things, draw on API.Attach(frame); to change the look everywhere, me.Wrap Daylight
+  UI's Style functions. Don't move, resize, show or hide Daylight UI's frames themselves: its movers
+  place them, its fade owns their alpha, and many are protected in combat.
 - Health, threat and other combat values can be secret: never compare them, do math on them or use
   them in an if. Check with issecretvalue(x).
 - Never use hooksecurefunc on Daylight UI's frames or the game's frames' methods. To change one of
@@ -47,12 +56,12 @@ wrong" below).
 
 ```lua
 local API = DaylightUI.API
-print(API.major, API.minor)   -- 1, 15
+print(API.major, API.minor)   -- 1, 18
 ```
 
 - `minor` goes up when something is added. Old calls keep working.
 - `major` goes up only when something promised here changes or goes away.
-- Register as a plugin with the version you use: `needs = { 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
+- Register as a plugin with the version you use: `needs = { 1, 20 }` for shell styles, window motions, accents and sound sets (1.20), `{ 1, 19 }` for Paint on Daylight UI's windows, the game's skinned windows, aura icons, chat, the info panel, data texts, the XP bar and combat text (1.19), `{ 1, 18 }` for the window kit's pieces and the Auction House's `Shown`, `Last` and `Request` (1.18), `{ 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
   their cast bars (1.4), `{ 1, 3 }` for Paint, hooks, texts and settings (1.3), `{ 1, 2 }` for the vendor's tiles, the profession window and font rows (1.2),
   `{ 1, 1 }` for the rest. If the player's Daylight UI is too old, or a different major, your plugin
   stays off with one line in chat instead of an error.
@@ -170,6 +179,21 @@ UI's own settings with `me.AddDefaults("UnitFrames", { neonGlow = 0.5 })`.
 | `API.Switch(parent)` | An on/off switch. `sw.SetOn(true)`. |
 | `API.Input(parent, opts)` | A text or search box. `opts`: `search`, `hint`, `numeric`, `onChange = function(text) end`. |
 | `API.Menu(owner, keys, values, current, onPick, width, opts)` | A dropdown menu under `owner`. `keys` = the order, `values[key]` = the shown word, `onPick(key)`. `opts.atCursor = true` for a right-click menu. |
+| `API.Tab(parent, text, opts)` (1.18) | A text tab: tan at rest, light on hover, the accent when picked, an underline that grows from the middle. `b.Pick(on)`, `b.SetOff(on)`, `b.FitWidth(pad, min)`. You size, place and set `OnClick`. |
+| `API.TabLook(button, store, text, opts)` (1.18) | The same look on a button of your own: `text` is its font string, `store` a table to keep it on (`nil` = the button). You call `s.Paint(over)` on hover and `s.Pick(on, animate)`. `opts.under` puts the line right under the text. |
+| `API.Link(parent, size, opts)` (1.18) | A text link: quiet text that turns the accent on hover as an underline grows. `b.SetLabel(text)` sizes it; set `OnClick`. |
+| `API.Chip(parent, text)` (1.18) | A small rounded pill whose outline lights on hover and fills with the accent when picked: `b.SetOn(on)`, `b.FitWidth()`. |
+| `API.Icon(parent, file, size, color, layer)` (1.18) | One of Daylight UI's icons (`file` names a picture in its `Media` folder, `"gear-small.png"`), tinted `color` (`{ r, g, b }`, tan when left out). |
+| `API.IconButton(parent, file, tip, onClick, size, desc)` (1.18) | A bare icon as a button: tan at rest, the accent on hover, a small bump on a press, its name in a tooltip (`tip`: text or a function). `b.SetIcon(file)`, `b.SetOff(on)` (dimmed, the tooltip says why). |
+| `API.Money(parent, opts)` (1.18) | An amount of money to type: gold, silver and copper boxes, each with its coin. `c.Copper()` reads it, `c.Set(copper)` fills it, `c.Focus()`; Tab steps through. `opts.onEnter`, `opts.onEscape`. |
+| `API.ProgressBar(parent, height)` (1.18) | The rounded progress pill of Daylight UI's windows (a `StatusBar` from 0 to 1, in the player's bar texture). Color it with `API.BarAccent(bar, alpha)`. |
+| `API.Scroll(scrollFrame, opts)` (1.18) | The thin scroll pill beside a list: shows while it overflows, full while scrolling or hovered, the wheel glides. `bar.Update()` after you refill. `opts`: `x` (gap), `step` (pixels per notch), `wheel = false` (you handle the wheel and call `bar.Wheel(delta)`), `read`/`write` for a list that isn't a ScrollFrame. |
+| `API.Rule(parent, vertical)` (1.18) | A faint 1 px divider. You anchor it. |
+| `API.Light(texture, on, instant)` (1.18) | Eases a row's hover highlight in or out. Make the texture yourself, faint white (`SetColorTexture(1, 1, 1, 0.06)`); `instant` skips the ease, for a refill. |
+| `API.Grip(window, opts)` (1.18) | A resize grip in the bottom-right corner. `opts`: `min = { w, h }`, `set(w, h)` and `save(x, y)` to keep the size and spot, `resized(w, h, live)`, `reset()` (right-click). Not in a fight on a protected window. |
+| `API.PaintAccent(texture, alpha, orientation)` (1.18) | Fills a texture with the accent: its gradient when the player picked one, else the one color. `"VERTICAL"` runs dark at the bottom to light at the top. `API.LINE` is how tall the accent line along a window's top is. |
+| `API.CardColors()` (1.18) | The options window's surfaces, each `{ r, g, b, a }`: `window`, `sidebar`, `list`, `stage`, `card`, `cardEdge`, `cardLit`, `line`, `control`, `controlHover`, `track`. |
+| `API.Caster(spec)` (1.18) | A secure cast button that sits over a row of your window, so a click on the row casts (windows can't hold secure buttons and still open in a fight). `spec`: `name` (a global name, required), `above()` (your window), `enter(row)`, `leave(row)`, `drag(row)`, `drop(row)`, `post(row, button)`. From a row's `OnEnter`: `c.Over(row, { type1 = "spell", spell = id })`; `c.Hide()` when the window closes. It hides when a fight starts; in a fight a click casts nothing. |
 | `API.Accent()` | The player's accent color, `r, g, b`. Read it each time you paint; it can change. |
 | `API.Colors()` | The text colors, each `{ r, g, b }`: `TITLE`, `VALUE`, `TEXT`, `LABEL`, `OFF`, `GOOD`, `WARN`, `BAD`, `DAMAGE`, `MONEY`. |
 | `API.Font()` | The path of the player's font. |
@@ -182,6 +206,45 @@ To fit in, color text the way Daylight UI does: values `VALUE` (white), sentence
 white), labels `LABEL` (tan), unavailable things `OFF`. Use color only on the one or two words a
 glance needs: a number that matters in the accent, `GOOD`/`WARN`/`BAD` for done, low and out. Avoid
 plain gray.
+
+## Your own look
+
+All of the above is for plugins that want to blend in. A plugin with a look of its own is just as
+welcome: its own textures, fonts, colors and shapes, on its own windows or over Daylight UI's
+frames. From the smallest change to the biggest:
+
+- **One piece of one kind of frame:** `me.Paint` with `owns` ([Paint](#paint-your-look-on-daylight-uis-frames)).
+  Daylight UI stops coloring and texturing what you claim, and your function runs after each of its
+  paints.
+- **Pieces of your own on a frame:** draw them on `API.Attach(frame)`, in any look.
+- **Everything else Daylight UI draws (1.19):** its windows, the game's windows it dresses, buff and
+  debuff icons, the chat, the info panel and minimap, data texts, the XP bar and combat text are
+  all `me.Paint` kinds too ([Paint](#paint-your-look-on-daylight-uis-frames)).
+- **Unit frames shaped your way:** `me.AddFrameStyle` ([Frame styles](#frame-styles-18)), with your
+  own heights and pieces.
+- **Your own glow:** `me.AddGlowStyle` ([Glow styles](#glow-styles-19)).
+- **Every frame's border, corners and shadow (1.20):** `me.AddShellStyle`
+  ([Shell styles](#shell-styles-120)), picked by players in General.
+- **How windows open and close, the accent, the UI sounds (1.20):** `me.AddWindowMotion`,
+  `me.AddAccent`, `me.AddSoundSet` ([below](#window-motions-120)).
+- **Everything at once:** a shell style (above) covers every shell; when it can't do what you need,
+  every shell (border, band, shadow, background) Daylight UI puts on a frame
+  is laid out by `DaylightUI.Style.LayoutShell`, every text it makes comes from `Style.Text`, every
+  button from `DaylightUI.Widgets.Button`. Wrap them and your look reaches every frame, including
+  ones made later and every repaint after a settings change:
+
+```lua
+local me = DaylightUI.API.For("Brutal")
+me.Wrap(DaylightUI.Style, "LayoutShell", function(original, shell, ...)
+    original(shell, ...)              -- or skip it and draw the whole shell yourself
+    Brutal:Dress(shell, shell:GetParent())
+end)
+```
+
+Wrap at your file's load: Daylight UI loads first and builds most of its frames at login, after
+you. Frames already on screen pick it up at the next repaint (`DaylightUI.NotifyStyleChanged()`
+asks for one, run once the fight is over). These are Daylight UI's internals, not promised calls: read
+[Daylight UI's internals](#daylight-uis-internals) for what that means.
 
 ## Build on Daylight UI's frames
 
@@ -227,6 +290,30 @@ Since 1.13:
   the winner) paints it again and sends `FrameStyled`. The two sample cards on the Loot rolls options
   page come as previews. There are no cards while the player uses the game's own roll popups (the
   Loot rolls switch, or the controller UI).
+
+Since 1.17:
+
+- `"buffreminder"`: an icon in the missing-buffs row above the character. Its `unit` is the buff's
+  key: `"fortitude"`, `"wild"`, `"intellect"`, `"spirit"`, `"shadow"`, `"shout"`, a blessing
+  (`"might"`, `"wisdom"`, `"kings"`, `"salvation"`, `"light"`, `"sanctuary"`), the class buff
+  (`"innerfire"`, `"armor"`, `"aura"`, `"aspect"`, `"shield"`, `"demonarmor"`), `"weapon:main"`,
+  `"weapon:off"`, `"food"`, `"camp"`, `"sleepingBag"`, `"scroll:<stat>"`, or a plugin's
+  `"<plugin>:<key>"`. Icons are reused: `FrameUnitChanged` when one shows another buff,
+  `FrameRemoved` when its buff stops missing. Test mode and the options' preview icons come as
+  previews.
+
+Since 1.19, for painting (no `unit`; `FrameMade` tells you about each one as it's made):
+
+- `"window"`: each of Daylight UI's windows (spellbook, character, bags, NPC, mail, group finder,
+  the Ask box...).
+- `"gamewindow"`: each of the game's windows the Skins module dresses (friends, guild, the map...).
+- `"aura"`: a buff or debuff icon: the buff bars', the unit frames' and the raid tiles'.
+- `"chat"`: the chat, one frame (its holder).
+- `"infopanel"`: the info panel with its minimap and the data bar, one frame (its holder).
+- `"datatext"`: one data text slot, in the panel, the data bar or a plugin's panel.
+- `"xpbar"`: the XP bar, and the separate reputation bar.
+- `"combattext"`: one scrolling combat text line (lines are reused), and the low health and low
+  mana warnings.
 
 Since 1.5:
 
@@ -285,8 +372,9 @@ end, "MyAddon")
 ```
 
 `API.Attach(frame)` gives you a plain frame laid over Daylight UI's frame, above its art. It's the
-same holder every time you ask. Draw on that, never on Daylight UI's own parts: those change
-between versions. Only Daylight UI's frames (the ones the frame events and lookups hand you) get a
+same holder every time you ask. Draw your own pieces on that rather than on Daylight UI's: its
+parts can change between versions (to restyle the parts themselves, use
+[Paint](#paint-your-look-on-daylight-uis-frames)). Only Daylight UI's frames (the ones the frame events and lookups hand you) get a
 holder; any other frame gets `nil`.
 
 To tint a tile's or a line's own pieces, ask for them by name: `API.GetPart(frame, part)`, `part` =
@@ -376,6 +464,15 @@ chat. When you stop, the piece passes to the next plugin that asked for it, or b
 | `"tooltip"` (1.12) | `panel`, `light`, `banner`, `icon`, `title`, `bar`; 1.13: `dps` (a weapon's big damage per second line) | each layout of the Rich card ([Tooltips](#tooltips-17-112)) | `{ kind, style, unit, link, spellID }` |
 | `"rollcard"` (1.13) | `card`, `line` (the quality line along its top), `icon`, `name`, `sub`, `summary` (the line saying where the roll stands), `bar` and `time` (the time left), `buttons` (by pick: `need`, `greed`, `transmog`, `disenchant`, `pass`), `rows` (the open list's players, best first: each `{ frame, name, roll, bar, pick, tag, player }`) | a new roll on the card, each pick, roll and winner, the time running low | `{ rollID, link, itemID, quality, done, mine (your pick), winner (a name), timeLow, sample, players = { { name, class, pick, roll, self, winner }, ... } }` |
 
+| `"window"` (1.19) | `shell`, `topLine` (the accent line along the top), `rule` (the line under the header), `title`, `sub`, `close`, `portrait`, `portraitRim`, `tabs` (a list), `bankTabs` (the bank's), `headerRight` (the icon left of the close X), `grip` | made, a new title, each style change, the window's own settings | `{ name }`: the window's global name (`"DaylightUIAsk"`, `"DaylightUIBags"`...) |
+| `"gamewindow"` (1.19) | `shell`, `topLine`, `title`, `close` | dressed, each time it shows, each style change | `{ name }`: the game frame's name |
+| `"aura"` (1.19) | buff bars: `icon`, `edge`, `edgeR` (the edge's two halves), `caps` (its corners by `TOPLEFT`...), `shade`, `duration`, `count`, `cooldown`, `badge`; unit frames and raid tiles: `icon`, `shade`, `duration`, `count`, `cooldown`, `edge` (a debuff's), `border` (a buff's outline shell), `halo` | made, each restyle (a setting, a style change), the weapon slots on each enchant change | buff bars: `{ bar, group, helpful, weapon, popout }` (`bar` is `"buffs"` or `"debuffs"`); unit frames: `{ frame, helpful, tile }` |
+| `"chat"` (1.19) | `panel` (the corner panel's shell), `area`, `rule`, `tabRow`, `labels` (the tab labels), `floats` (undocked windows' shells), `inputs` (the edit boxes' backdrop shells), `side` (the second panel's shell), `box`, `boxTopLine`, `boxTabs`, `sideTabs` (the Daylight chat box's) | each refresh (a setting, a style change), the edit box changing channel | `{ style }`: `"daylight"` or `"classic"` |
+| `"infopanel"` (1.19) | `body`, `xpBox`, `meterBox`, `dataBox`, `meterWindow` (shells), `arrow` (the fold tab), `ring` and `north` (a round map's ring), `buttons` (`calendar`, `tracking`, `mail`, each `{ case, glyph }`), `location`, `clock`, `fps`, `coords`, `dataBar` (`{ body, line, light, tab }`) | each refresh (a setting, a style change), the map re-fit, a claimed minimap button lighting or going quiet | `nil`, or `{ button, lit, alert }` for a claimed minimap button |
+| `"datatext"` (1.19) | `text`, `icon` | each time its text changes (never on a poll that changes nothing), a new layout | `{ key, ink }`: the text's key (`"gold"`, `"fps"`...) and `ink()`, the color Daylight UI would draw its number in |
+| `"xpbar"` (1.19) | the XP bar: `bar`, `fill`, `rested`, `banked`, `text`, `restedSpan`, `shimmer`, `ticks`, `repBar`, `repShine`, `shell`; the reputation bar: `bar`, `fill`, `text`, `shine`, `shell` | each XP or reputation change, a setting, a style change | `{ which, rep, color }`: `which` is `"xp"`, `"rep"` (the XP bar showing a reputation) or `"repbar"`, `rep` the standing, `color` Daylight UI's |
+| `"combattext"` (1.19) | `text`, `tick`, `rule`, `flare`; a warning has `text` only | each line shown, its spell school's color arriving a moment later, a setting | `{ kind, crit, stream, school, warning }` (no amount: it's secret) |
+
 Loot roll cards: claims honored are `line` and `name` (the item's quality color) and `bar` (the
 time left: Daylight UI's accent, and its warning color near the end; `info.timeLow` says which). The
 buttons press the game's own roll, so leave their clicks alone.
@@ -384,6 +481,34 @@ Action buttons: claims honored are `icon` (Daylight UI stops tinting, fading and
 `border` (the border and band stop changing color: read `info.border` to light it yourself),
 `hotkey`, `count` and `macro` (their text color). Only bars 1-8 are buttons of Daylight UI's; the
 stance and pet buttons are the game's.
+
+Windows (1.19): claims honored are `topLine`, `rule`, `portraitRim`, `tabs`, `grip` and `title` (its
+color). The shell is laid out again by Daylight UI on every style change, then your function runs:
+paint it there. Game windows: `topLine` and `title`. Their parts are only what Daylight UI added or
+restyled, so leave the game's own frame alone (writing to it can break the game's code).
+
+Aura icons (1.19): the game makes these buttons and locks them in a fight, a boss encounter, a
+keystone and a PvP match, even between pulls. Your function is never called while they're locked:
+those paints wait and run once it lifts, so a painter started mid-fight paints after it. Claims
+honored are `edge` on the buff bars' buffs and `border` on the unit frames' buffs. A debuff's edge
+is its dispel color, drawn by the game: fight information, so it stays Daylight UI's. There's no
+`info` about the aura itself (the game hides it in a fight).
+
+Chat (1.19): claims honored are `panel` (every chat panel's border color), `inputs` (the edit boxes'
+borders, which take the channel's color) and `boxTopLine`. Only Daylight UI's own pieces are parts:
+the game's chat windows, tabs and edit boxes feed its secure code, so leave them alone.
+
+Info panel (1.19): claims honored are `ring` (with `north`), `buttons`, `clock`, `fps` and `coords`.
+A claimed minimap button is never lit by Daylight UI: your function is called with `{ button, lit,
+alert }` when it should light or go quiet.
+
+Data texts (1.19): a claimed `text` is drawn with no color codes, so your `SetTextColor` shows;
+`info.ink()` gives the color Daylight UI would have used.
+
+XP bar (1.19): a claimed `fill` leaves both the fill and the rested part to you.
+
+Combat text (1.19): claims honored are `text`, `tick`, `flare` and `rule`, the school's color
+included. Lines come fast in a fight: keep your function short.
 
 Pieces a unit frame doesn't have (a raid tile's portrait) are `nil`. Claims that are honored on
 every repaint, the per-tick health color too: `healthFill`, `healthBack`, `powerFill`, `powerBack`,
@@ -429,10 +554,26 @@ unit: the frames showing that unit redraw it. `text` may return a secret (it's p
 whole); the color is optional. `sample` shows on test mode and the options preview. A text whose
 addon is gone shows nothing.
 
-### Change one of Daylight UI's functions
+### Daylight UI's internals
 
-When Paint isn't enough, hook the function itself. **Not promised:** Daylight UI's functions can be
-renamed or changed in any update, and your hook then does nothing or breaks; that's on your addon.
+When nothing on this page does what you need, use Daylight UI's own code: it's all yours to call,
+read and hook. The core is the global `DaylightUI` (`DaylightUI.Style`, `DaylightUI.Widgets`,
+`DaylightUI.Motion`...), each module's parts are `DaylightUI:GetModule(name).ns`, and reading
+Daylight UI's files tells you what each does.
+
+**They can break with any update.** Only the calls on this page are promised. Daylight UI's own
+functions, tables and frame fields can be renamed, moved or changed in any update, even a small
+fix, with no warning: your code then does nothing or errors, and fixing it is up to your addon.
+So:
+
+- Check whether a call on this page does the job first, even a little less neatly.
+- Read internals defensively: check a table or function is there before using it, so an update
+  makes your feature quietly stop rather than throw errors at players.
+- Test your plugin after each Daylight UI update.
+- Say what you reached in for ([Help](#help)): a call several plugins need is likely to become a
+  promised one.
+
+To change what one of Daylight UI's functions does, hook it:
 
 ```lua
 local UF = DaylightUI:GetModule("UnitFrames").ns.UF
@@ -443,10 +584,13 @@ end)
 me.Unhook(h)
 ```
 
-Only Daylight UI's own tables (the core `DaylightUI`, a module's `ns`, a table inside either);
-a frame or the game's tables are refused with one line in chat. Several addons can hook the same
-function. An error in your hook names your addon; a `Wrap` that errors falls back to Daylight UI's
-function so the frame keeps working. Each module's parts: `DaylightUI:GetModule(name).ns`.
+Only Daylight UI's own tables can be hooked: the core `DaylightUI`, a module's `ns`, or a table up
+to four tables inside either. A frame or one of the game's tables (even one Daylight UI keeps a
+reference to) is refused with one line in chat: hooking the game's would break its own calls.
+Several addons can hook the same function. An error in your hook names your addon; a `Wrap` that
+errors falls back to Daylight UI's function so the frame keeps working. A hook only reaches callers
+that look the function up in its table, as Daylight UI's code does; a copy someone saved before you
+hooked keeps the old one.
 
 ### Your settings beside Daylight UI's
 
@@ -519,7 +663,7 @@ What `Kit` offers for the game's own templates:
 |---|---|
 | `Kit.Window(frame, opts)` | A whole window: art stripped, the window shell, title font, the close X. `opts.noBackground`, `opts.keep` (texture keys to leave). |
 | `Kit.Auto(root, opts)` | Walks a window and dresses every control it finds (buttons, boxes, tabs, checkboxes, dropdowns, scroll bars, item buttons, bars). `opts`: `skip` (a set of frames to leave), `bars`, `rows = false`, `controlsOnly`, `shownOnly`, `depth`. A big window is walked a little each frame, and the walk waits out a fight. |
-| `Kit.Panel(frame)` / `Kit.Inset(frame)` | A side panel / an inset, a shade darker. |
+| `Kit.Panel(frame, opts)` / `Kit.Inset(frame)` | A side panel / an inset, a shade darker. `opts.keep` (texture keys to leave). |
 | `Kit.SidePane(pane, skip)` | A detail pane beside a list: art gone, title in the player's font, the rest by `Kit.Auto`. |
 | `Kit.Strip(frame, keep)` | Hides a frame's textures. `keep`: a set of textures to leave. |
 | `Kit.Font(fs, size, color)` | The player's font on a font string. |
@@ -925,6 +1069,23 @@ spells. A buff the player moved by hand stays where they put it. The bars' holde
 kind `"buffbar"` (`"buff"` and `"debuff"`) to attach to; the game's buttons inside lock in fights,
 so never touch those.
 
+### Missing buffs of your own (1.17)
+
+```lua
+me.AddBuffReminder("ward", { label = "Frost Ward", spells = { 6143, 8461, 8462 },
+    when = function() return IsInInstance() end })
+me.RemoveBuffReminder("ward")
+```
+
+An icon of yours in the missing-buffs row, shown while none of `spells` is on the player and
+`when()` (optional) returns `true`. It follows the row's own rules: in a group (or solo, when the
+player allows it), never while resting, dead or traveling, and never added in a fight. A click casts
+the highest of `spells` the player knows (none known: it shows but can't be clicked). `icon` is
+optional (the first spell's by default). Its key in the row is `"<your plugin>:<key>"`, and calling
+`AddBuffReminder` again replaces it. `when` runs on every look at the row (an aura change, a roster
+change), so keep it cheap; an error in it is reported and the icon stays away. Under the game's
+aura restrictions the icon only shows when every spell's aura is readable, so it never cries wolf.
+
 ## Aura filters on party and raid frames (1.7)
 
 ```lua
@@ -981,6 +1142,88 @@ end)
 The style's key is saved as `"<your plugin>:<key>"`. With your plugin off, frames that wore it
 show Daylight until it's back, with their heights kept. Register it when your addon loads; called
 again with the same key, it updates the style.
+
+## Shell styles (1.20)
+
+```lua
+me.AddShellStyle("hard", {
+    label = "Hard",
+    desc = "Square black borders with a hard drop shadow.",
+    hide = { "border", "band", "shadow" },   -- Daylight UI's pieces you draw yourself
+    layout = function(layer, look)
+        -- layer: a frame over the shell, yours: make textures once, place them each call
+        layer.edge = layer.edge or layer:CreateTexture(nil, "BORDER")
+        layer.edge:SetAllPoints()
+        layer.edge:SetColorTexture(unpack(look.border))
+    end,
+})
+```
+
+Your style joins Daylight in General > Appearance > Borders and shadows (the Shell style menu shows
+once a plugin adds a style) as `"YourPlugin:hard"`. Picked, it draws every frame and window Daylight
+UI makes: unit frames, bars, plates, windows, panels, tooltips.
+
+- `hide`: any of `"border"` (the outline and its corners), `"band"` (the heavy border's warm band and
+  lit line), `"shadow"`, `"background"`, `"bevel"`. Daylight UI still lays them out, then hides them.
+- `layout(layer, look)` runs after each layout of a shell: when it's made, resized, and on every
+  look change. `layer` is a frame of the shell's own, the same size; keep your textures on it and
+  place them again each call. `look`: `borderPx`, `cornerPx`, `shadowPx` (screen pixels, already
+  sized for the UI scale), `border`, `band`, `shadow`, `background` (each `{ r, g, b, a }`, the
+  player's colors and opacities for that frame), `heavy`, `window` (it's a window or panel), `lean`,
+  `w`, `h` (the frame's size; `nil` when the game keeps it secret) and `frame`.
+- `lean = true`: also draw the small icons' thin shells (aura buttons). Off, they keep Daylight's
+  edge. Those buttons are the game's and locked in a fight, so their layout only runs outside one.
+- Hover and highlight colors (a lit button edge) are Daylight UI's own and go on its pieces: with
+  `border` hidden, read `API.Accent()` in your layout if you want them.
+- A style whose `layout` errors is said once in chat and Daylight is drawn from then on. With your
+  plugin off, frames draw Daylight and the player's pick is kept for when it's back.
+- `API.ShellStyles()` lists them, Daylight first: `{ key, label }`.
+
+## Window motions (1.20)
+
+```lua
+me.AddWindowMotion("swoop", {
+    label = "Swoop",
+    open = function(m, t) m:Alpha(t); m:Offset(-40 * (1 - t), 0) end,     -- t: 0 to 1, eased
+    close = function(m, t) m:Alpha(1 - t); m:Offset(0, -12 * t) end,
+})
+```
+
+Your motion joins Glide in General > Appearance > Motion's Window motion menu (shown once a plugin
+adds one). Picked, it moves Daylight UI's windows as they open and close, every frame of the move:
+`t` runs from 0 to 1 over Daylight UI's own times, so every window keeps one rhythm. `m:Alpha(a)` (0 to
+1) and `m:Offset(dx, dy)` (pixels from the window's spot, up to 200) are all you set; the window ends
+at full alpha on its own spot. Leave out `open` or `close` and that way is a plain fade. Windows
+that only fade (the bags, the options window) take your alpha but never move: moving them each
+frame costs frame rate. Motion effects off still snaps everything. A motion that errors is said
+once and windows glide again. `API.WindowMotions()` lists them, Glide first.
+
+## Accents (1.20)
+
+```lua
+me.AddAccent("synth", { label = "Synth", stops = { { 1, 0, 0.8 }, { 0, 0.9, 1 } } })
+```
+
+Your accent joins the Accent color menu (General > Appearance > Color) as `"YourPlugin:synth"`. Two
+to five colors make a gradient, drawn wherever the custom gradient is (lists, borders with
+Gradient window borders on, text along it); one color is a plain accent. Call it again with new
+colors to change them: everything repaints once, after any fight. It isn't for animation: a
+repaint every frame would make the whole UI lag. With your plugin off, the default accent shows and
+the pick is kept. `API.Accents()` lists every choice.
+
+## Sound sets (1.20)
+
+```lua
+me.AddSoundSet("synth", { label = "Synth", sounds = {
+    open = "Interface\\AddOns\\MyPlugin\\open.ogg", close = 567890, click = "lsm:Synth Click" } })
+```
+
+Your set joins each menu in General > Sound (Windows open & close, Menu & tab clicks...) beside
+Soft. Picked, its sounds play in place of Daylight UI's soft ones, and the game's own stay muted as
+with Soft. `sounds`: any of `open`, `close`, `click`, `toggle`, `dismiss`, `snap`, `spend`,
+`refund`, `apply`, `done`, `gone`, each a file path, a file id, or `"lsm:<name>"` from
+LibSharedMedia. One you leave out (or a shared one that isn't there) plays Daylight UI's.
+`API.SoundSets()` lists them.
 
 ## Chat (1.7)
 
@@ -1052,7 +1295,7 @@ with the error said once. Call `AddGlowStyle` again with the same key to change 
 
 | Call | What it does |
 |---|---|
-| `API.GetFrame(name)` | Daylight UI's big frames by a fixed name, to dock to or stay clear of: `"infopanel"`, `"minimap"`, `"meter"`, `"threat"`, `"databar"`, `"chat"`, `"questtracker"`, `"bags"`, `"bank"`, `"afk"`, `"npc"`, and since 1.13 `"rolls"` (the loot roll cards' holder) (`API.FRAME_NAMES`). `nil` while that part is off or not made yet. |
+| `API.GetFrame(name)` | Daylight UI's big frames by a fixed name, to dock to or stay clear of: `"infopanel"`, `"minimap"`, `"meter"`, `"threat"`, `"databar"`, `"chat"`, `"questtracker"`, `"bags"`, `"bank"`, `"afk"`, `"npc"`, since 1.13 `"rolls"` (the loot roll cards' holder), since 1.16 `"procs"` (the area round the character the proc flares hang in), and since 1.17 `"reminders"` (the missing-buffs row) (`API.FRAME_NAMES`). `nil` while that part is off or not made yet. |
 | `API.GetMoverFrame(key)` | The frame placed under a mover key: `"unitframes.player"`, `"actionbars.main"`, `"infopanel"`, yours `"plugin.<name>.<key>"`. |
 | `API.IsUnlocked()` | Unlock mode is on. |
 | `me.IsPreviewing(key)` | Your part should show its sample now: unlock mode, or test mode with its test part ticked. |
@@ -1084,6 +1327,10 @@ price things: a profession planner, a spreadsheet, a shopping list.
 | `AuctionPrices.Vendor(id)` | What a merchant sells one for, as last seen at one |
 | `AuctionPrices.Soulbound(id)` | `true` for an item that can never be sold |
 | `AuctionPrices.CUT` | The house's share of a sale: `0.05` |
+| `AuctionPrices.Shown(id)` (1.18) | `price, seenAt, on`: what the item tooltip's Auction line shows (the newest sighting's lowest buyout, however old), when it was seen, and whether the player has the price lines switched on. `on` answers even for an item never seen |
+| `AuctionPrices.Last(id)` (1.18) | `price, quantity, seenAt`: what the Auction House answered when the item was last searched this visit. Nil when it wasn't, and after the Auction House closes |
+| `AuctionPrices.Request(ids, fn)` (1.18) | Searches the Auction House for each item (one ID or a list), behind the player's own searches. `fn(id, price, quantity, reason)` runs once per item; `price` is nil with a reason when none came (`"closed"`, `"timeout"`, `"uncached"`). Returns `false, "closed"` while the Auction House is shut |
+| `AuctionPrices.Ago(at)` | A time one of these calls gave, as a few words in the player's language: `"12 min"`, `"2 h"`, `"3 days"` |
 
 Each call answers `nil` for an item never seen, and none of them makes a table to read
 (`Offer` returns three numbers). `DaylightUI.On("AuctionPricesChanged", fn)` says when a
@@ -1092,6 +1339,66 @@ number moved, after a scan, a search or a browse.
 The table is absent while the Auction House module is off, and while DaylightMogul owns the
 Auction House: check once and stay quiet without it, the way a profession's profit display
 does.
+
+## Proc Alerts (1.16)
+
+Proc Alerts lights a painted flare around the character when a proc is ready. These calls let you
+read and follow them, and show alerts of your own in the same flares.
+
+| Call | What it does |
+|---|---|
+| `API.ProcAlerts()` | The procs this character can be alerted to: its class's, then the gear ones. A fresh list of `{ key, name, spellID, itemID, design, enabled, drawnBy }`. `name` is in the player's language; `design` is the flare the player picked; `drawnBy` is `"daylight"`, or `"game"` for a buff the client shows by itself (Daylight UI never sees when one of those comes, so it has no state and no events). |
+| `API.ProcState(key)` | A flare that's up right now: `{ key, stacks, left, dur, test }`. `left` and `dur` are seconds (`nil` for a proc with no timer), `test` is `true` for a flare shown by the options, test mode or `TestProcAlert`. `nil` when it isn't up. |
+| `API.TestProcAlert(key, seconds)` | Shows a proc's flare for `seconds` (10 by default), like the options' Show button: no sound and no events. `false` for an unknown key. |
+| `me.WatchProc(key, handlers)` | One proc's moments in one call: `shown`, `renewed` (each gets key, stacks), `hidden` (key), and `changed(state)`, called once at once with `API.ProcState`'s table (or `nil`) and again after each moment. Returns a handle for `API.Off`, or `nil` for an unknown moment. |
+| `me.AddProcAlert(key, spec)` | An alert of your own. `spec`: `name`, `design` (one of the twelve: `"wings"`, `"talons"`, `"pillars"`, `"shards"`, `"flames"`, `"bolt"`, `"comet"`, `"crown"`, `"sigil"`, `"sun"`, `"ring"`, `"wave"`; `"sun"` by default), `anim` (`"strike"`, `"breathe"`, `"pulse"`, `"impact"`, `"flash"`, `"still"`; `"pulse"` by default), `stacks` (the most it can have: fewer show dimmer), `sound` (a sound file id, or `"none"`). Calling it again changes the look. Everyone else sees its key as `"<your plugin>:<key>"`. `false` for a design or animation that doesn't exist. |
+| `me.ShowProcAlert(key, info)` | Shows your alert, or updates it when it's up. `info`: `left` and `dur` (seconds: the flare shortens as time runs out), `stacks`. It plays its sound once as it lands. You decide when it goes: Daylight UI never hides it, except when the player turns Proc Alerts off. |
+| `me.HideProcAlert(key)` | Takes your alert away. `true` when it was up. |
+
+Events: `ProcShown` and `ProcRenewed` (key, stacks: renewed means its time started over or its
+stacks changed) and `ProcHidden` (key), for every flare Daylight UI shows for a real proc and for
+plugins' alerts; never for a test flare, and never when the player only changes a flare's look
+while it's up.
+
+The flares are Daylight UI's own: they're placed in lanes so two never overlap, colored by the
+player's settings, and pooled (a frame is reused for another proc), so there's no flare frame to
+hold on to. To sit beside them, use `API.GetFrame("procs")`, the area they hang in. Every call
+answers `nil` or `false` while Proc Alerts is off, and its answers are plain values, safe in a fight.
+
+```lua
+local me = API.For("MyPlugin")
+me.AddProcAlert("lust", { name = "Bloodlust", design = "crown", anim = "flash" })
+me.On("ProcShown", function(key) print(key, "is up") end)
+-- When your own trigger fires:
+me.ShowProcAlert("lust", { left = 40, dur = 40 })
+```
+
+## XP orbs (1.17)
+
+When the player gains experience, Daylight UI's XP orbs bloom where it came from (the mob, the talk
+window's Complete button, the zone name) and fly into the experience bar, which fills as they land.
+These let you follow them and fly orbs of your own.
+
+| Call | What it does |
+|---|---|
+| `API.XPOrbs()` | The player's orb settings: `{ on, size, flight, color }`. `on` is `false` while XP gain effects or Motion effects are off, or the XP Orbs addon is loaded (Daylight UI stands aside for it). `size` is a scale (1 = normal), `flight` the seconds each orb flies, `color` one of `"bar"` (the experience bar's own colors), `"accent"`, `"daylight"`, `"gradient"` (the class gradient), `"class"`, `"custom"`. `nil` while the info panel is off. |
+| `me.ShowXPOrbs(x, y, count)` | A burst of `count` orbs (12 by default, at most 30) from `x, y` into the experience bar, in the player's size, speed and color. `x, y` are UIParent units from its bottom-left (a cursor spot is `GetCursorPosition()` divided by `UIParent:GetEffectiveScale()`). It only looks: the bar keeps its value and no event fires. `false` while the orbs are off or the bar isn't on screen. |
+
+Events: `XPGained` (amount, kind, x, y, known) once Daylight UI knows what a gain was: `kind` is
+`"kill"`, `"quest"`, `"explore"` or `"other"`, and `x, y` is where its orbs bloom; `known` is
+`false` when that's a default spot (nameplates can't be measured, so a mob's place is where the
+cursor last was over it, and a mob never hovered blooms near the middle of the screen).
+`XPOrbsLanded` (amount) as a gain's last orb lands and the bar shows it. Both fire only while the
+orbs are on, never for a plugin's own burst, and carry plain values, safe in a fight.
+
+```lua
+local me = API.For("MyPlugin")
+me.On("XPGained", function(amount, kind) if kind == "quest" then print("Quest XP:", amount) end end)
+-- A burst from the cursor, when your own reward happens:
+local x, y = GetCursorPosition()
+local s = UIParent:GetEffectiveScale()
+me.ShowXPOrbs(x / s, y / s, 10)
+```
 
 ## A plugin of your own
 
@@ -1151,8 +1458,9 @@ Daylight UI runs on the modern client's addon rules, and so does your code:
 - **Protected frames.** Raid, party and unit frames are secure: you can't move, show, hide or
   resize them in combat. `API.Attach`'s holder is a plain child, so drawing on it is fine; don't
   reparent, re-anchor or resize Daylight UI's frames.
-- **Paint and events first, hooks last.** Paint, the events and the calls on this page keep working
-  across updates; a hooked function (`me.Hook`) can change in any of them.
+- **Paint and events first, internals last.** Paint, the events and the calls on this page keep
+  working across updates; Daylight UI's own functions and tables, and anything you hook with
+  `me.Hook` or `me.Wrap`, can change in any of them.
 
 ## When something goes wrong
 

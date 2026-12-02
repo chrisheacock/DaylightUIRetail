@@ -6,8 +6,8 @@ DaylightUI:RegisterModule("UnitFrames", {
     -- Every file that defines a part. If one is missing after an update, the
     -- module turns itself off with a single line in chat.
     ns = ns,
-    parts = { "UF", "HealSpells", "AuraLists", "Auras", "Spots", "AuraGroups", "Indicators", "Texts", "Looks", "Combo", "Happiness", "DruidBars", "Blizzard", "Group", "Raid", "PartyPets", "PartyTargets", "PartyCasts", "Party", "Arena", "Leader", "Pull", "Test", "Sample",
-               "PageSample", "Sweep", "CastBar", "PowerBar", "Personal", "Arrive", "Moments", "Socket", "Swing", "GroupParts", "GroupPrivate",
+    parts = { "UF", "HealSpells", "AuraLists", "Auras", "Spots", "AuraGroups", "Indicators", "Texts", "Looks", "Combo", "Happiness", "FormModel", "DruidBars", "Blizzard", "Group", "Raid", "RaidPets", "PartyPets", "PartyTargets", "PartyCasts", "Party", "Arena", "Leader", "Pull", "Test", "Sample",
+               "PageSample", "Sweep", "Layers", "CastBar", "PowerBar", "Personal", "Arrive", "Moments", "Socket", "Swing", "GroupParts", "GroupPrivate",
                "ClickCast", "ClickBinder", "ClickCastPage", "AuraListsPage" },
     label = "Unit Frames",
     defaults = ns.DEFAULTS,
@@ -32,7 +32,12 @@ DaylightUI:RegisterModule("UnitFrames", {
         if lists then ns.AuraLists.Changed() end
         if last then ns.Refresh(mod, last) end
     end,
-    OnStyleChanged = function(mod) ns.Refresh(mod) end,
+    OnStyleChanged = function(mod)
+        ns.Refresh(mod)
+        -- Icons whose border wears the accent or class color: the client owns them,
+        -- so the style repaint skips them.
+        ns.Auras.RepaintBorders()
+    end,
     -- Sample frames shown inside other windows, like the setup guide (Sample.lua).
     Samples = function(_, parent) return ns.Sample.Pair(parent) end,
 })

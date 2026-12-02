@@ -6,7 +6,8 @@
 -- account), else the game's own path lengths (FlightPaths.lua) added up over
 -- the stops the flight master's map says the flight makes. A route neither
 -- covers is timed on the way and learned on landing.
--- The destination comes from a post-hook on the global TakeTaxiNode.
+-- The destination comes from a post-hook on the global TakeTaxiNode, or for a
+-- flight started by talking to the flight master, from Flight.TALKED.
 
 local _, ns = ...
 local DUI = DaylightUI
@@ -34,6 +35,7 @@ local Flight = {
     TICK = 0.1,         -- seconds between updates while flying
     START_WAIT = 10,    -- seconds after picking a flight point to wait for take-off
     MIN_LEARN = 5,      -- a shorter "flight" is a hiccup, not a route: not learned
+    TRUST = 0.25,       -- a learned time this far (a share) from the game's path length is wrong
     RESUME_MAX = 3600,  -- a saved flight older than this is stale (after a /reload)
     SOON = 10,          -- seconds left under which the time turns amber
     LEAVE_INSET = 5,    -- the land-early button's room from the box's top right corner
@@ -47,6 +49,17 @@ local Flight = {
     -- The test-mode sample.
     SAMPLE = { name = L["Stormwind"], from = L["Ironforge"], total = 102, elapsed = 41, stops = { 0.55 },
                names = { L["Thelsamar"] } },
+    -- Flights a flight master starts from his words instead of his map, so the
+    -- game never calls TakeTaxiNode: the druids' flights out of Nighthaven.
+    -- By the map you leave from, then your faction: the two flight points'
+    -- node ids (as in FlightPaths.lua) and their names.
+    TALKED = {
+        [1450] = {   -- Moonglade
+            Horde = { from = 63, to = 22, fromName = L["Nighthaven, Moonglade"], name = L["Thunder Bluff, Mulgore"] },
+            Alliance = { from = 62, to = 27, fromName = L["Nighthaven, Moonglade"],
+                         name = L["Rut'theran Village, Teldrassil"] },
+        },
+    },
 }
 ns.Flight = Flight
 ns.features[#ns.features + 1] = Flight
@@ -219,18 +232,9 @@ end
 -- Where the box's border, shadow and background come from (Style.LookOf).
 local LOOK = { "QoL", "flightFrame" }
 
--- Its border: the Daylight UI one, the accent or the player's own color (a
--- color is picked with the timer's own look; the global style has none).
+-- Its border at rest: the shell paints its look's Border color itself.
 local function paintBorder(s)
-    local mode = Style.LookOwn(LOOK) and db("flightBorderColor") or "normal"
-    local c = db("flightBorderCustom")
-    if mode == "accent" then
-        Style.LightShell(s)
-    elseif mode == "custom" and type(c) == "table" then
-        Style.SetShellColors(s, { c[1], c[2], c[3] })
-    else
-        Style.SetShellColors(s, nil)
-    end
+    Style.SetShellColors(s, nil)
 end
 
 -- Lays the banner out from its settings: what shows, the sizes, the width,
@@ -707,13 +711,21 @@ end
 
 local function stopDriver() if driver then driver:Hide() end end
 
+-- Whether a flown time fits the game's own path length for the route. A
+-- whole flight lands within a few seconds of it, so one far off was cut
+-- short (or ran on) some way the timer didn't see.
+local function fits(t, guess)
+    if not guess then return true end
+    return math.abs(t - guess) <= guess * Flight.TRUST
+end
+
 local function land()
     local f = flight
     flight = nil
     saved(false)
     stopDriver()
     local took = GetTime() - f.start
-    if f.key and not f.early and took >= Flight.MIN_LEARN then
+    if f.key and not f.early and took >= Flight.MIN_LEARN and fits(took, f.guess) then
         Flight.Routes()[f.key] = math.floor(took + 0.5)
     end
     Flight.Update()
@@ -721,10 +733,14 @@ local function land()
 end
 
 -- Your own last flight of the route first; then the game's paths; then the
--- way back's flight, close enough to count down from.
+-- way back's flight, close enough to count down from. A learned time far
+-- from the path length (saved before it was checked on landing) gives way
+-- to the path length.
 local function knownTime(key, back, guess)
     local routes = Flight.Routes()
-    return (key and routes[key]) or guess or (back and routes[back]) or nil
+    local own = key and routes[key]
+    if type(own) == "number" and fits(own, guess) then return own end
+    return guess or (back and routes[back]) or nil
 end
 
 local function remember()
@@ -746,6 +762,13 @@ end
 function Flight.Tick()
     if flight then
         if not onTaxi() then land() return end
+        -- Still in the air past the time counted down from: the game's path
+        -- length takes over while it's longer, rather than "Almost there".
+        local took = GetTime() - flight.start
+        if not flight.early and flight.total and flight.guess and took > flight.total
+            and flight.guess > took then
+            flight.total = flight.guess
+        end
         if holder and holder:IsShown() then
             show(flight.name, flight.from, GetTime() - flight.start, flight.total, flight.stops,
                 flight.landAt, not flight.early, flight.names)
@@ -827,6 +850,31 @@ function Flight.OnTake(slot)
     startDriver()
 end
 
+-- The flight a flight master's words would start where you stand, or nil.
+function Flight.TalkedRoute()
+    local maps = C_Map
+    if type(maps) ~= "table" or type(maps.GetBestMapForUnit) ~= "function" then return nil end
+    local byFaction = Flight.TALKED[maps.GetBestMapForUnit("player")]
+    if not byFaction or type(UnitFactionGroup) ~= "function" then return nil end
+    return byFaction[UnitFactionGroup("player")]
+end
+
+-- The talk closing or control going away where a talked flight starts: watch
+-- for the taxi as after a pick on the map. The taxi flag can come a moment
+-- after either, and a stun or a closed talk with no flight is dropped after
+-- START_WAIT like an unused pick. A pick on the map is never overwritten.
+function Flight.OnTalked()
+    if not enabled() or flight or pending then return end
+    local r = Flight.TalkedRoute()
+    if not r then return end
+    local from, to = { id = r.from, name = r.fromName }, { id = r.to, name = r.name }
+    pending = { key = Flight.Key(from, to), back = Flight.Key(to, from), name = to.name,
+                from = from.name, guess = Flight.Guess(from, to), at = GetTime() }
+    startDriver()
+    -- Already in the air when the event came: take off now, not a tick later.
+    if onTaxi() then takeOff(pending) end
+end
+
 -- After a /reload (or a login) mid-flight: carry on from the saved take-off.
 -- After a login the time logged out counted as flying, so that flight isn't learned.
 function Flight.Resume(login)
@@ -903,6 +951,8 @@ function Flight.Enable(m)
             hooksecurefunc("TaxiRequestEarlyLanding", function() Flight.OnEarly() end)
         end
         DUI.RegisterEvent("TAXIMAP_OPENED", function() if enabled() then Flight.ReadMap() end end)
+        DUI.RegisterEvent("GOSSIP_CLOSED", Flight.OnTalked)
+        DUI.RegisterEvent("PLAYER_CONTROL_LOST", Flight.OnTalked)
         DUI.RegisterEvent("PLAYER_ENTERING_WORLD", function(_, isLogin)
             -- Enable resumed it already, not knowing yet whether this is a login.
             if isLogin == true and flight and not flight.early then

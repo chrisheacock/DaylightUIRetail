@@ -30,12 +30,13 @@ Sample.zoom = 1 -- the strip's Zoom, shared by every nameplate page for the sess
 Sample.inExecute = false -- "Execute range" chip: enemy at that health with the band lit (every page, for the session)
 Sample.threatView = "aggro" -- Threat page chips: which threat state to show (Plate.ThreatState's)
 Sample.THREAT_VIEWS = { -- chips are laid from the right; keep them short or they cover the aura rows
+    { key = "offtank", label = "Tank" },
     { key = "lost", label = "Lost" },
     { key = "warn", label = "Switching" },
     { key = "aggro", label = "On you" },
 }
 -- Threat % shown per state (other pages use the calm "lost" one).
-Sample.THREAT_PCT = { lost = 45, warn = 92, aggro = 100 }
+Sample.THREAT_PCT = { offtank = 30, lost = 45, warn = 92, aggro = 100 }
 
 Sample.friendView = "player" -- Friendly page chips: a player (with guild) or an NPC (with title)
 Sample.FRIEND_VIEWS = {
@@ -75,9 +76,9 @@ Sample.ENEMY = {
     cast = { text = L["Shadow Bolt"], icon = I .. "Spell_Shadow_ShadowBolt", value = 0.35, time = "1.4", kick = 0.7,
              target = "Kaladin", targetClass = "WARRIOR" },
     debuffs = {
-        { icon = I .. "Spell_Shadow_ShadowWordPain", time = "14s", dispel = "Magic" },
-        { icon = I .. "Spell_Shadow_CurseOfSargeras", time = "22s", dispel = "Curse" },
-        { icon = I .. "Ability_Gouge", time = "9s", count = 3, dispel = "Bleed" },
+        { icon = I .. "Spell_Shadow_ShadowWordPain", time = "14s", left = 0.6, dispel = "Magic" },
+        { icon = I .. "Spell_Shadow_CurseOfSargeras", time = "22s", left = 0.8, dispel = "Curse" },
+        { icon = I .. "Ability_Gouge", time = "9s", left = 0.35, count = 3, dispel = "Bleed" },
     },
     cc = { { icon = I .. "Spell_Nature_Polymorph", time = "6s", dispel = "Magic" } },
     defensives = { { icon = I .. "Spell_Holy_DivineIntervention", time = "11s", dispel = "Magic" } },
@@ -155,11 +156,11 @@ local function castOf(p) return p.cast end
 local function castBox(p) return { w = p.cast:GetWidth(), h = p.cast:GetHeight(), padX = 0, padY = 0 } end
 Sample.PARTS = {
     { label = "Health bar", at = at("hp"),
-      keys = { "width", "height", "slant", "scale", "media.health", "healthColor", "healthCustom",
+      keys = { "width", "height", "slant", "slantUnder", "slantLeft", "slantUnderLeft", "slantAngle", "scale", "media.health", "healthColor", "healthCustom",
                "bossBar", "bossColor", "rareBar", "rareColor", "questBar", "questColor", "casterBar", "casterColor",
                "predictHeals", "predictAbsorbs", "dotTint", "execute", "executePct", "executeStyle",
                "threat", "threatBar", "threatBorder", "threatGlow", "threatPulse", "threatFill",
-               "threatAggro", "threatWarn", "threatLost",
+               "threatAggro", "threatWarn", "threatLost", "threatOffTank",
                "targetStyle", "targetAccent", "targetLight", "targetOutline", "targetGlow", "dimOthers",
                "targetScale", "target.width", "target.height", "target.scale",
                "friendly.enabled", "friendly.width", "friendly.height", "friendly.healthColor", "friendly.healthCustom" },
@@ -170,7 +171,7 @@ Sample.PARTS = {
                "percentPos", "percentX", "percentY", "friendly.percentPos", "friendly.percentX", "friendly.percentY" },
       move = { spot = PERCENT("Pos"), x = PERCENT("X"), y = PERCENT("Y") } },
     { label = "Level", at = at("level"),
-      keys = { "level", "levelColor", "levelCustom", "levelSize", "media.levelFont", "friendly.level", "levelPos", "levelX", "levelY",
+      keys = { "level", "levelColor", "levelCustom", "levelSize", "media.levelFont", "friendly.level", "friendly.levelColor", "friendly.levelCustom","levelPos", "levelX", "levelY",
                "friendly.levelPos", "friendly.levelX", "friendly.levelY" },
       move = { spot = LEVEL("Pos"), x = LEVEL("X"), y = LEVEL("Y") },
       size = { s = { "levelSize" } } },
@@ -218,7 +219,7 @@ Sample.PARTS = {
       move = { spot = { "comboPosition" }, only = { above = true, below = true } },
       size = { h = { "comboHeight" } } },
     { label = "Your debuffs", at = rowIcons("debuffs"),
-      keys = { "debuffs", "debuffSize", "maxDebuffs", "debuffSpot", "debuffGrow", "debuffX", "debuffY" },
+      keys = { "debuffs", "debuffSize", "maxDebuffs", "debuffSwipe", "debuffSpot", "debuffGrow", "debuffX", "debuffY" },
       move = { spot = DEBUFF("Spot"), x = DEBUFF("X"), y = DEBUFF("Y"), outside = true }, size = { s = { "debuffSize" } } },
     { label = "Crowd control", at = rowIcons("cc"), keys = { "cc", "ccSize", "ccSpot", "ccX", "ccY" },
       move = { spot = CC("Spot"), x = CC("X"), y = CC("Y"), outside = true }, size = { s = { "ccSize" } } },
@@ -588,7 +589,7 @@ local function refresh(s, width, maxH)
         end
     end
     if p.percent:IsShown() then DUI.Health.WriteSample(p.percent, pc.healthFormat or "percent", pct, value, pc.percentSign ~= false) end
-    if p.level:IsShown() then Plate.PaintLevel(p, u.level, u.classification) end
+    if p.level:IsShown() then Plate.PaintLevel(p, u.level, u.classification, nil, u) end
     Plate.PaintDragon(p, u.classification)
 
     -- Threat shows on its own page, in the state the chips picked.

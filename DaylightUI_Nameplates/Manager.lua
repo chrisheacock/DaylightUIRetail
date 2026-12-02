@@ -23,9 +23,12 @@ hidden:Hide()
 local byUnit = {} -- unit -> its Daylight UI plate
 local spare = {} -- plates not on any game plate
 Manager.byUnit = byUnit
--- Plates are built at login, out of combat: one per plate the game can show
--- (nameplate1-40), so none is ever built mid-fight.
+-- Plates are built at login, out of combat, enough for most places, so a crowd
+-- rarely needs one built later (Manager.Take).
 Manager.PREPARE = 40
+-- The client numbers its plates nameplate1 to nameplate150 (its unit tokens), so
+-- a packed city can have more than PREPARE up at once.
+Manager.TOKENS = 150
 
 -- Plates live here while not on a game plate.
 local home = CreateFrame("Frame", nil, UIParent)
@@ -216,8 +219,11 @@ function Manager.GiveBackFrame(uf, nameplate)
 end
 
 -- Where a plate is clicked, Platynator's way: one frame of Daylight UI's per
--- game plate, covering it (the game sizes its plates to the Daylight UI ones,
--- Manager.ApplySize), handed to the game as the plate's click area. It stays on
+-- game plate, covering the bar and the name above it (Manager.ClickBox), handed
+-- to the game as the plate's click area. The game's plate itself is taller: it
+-- grows both ways from its center, so the whole of it reached as far below the
+-- bar as the name sits above, over the mob, and further still when the game
+-- sized its plates bigger. The game clamps clicks to its plate. It stays on
 -- that game plate for good, so the game's plate never points at a frame that
 -- moved on to another. Built at login (Manager.PrepareClicks); one needed in a
 -- fight is built bare, never on a game plate. A plate the game shows only as a
@@ -233,14 +239,38 @@ end
 
 local function clickFrame(nameplate)
     local f = clickOf[nameplate]
-    if f then return f end
+    if f then
+        Manager.PlaceClick(f, nameplate)
+        return f
+    end
     f = table.remove(clickSpare) or CreateFrame("Frame")
     clickOf[nameplate] = f
     f:SetParent(nameplate)
-    f:ClearAllPoints()
-    f:SetAllPoints(nameplate)
+    Manager.PlaceClick(f, nameplate)
     f:Show()
     return f
+end
+
+-- The click box around the bar and the name above it, in the game plate's units:
+-- its width, and its top and bottom edges from the plate's center.
+function Manager.ClickBox()
+    local c = ns.cfg
+    local scale = c.scale or 1
+    local pad = c.clickPad or 0
+    local top = (c.offsetY or 0) + c.height / 2 + c.nameSize + ns.Plate.NAME_GAP + 2 + pad
+    local bottom = (c.offsetY or 0) - c.height / 2 - pad
+    return (c.width + 2 * pad) * scale, top * scale, bottom * scale
+end
+
+-- Hung from the game plate alone, never from a Daylight UI plate: those move on
+-- to other game plates, and the game can't always be handed new click points.
+function Manager.PlaceClick(f, nameplate)
+    local w, top, bottom = Manager.ClickBox()
+    if f.box == nameplate and f.w == w and f.top == top and f.bottom == bottom then return end
+    f.box, f.w, f.top, f.bottom = nameplate, w, top, bottom
+    f:ClearAllPoints()
+    f:SetPoint("TOP", nameplate, "CENTER", 0, top)
+    f:SetSize(w, top - bottom)
 end
 
 -- The frame the game spaces a plate by, kept the same way: one per game plate,
@@ -279,6 +309,8 @@ end
 
 function Manager.Unclickable(unit)
     if plain(UnitNameplateShowsWidgetsOnly, unit) == true then return true end
+    local p = byUnit[unit]
+    if p and p.groupHidden then return true end
     if plain(UnitIsPlayer, unit) ~= true or plain(UnitIsFriend, "player", unit) ~= true then return false end
     return GetCVar(Manager.NAME_ONLY_CVAR) == "1"
 end
@@ -618,9 +650,14 @@ local function lateQuests()
     questsAll = true
     queueQuests()
 end
-function Manager.QuestsChanged(event)
+function Manager.QuestsChanged(event, unit)
     -- Marks and colors off: nothing to update (turning one on refreshes every plate).
     if not questsWanted() then return end
+    -- A party member's log changing: the marks count only your own objectives,
+    -- and a change to yours comes for "player" (and QUEST_LOG_UPDATE) too.
+    if event == "UNIT_QUEST_LOG_CHANGED" and type(unit) == "string" and not isSecret(unit) and unit ~= "player" then
+        return
+    end
     if Manager.QUEST_ALL[event] then questsAll = true end
     if event == "QUEST_ACCEPTED" then C_Timer.After(Manager.QUEST_LATE, lateQuests) end
     queueQuests()
@@ -686,7 +723,7 @@ function Manager.Sync()
     for unit, p in pairs(byUnit) do
         if plain(UnitExists, unit) == false or get(unit, secure) ~= p.nameplate then Manager.Removed(unit) end
     end
-    for i = 1, Manager.PREPARE do
+    for i = 1, Manager.TOKENS do
         local unit = "nameplate" .. i
         if not byUnit[unit] and plain(UnitExists, unit) == true then
             local np = get(unit, secure)
@@ -703,6 +740,7 @@ function Manager.Refresh()
     Manager.ApplySize()
     Manager.Each(function(p)
         if p.unit then
+            ns.Plate.UpdateGroupHidden(p)
             ns.Plate.Layout(p)
             ns.Auras.SetUnit(p, p.unit)
             ns.Plate.UpdateAll(p)
@@ -898,13 +936,8 @@ end
 -- it's as wide as the bar and tall enough to reach the name above the bar in either direction from the
 -- center, plus the click margin. The game refuses this in combat.
 function Manager.PlateSize()
-    local c = ns.cfg
-    local scale = c.scale or 1
-    local pad = c.clickPad or 0
-    local up = (c.offsetY or 0) + c.height / 2 + c.nameSize + ns.Plate.NAME_GAP + 2
-    local down = (c.offsetY or 0) - c.height / 2
-    local half = math.max(math.abs(up), math.abs(down)) + pad
-    return (c.width + 2 * pad) * scale, 2 * half * scale
+    local w, top, bottom = Manager.ClickBox()
+    return w, 2 * math.max(math.abs(top), math.abs(bottom))
 end
 
 -- The aura scale and debuff padding settings (lower case, as CVAR_UPDATE is compared).
@@ -918,6 +951,9 @@ function Manager.ApplySize(force)
     if type(set) ~= "function" then return end
     if force then sizeW, sizeH = nil, nil end
     DUI.AfterCombat(function()
+        for np, f in pairs(clickOf) do
+            if not forbidden(f) then Manager.PlaceClick(f, np) end
+        end
         local w, h = Manager.PlateSize()
         if w == sizeW and h == sizeH then return end
         if DUI.SafeCall(set, w, h) then sizeW, sizeH = w, h end
@@ -1076,12 +1112,13 @@ function Manager.Start()
     end
     -- Threat colors follow combat and your role, on the bars (not the names), once
     -- on the frame after a burst (a raid filling sends dozens of roster events).
-    -- Roster, role and pet events only matter when having company or being the tank
-    -- changed (what Plate.ThreatColor checks); combat always does.
+    -- Roster, role and pet events only matter when having company, being the tank or
+    -- the other tanks changed (what Plate.ThreatColor checks); combat always does.
     local recolorQueued, recolorForce, groupKey = false, false, nil
     local function recolor()
         recolorQueued = false
-        local key = (DUI.Threat.Shared() and 1 or 0) + (DUI.Threat.IsTank() and 2 or 0)
+        -- Who the other tanks are counts too: a mob one of them holds has its own color.
+        local key = (DUI.Threat.Shared() and 1 or 0) + (DUI.Threat.IsTank() and 2 or 0) + 4 * #DUI.Threat.OtherTanks()
         local force = recolorForce
         recolorForce = false
         if not force and key == groupKey then return end
@@ -1105,6 +1142,7 @@ function Manager.Start()
     -- (Plate.InGroupName), only on plates whose answer changed.
     DUI.RegisterEvent("GROUP_ROSTER_UPDATE", DUI.Soon(function()
         Manager.Each(function(p)
+            ns.Plate.UpdateGroupHidden(p)
             if p.friendly and (ns.Plate.InGroupName(p) ~= (p.groupName == true)
                 or (ns.Plate.Cfg(p).partyMark or "none") ~= "none" and ns.Plate.InGroup(p) ~= (p.groupMarkOn == true)) then
                 ns.Plate.UpdateNameColor(p)
@@ -1112,7 +1150,7 @@ function Manager.Start()
         end)
     end))
     -- Plates already up (a reload with enemies around).
-    for i = 1, 40 do
+    for i = 1, Manager.TOKENS do
         local unit = "nameplate" .. i
         if plain(UnitExists, unit) == true then DUI.SafeCall(Manager.Added, unit) end
     end
@@ -1225,7 +1263,7 @@ function Manager.CheckLines(detail)
     local secure = issecure and issecure() or false
     local wrongs, fine, count, ours = {}, {}, 0, 0
     for _ in pairs(byUnit) do ours = ours + 1 end
-    for i = 1, Manager.PREPARE do
+    for i = 1, Manager.TOKENS do
         local unit = "nameplate" .. i
         local ok, np = pcall(get, unit, secure)
         if ok and type(np) == "table" then
@@ -1273,7 +1311,7 @@ function Manager.Probe()
     if not get then return 0, 0 end
     local secure = issecure and issecure() or false
     local done, failed = 0, 0
-    for i = 1, Manager.PREPARE do
+    for i = 1, Manager.TOKENS do
         local ok, np = pcall(get, "nameplate" .. i, secure)
         if ok and type(np) == "table" and not forbidden(np) then
             if pcall(np.SetStackingBoundsFrame, np, np) then done = done + 1 else failed = failed + 1 end

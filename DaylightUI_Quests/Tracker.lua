@@ -25,11 +25,13 @@ Tracker.EVENTS = { "QUEST_LOG_UPDATE", "QUEST_WATCH_LIST_CHANGED", "QUEST_ACCEPT
     "QUEST_REMOVED", "QUEST_AUTOCOMPLETE", "ZONE_CHANGED", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD",
     "CONTENT_TRACKING_UPDATE", "TRACKED_ACHIEVEMENT_UPDATE", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "SUPER_TRACKING_CHANGED",
     "PLAYER_LEVEL_UP",    -- title difficulty colors depend on the player's level
-    "UNIT_QUEST_LOG_CHANGED", "GROUP_ROSTER_UPDATE" }   -- which party members are on a quest
+    "UNIT_QUEST_LOG_CHANGED", "GROUP_ROSTER_UPDATE",   -- which party members are on a quest
+    "QUEST_FINISHED",     -- the game's quest window closing after adding a pop-up (Data.Popups)
+    "PLAYER_MONEY" }      -- a quest asking for gold (only while one does)
 -- These can arrive in bursts (a whole raid turning in), so they wait and get one check.
 Tracker.WAITS = { QUEST_LOG_UPDATE = true, UNIT_QUEST_LOG_CHANGED = true, GROUP_ROSTER_UPDATE = true }
 -- Settings whose change re-lays the list with a fade instead of a jump.
-Tracker.FADE_PATHS = { filter = true, instances = true, zoneNames = true, hideDone = true, sort = true, hereFirst = true, foldReady = true, readyLast = true, emptyHeader = true }
+Tracker.FADE_PATHS = { filter = true, filterRow = true, instances = true, zoneNames = true, hideDone = true, sort = true, hereFirst = true, foldReady = true, readyLast = true, emptyHeader = true }
 Tracker.NEAR_EVERY = 5            -- seconds between nearest-first checks
 Tracker.DIM = 0.5                 -- other quests' alpha while one is hovered
 
@@ -113,17 +115,52 @@ function Tracker.ForgetProgress(id)
     seen[id] = nil
 end
 
+-- Matching the minimap: with the box on, the box's edges sit on the minimap
+-- frame's outer edges (its padding and border count, whatever their size);
+-- without one, the list lines up with the map picture.
+function Tracker.Matching()
+    return db and db.matchMap and DUI:Get("InfoPanel", "map.enabled") == true or false
+end
+
+-- Info panel units (UIParent's) to the list's.
+local function toList(v)
+    local ref = view or holder
+    local s = ref and ref:GetEffectiveScale()
+    if type(s) ~= "number" or s <= 0 then return v end
+    return v * UIParent:GetEffectiveScale() / s
+end
+
 function Tracker.Width()
-    if db.matchMap and DUI:Get("InfoPanel", "map.enabled") == true then
+    if Tracker.Matching() then
+        local boxLeft, boxRight, mapLeft, mapRight
+        if DUI.MinimapSpan then boxLeft, boxRight, mapLeft, mapRight = DUI.MinimapSpan() end
+        if boxLeft then
+            if db.box == true then return toList(boxRight - boxLeft) - 2 * Tracker.BOX_PAD[1] end
+            return toList(mapRight - mapLeft)
+        end
         local w = DUI:Get("InfoPanel", "map.size")
         if type(w) == "number" and w > 0 then return w end
     end
     return db.width
 end
 
+-- For the info panel, which hangs the list under the minimap: whether its box
+-- or the list itself lines up there, and how far that edge is from the list's
+-- top-right corner, in UIParent units. nil when not matching.
+function DUI.QuestTrackerFit()
+    if not (Tracker.built and Tracker.Matching()) then return nil end
+    local box = db.box == true
+    local pad = 0
+    if box then
+        local s = holder and holder:GetEffectiveScale()
+        pad = Tracker.BOX_PAD[1] * ((type(s) == "number" and s > 0) and s / UIParent:GetEffectiveScale() or 1)
+    end
+    return { box = box, pad = pad }
+end
+
 function Tracker.Options()
     return { width = Tracker.Width(), sizes = db.sizes, zoneNames = db.zoneNames, compact = db.compact,
-             hideDone = db.hideDone, filter = Tracker.ZoneOnly() and "zone" or db.filter, folds = Tracker.Folds(), caps = db.capsTitles,
+             hideDone = db.hideDone, filter = Tracker.ZoneOnly() and "zone" or db.filter, filterRow = db.filterRow, folds = Tracker.Folds(), caps = db.capsTitles,
              levels = db.questLevels, tags = db.questTags, party = db.questParty, sort = db.sort, hereFirst = db.hereFirst,
              recent = db.sort == "recent" and Tracker.Recent() or nil, near = Tracker.near,
              frozen = InCombatLockdown() and Tracker.order or nil,
@@ -167,8 +204,9 @@ function Tracker.Shown(id)
 end
 
 -- Same thing as a list, in tracker order.
-function Tracker.ShownIDs()
-    local out = {}
+-- out: a table to fill instead of a new one (the arrow asks every second).
+function Tracker.ShownIDs(out)
+    if out then wipe(out) else out = {} end
     for _, b in ipairs(shown) do
         if b.kind == "quest" and inTracker[b.quest.id] then out[#out + 1] = b.quest.id end
     end
@@ -235,7 +273,15 @@ function Tracker.HoverDim(f)
             -- Always tweened, even to where it is: moving from one quest to the next
             -- leaves an undim running on the dim ones, and this replaces it.
             local to = (on and fr ~= f) and Tracker.DIM or 1
-            M.Tween("quests:dim:" .. key, fr.dim or 1, to, M.FAST, function(a) ns.Rows.Dim(fr, a) end)
+            -- Every hover runs this for every row: each frame keeps its tween key
+            -- and step, made again only when it shows another block.
+            if fr.dimFor ~= key then fr.dimFor, fr.dimKey = key, "quests:dim:" .. key end
+            local step = fr.dimStep
+            if not step then
+                step = function(a) ns.Rows.Dim(fr, a) end
+                fr.dimStep = step
+            end
+            M.Tween(fr.dimKey, fr.dim or 1, to, M.FAST, step)
         end
     end
 end
@@ -460,7 +506,18 @@ local PAINT_NEW = {}
 function Tracker.Render(animate, ifChanged)
     queued, Tracker.waiting = false, false
     if not content then return end
-    local snap = ns.Data.Snapshot(db.filter)
+    -- Mid-drag only the zone order changes, so the last read of the log is reused:
+    -- reading it again each time the zone passes another made dragging stutter.
+    local snap = Tracker.zoneDrag and Tracker.lastSnap or ns.Data.Snapshot(db.filter)
+    Tracker.lastSnap = snap
+    Tracker.money, Tracker.popupCount = snap.money == true, snap.popupCount or 0
+    -- A new pop-up opens a folded list, as the game's tracker expands for one.
+    local popped = {}
+    for _, p in ipairs(snap.popups or {}) do
+        popped[p.id] = true
+        if not (Tracker.popups and Tracker.popups[p.id]) then Tracker.Folds().quests = nil end
+    end
+    Tracker.popups = popped
     Tracker.zone = snap.realZone   -- ZONE_CHANGED compares against the game's own zone text
     Tracker.groups, Tracker.hereKey = snap.groups, ns.Data.HereKey(snap.here)
     for k in pairs(inTracker) do inTracker[k] = nil end
@@ -470,10 +527,13 @@ function Tracker.Render(animate, ifChanged)
             for _, q in ipairs(g.quests) do inTracker[q.id] = true end
         end
     end
-    Tracker.NoteProgress(snap)
+    if not Tracker.zoneDrag then Tracker.NoteProgress(snap) end
     local blocks, height, readyIDs = ns.Layout.Build(snap, Tracker.Options(), Tracker.Measure)
     if ifChanged and not Tracker.held and ns.Layout.Same(shown, blocks) then
-        Tracker.reasons = { enter = {}, leave = {}, far = {}, fold = false }
+        -- Nothing new to show (most log updates): the reasons are cleared in place.
+        local r = Tracker.reasons
+        wipe(r.enter); wipe(r.leave); wipe(r.far)
+        r.fold = false
         return
     end
     local look = Tracker.Look()
@@ -519,7 +579,7 @@ function Tracker.Render(animate, ifChanged)
         if f then
             local ev = ns.Rows.Paint(f, b, look, PAINT[animate == true])
             if ev.ready and animate then Tracker.OnReady(b) end
-            if diff.moved[b.key] then
+            if diff.moved[b.key] and not Tracker.Dragged(b.key) then
                 if animate then ns.Animate.Glide(f, b.y) else ns.Animate.Jump(f, b.y) end
             end
         else
@@ -560,7 +620,7 @@ function Tracker.ReportRows(blocks)
     local R = DUI.APIReport
     if type(R) ~= "table" then return end
     for _, b in ipairs(blocks) do
-        local f = b.kind == "quest" and b.quest and frames[b.key]
+        local f = b.kind == "quest" and b.quest and b.quest.state ~= "popup" and frames[b.key]
         if f then
             local info = f.apiInfo or {}
             f.apiInfo = info
@@ -632,6 +692,13 @@ function Tracker.OnEvent(event, a, b)
         return Tracker.FightStarts()
     end
     if event == "PLAYER_REGEN_ENABLED" then Tracker.fighting = false end
+    -- Most talks close with no pop-up added, and most gold changes touch no quest.
+    if event == "QUEST_FINISHED" then
+        local n = type(GetNumAutoQuestPopUps) == "function" and GetNumAutoQuestPopUps() or 0
+        if n == Tracker.popupCount then return end
+    elseif event == "PLAYER_MONEY" and not Tracker.money then
+        return
+    end
     local r = Tracker.reasons
     if event == "QUEST_ACCEPTED" then
         if type(a) == "number" then r.enter[a] = true end
@@ -732,10 +799,92 @@ local function cursorY()
     return y / s
 end
 
--- Dragging a zone name, open or folded. The list lays out again each time it
--- passes another zone, so the others glide aside with the usual row motion. Not
--- in a fight: the quest item buttons can't follow their rows then.
+-- Dragging a zone name, open or folded. The zone and its quests ride the mouse on
+-- a lifted card while the other zones dim a little and glide aside each time it
+-- passes one. Not in a fight: the quest item buttons can't follow their rows then.
 Tracker.ZONE_DROP_GRACE = 0.05    -- a click this soon after a drop is its own release
+Tracker.DRAG_DIM = 0.55           -- the other rows' alpha while a zone is dragged
+Tracker.DRAG_EDGE = 2             -- the lifted card's accent edge, in pixels
+Tracker.DRAG_LEVEL = 4            -- how far the dragged rows rise above the others
+Tracker.dragDim = 1
+
+-- The dragged zone's rows, by key: its name and every quest under it.
+function Tracker.Dragged(key)
+    local d = Tracker.zoneDrag
+    return d ~= nil and key ~= nil and d.keys[key] == true
+end
+
+local function dragGroup(name)
+    local keys, list, inside = {}, {}, false
+    for _, b in ipairs(shown) do
+        if b.kind == "zone" or b.kind == "header" then inside = b.kind == "zone" and b.label == name end
+        if inside then keys[b.key] = true; list[#list + 1] = b end
+    end
+    return keys, list
+end
+
+local function setDim(v)
+    Tracker.dragDim = v
+    for _, f in pairs(frames) do
+        local st = ns.Animate.State(f)
+        Tracker.softenBlock(f, st.y, st.a)
+    end
+end
+
+function Tracker.DragCard()
+    local c = Tracker.dragCard
+    if not c then
+        c = CreateFrame("Frame", nil, rowsClip)
+        c.bg = c:CreateTexture(nil, "BACKGROUND")
+        c.bg:SetAllPoints()
+        c.hi = c:CreateTexture(nil, "BORDER")
+        c.hi:SetAllPoints()
+        c.hi:SetTexture(DUI.Win.Parts.WHITE)
+        c.edge = c:CreateTexture(nil, "ARTWORK")
+        c.edge:SetTexture(DUI.Win.Parts.WHITE)
+        c.edge:SetPoint("TOPLEFT")
+        c.edge:SetPoint("BOTTOMLEFT")
+        c:SetAlpha(0)
+        c:Hide()
+        Tracker.dragCard = c
+    end
+    return c
+end
+
+-- Places the dragged rows and their card where the mouse holds them.
+local function placeDragged(d, at)
+    local zb
+    for _, b in ipairs(d.list) do if b.kind == "zone" then zb = b; break end end
+    if not zb then return end
+    local delta = at - (zb.y + zb.h / 2)
+    local top, bottom = math.huge, -math.huge
+    for _, b in ipairs(d.list) do
+        local f = frames[b.key]
+        if f then
+            local st = ns.Animate.State(f)
+            ns.Animate.Jump(f, b.y + delta, st.dx, st.a)
+            top, bottom = math.min(top, b.y), math.max(bottom, b.y + b.h)
+        end
+    end
+    local c = Tracker.dragCard
+    if c and top < bottom then
+        local pad = ns.Rows.HI_PAD
+        c:ClearAllPoints()
+        c:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -(top + delta - pad))
+        c:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, -(top + delta - pad))
+        c:SetHeight(bottom - top + pad * 2)
+    end
+    if ns.Items then ns.Items.Follow() end
+end
+
+local function liftRows(d, on)
+    local base = (rowsClip:GetFrameLevel() or 0) + 1
+    for key in pairs(d.keys) do
+        local f = frames[key]
+        if f then f:SetFrameLevel(on and base + Tracker.DRAG_LEVEL or base) end
+    end
+end
+
 function Tracker.ZoneDragStart(f)
     local b = f and f.block
     if not (b and b.kind == "zone") or Tracker.zoneDrag then return end
@@ -743,9 +892,22 @@ function Tracker.ZoneDragStart(f)
     local y = cursorY()
     local order = shownZones()
     if not y or #order < 2 then return end
-    Tracker.zoneDrag = { frame = f, name = b.label, order = order, from = order,
+    local keys, list = dragGroup(b.label)
+    Tracker.zoneDrag = { frame = f, name = b.label, order = order, from = order, keys = keys, list = list,
                          startY = y, startAt = b.y + b.h / 2 }
     ns.Rows.Hover(f, true)
+    local c = Tracker.DragCard()
+    local bg = Style.BACKGROUND
+    c.bg:SetColorTexture(bg[1], bg[2], bg[3], 1)   -- solid, so the rows it passes over don't show through
+    local hi = DUI.Win.Parts.HI
+    c.hi:SetVertexColor(hi[1], hi[2], hi[3], hi[4])
+    c.edge:SetWidth(DUI.Pixel.Px(c, Tracker.DRAG_EDGE))
+    Style.PaintAccent(c.edge, 1, "VERTICAL")
+    c:SetFrameLevel((rowsClip:GetFrameLevel() or 0) + Tracker.DRAG_LEVEL - 1)
+    liftRows(Tracker.zoneDrag, true)
+    placeDragged(Tracker.zoneDrag, Tracker.zoneDrag.startAt)
+    DUI.Motion.AlphaTo(c, 1, DUI.Motion.FAST)
+    DUI.Motion.Tween("quests:dragdim", Tracker.dragDim, Tracker.DRAG_DIM, DUI.Motion.FAST, setDim)
     Tracker.dragger = Tracker.dragger or CreateFrame("Frame", nil, holder)
     Tracker.dragger:SetScript("OnUpdate", function() DUI.SafeCall(Tracker.ZoneDragMove) end)
 end
@@ -761,6 +923,10 @@ function Tracker.ZoneDragMove()
     local y = cursorY()
     if not y then return end
     local at = d.startAt + (d.startY - y)
+    at = math.max(0, math.min(at, Tracker.contentHeight or at))
+    -- The rows' own spots changed if the list laid out again since the last frame.
+    d.keys, d.list = dragGroup(d.name)
+    placeDragged(d, at)
     local spans = zoneSpans()
     local over
     for _, s in ipairs(spans) do
@@ -790,6 +956,15 @@ function Tracker.ZoneDragStop()
     if not sameList(d.order, d.from) then
         DUI.DB.Character().questZoneOrder = ns.Layout.MergeZoneOrder(Tracker.ZoneOrder(), d.order)
     end
+    -- The rows settle from where the mouse left them into their place.
+    d.keys = dragGroup(d.name)
+    liftRows(d, false)
+    for _, b in ipairs(shown) do
+        local f = d.keys[b.key] and frames[b.key]
+        if f then ns.Animate.Glide(f, b.y) end
+    end
+    if Tracker.dragCard then DUI.Motion.AlphaTo(Tracker.dragCard, 0, DUI.Motion.FAST, true) end
+    DUI.Motion.Tween("quests:dragdim", Tracker.dragDim, 1, DUI.Motion.FAST, setDim)
     local f = d.frame
     ns.Rows.Hover(f, type(f.IsMouseOver) == "function" and f:IsMouseOver() == true)
     Tracker.Queue(true)
@@ -857,10 +1032,15 @@ end
 -- corner; the old handle was wider). Marked `follows`: a spot that was the panel's
 -- corner may still follow the data text strip (the info panel's
 -- Tracker.FollowStrip); moving it by hand saves a plain one.
+-- Each old spot is carried over once: the info panel letting go of the copy, or a
+-- Reset, would otherwise bring it back at every login. A new spot saved for the
+-- game's tracker carries over again.
 function Tracker.Migrate()
     local pos = DUI.DB.Positions()
     local old = pos[Tracker.OLD_MOVER]
-    if pos[Tracker.MOVER] or type(old) ~= "table" or type(old[1]) ~= "number" then return end
+    if type(old) ~= "table" or type(old[1]) ~= "number" or old.carried then return end
+    old.carried = true
+    if pos[Tracker.MOVER] then return end
     pos[Tracker.MOVER] = { old[1] + (Tracker.OLD_W - Tracker.HOLDER[1]) / 2, old[2], follows = true }
 end
 
@@ -885,8 +1065,10 @@ end
 local function softenBlock(f, y, a)
     local edge = 1
     if ns.Scroll and not pinned(f) then edge = ns.Scroll.EdgeFor(y, f:GetHeight()) end
+    if Tracker.dragDim < 1 and not pinned(f) and not Tracker.Dragged(f.key) then edge = edge * Tracker.dragDim end
     f:SetAlpha(a * edge)
 end
+Tracker.softenBlock = softenBlock
 
 local function placeBlock(f, y, dx, a)
     local top = y
@@ -1005,12 +1187,24 @@ function Tracker.PaintControls()
     c.zone.SetActive(zoneOnly)
 end
 
+-- Whether the Quests title leaves room for the controls on its line: the controls sit
+-- left of the header's arrow, so a long title (a long word in another language, a small
+-- tracker) would run under them.
+function Tracker.TitleFits(h)
+    local c = Tracker.controls
+    local w = h and h.label and h.label:GetStringWidth()
+    if type(w) ~= "number" or DUI.IsSecret(w) then return true end
+    local cw = c.all:GetWidth() + 4 + c.zone:GetWidth()
+    return w + Tracker.CONTROL_GAP <= Tracker.Width() - (ns.Rows.CHEVRON + Tracker.CONTROL_GAP) - cw
+end
+
 -- Controls show while the mouse is over the list (and a moment after it leaves).
--- The count under them fades out.
+-- The count under them fades out, and so does the title when it doesn't fit beside them.
+-- With the filter under the header's line (`filterRow`) they never show.
 local function alpha(a) Tracker.controls:SetAlpha(a) end
 function Tracker.Hovered()
     local c = Tracker.controls
-    local over = (view:IsMouseOver() == true) or (c:IsShown() and c:IsMouseOver() == true)
+    local over = db.filterRow ~= true and ((view:IsMouseOver() == true) or (c:IsShown() and c:IsMouseOver() == true))
     local now = GetTime()
     if over then Tracker.lastOver = now end
     local want = over or (Tracker.lastOver and now - Tracker.lastOver < Tracker.CONTROL_LINGER)
@@ -1045,6 +1239,13 @@ function Tracker.Hovered()
             local from = h.countGoal and fs:GetAlpha() or goal
             h.countGoal = goal
             M.Tween(fs, from, goal, goal == 0 and M.FAST or M.NORMAL, function(a) fs:SetAlpha(a) end)
+        end
+        local tg = (c:IsShown() and not c.leaving and not Tracker.TitleFits(h)) and 0 or 1
+        if h.labelGoal ~= tg then
+            local fs = h.label
+            local from = h.labelGoal and fs:GetAlpha() or tg
+            h.labelGoal = tg
+            M.Tween(fs, from, tg, tg == 0 and M.FAST or M.NORMAL, function(a) fs:SetAlpha(a) end)
         end
     end
 end
@@ -1170,6 +1371,9 @@ function Tracker.Build(mod)
     DUI.On("SettingChanged", function(scope, path)
         if scope == "InfoPanel" and (path == "map.size" or path == "map.enabled") and db.matchMap then Tracker.Apply() end
     end)
+    -- Its frame's border or padding changed too: the info panel says so once it
+    -- has laid the map out again.
+    DUI.On("MinimapSpanChanged", function() if db.matchMap then Tracker.Apply() end end)
     Tracker.built = true
     Tracker.Render(false)
     Tracker.hoverTicker = C_Timer.NewTicker(0.1, function()

@@ -115,6 +115,27 @@ T.test("ah tooltip: the lines go in once when the post-call runs twice", functio
     T.deq(lefts(GameTooltip.__rows), { "Auction", "Seen 1 min ago" })
 end)
 
+-- Seen by a player: a recipe's tooltip showed the auction price of the item it
+-- makes. The recipe's data link names the crafted item; its id is the recipe's.
+T.test("ah tooltip: a recipe shows its own price, not the crafted item's", function()
+    local M = load()
+    local RECIPE, MADE = 8395, 8204
+    M.Store.Record("US-PvE", tostring(RECIPE), 1380, 5, NOW)
+    M.Store.Record("US-PvE", tostring(MADE), 22098, 5, NOW)
+    local tip = GameTooltip
+    tip:ClearLines()
+    tip.__link = link(MADE)
+    tip:AddLine("Pattern: Tough Scorpid Helm")
+    local data = { type = 0, id = RECIPE, hyperlink = link(MADE) }
+    for _, fn in ipairs(post[0] or {}) do fn(tip, data) end
+    T.deq(lefts(tip.__rows), { "Auction", "Seen 1 min ago" })
+    T.eq(tip.__rows[2].right, DaylightUI.Widgets.Money(1380), "the recipe's price")
+    -- An item's own link (a suffix kept) still wins over its bare id.
+    T.deq(lefts(fill(link(MADE))), { "Auction", "Seen 1 min ago" })
+    T.eq(GameTooltip.__rows[2].right, DaylightUI.Widgets.Money(22098))
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("ah tooltip: no line while DaylightMogul owns the Auction House", function()
     local M = load({ mogul = true })
     T.eq(M.mogul, true)
@@ -272,4 +293,34 @@ T.test("ah tooltip: a recipe that makes an item says cost to make; a plain spell
     T.eq(rows[2].right, DaylightUI.Widgets.Money(300))
     T.deq(lefts(fillRecipe(M, 133, {})), {}, "Fireball has no reagents")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Speed: the game fills a hovered item's tooltip again every 0.2 s.
+
+T.test("ah tooltip speed: the same item's price lines are built once, until a price or a setting changes", function()
+    local M = load()
+    M.Store.Record("US-PvE", tostring(HERB), 100, 60, NOW - 120)
+    local keys, key = 0, M.Items.Key
+    M.Items.Key = function(...) keys = keys + 1; return key(...) end
+    for _ = 1, 5 do fill(link(HERB)) end
+    T.eq(keys, 1, "five refills, one read")
+    M.Store.Record("US-PvE", tostring(HERB), 90, 60, NOW)
+    local rows = fill(link(HERB))
+    T.eq(rows[2].right, DaylightUI.Widgets.Money(90), "a new price shows at once")
+    local setting = M.Setting
+    M.Setting = function(k) if k == "tooltipAge" then return false end return setting(k) end
+    T.deq(lefts(fill(link(HERB))), { "Auction" }, "a setting shows at once")
+    M.Setting = setting
+    M.Items.Key = key
+end)
+
+T.test("ah tooltip speed: refilling a priced item's tooltip makes no garbage", function()
+    local M = load()
+    M.Store.Record("US-PvE", tostring(HERB), 100, 60, NOW - 120)
+    local l = link(HERB)
+    local kb = require("helpers").garbageMadeBy(function() M.Tooltip.Lines(l, false, 1) end, 200)
+    T.truthy(kb < 2, "price lines: " .. kb .. " KB")
+    local lines = { "Peacebloom", "Requires Level 5", "Sell Price: 1 copper" }
+    kb = require("helpers").garbageMadeBy(function() M.Tooltip.FillLines(lines) end, 200)
+    T.truthy(kb < 2, "no bundle lines: " .. kb .. " KB")
 end)

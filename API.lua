@@ -12,6 +12,10 @@
 -- bars' holders (unit = the bar's key: "main", "bar2"... "stance", "pet").
 -- 1.6: "meterrow", a damage meter window's row (unit = "<window>:<place>").
 -- 1.13: "rollcard", a loot roll's card (unit = the game's roll id).
+-- 1.19, painted only (no unit): "window" (the window kit's), "gamewindow"
+-- (the game's windows the Skins module dresses), "aura" (buff and debuff
+-- icons, locked while auras are secret: Report.Lockable), "chat", "infopanel",
+-- "datatext", "xpbar", "combattext".
 -- Frame events, args (kind, frame, unit, isPreview): FrameMade,
 -- FrameUnitChanged, FrameRemoved, FrameStyled. A frame that changes unit (a
 -- pooled plate) first gets FrameRemoved for the old one. Preview frames (test
@@ -56,7 +60,11 @@ local OWN_EVENTS = { CraftShown = true, CraftHidden = true, CraftProfessionChang
     -- 1.14: spellID, piece key (CooldownProc adds true or false).
     CooldownUsable = true, CooldownProc = true, CooldownBuffUp = true, CooldownBuffDown = true,
     -- The tooltips' look switched (1.12): "rich" or "simple".
-    TooltipStyleChanged = true }
+    TooltipStyleChanged = true,
+    -- Proc Alerts' (1.16): key, stacks (ProcHidden: key).
+    ProcShown = true, ProcRenewed = true, ProcHidden = true,
+    -- The XP orbs' (1.17): amount, kind, x, y, known (XPOrbsLanded: amount).
+    XPGained = true, XPOrbsLanded = true }
 
 local lists = {} -- event -> array of listeners { fn, owner, event, dead }
 local counts = {} -- event -> listeners still alive
@@ -149,7 +157,7 @@ function API.Off(handle)
         if stopPainterRef then stopPainterRef(handle) end
         return
     end
-    if type(handle) == "table" and handle.cooldownWatch == true then
+    if type(handle) == "table" and (handle.cooldownWatch == true or handle.procWatch == true) then
         for _, h in ipairs(handle.handles) do API.Off(h) end
         return
     end
@@ -167,7 +175,7 @@ end
 -- Notifies everyone listening to event: the listeners present when it began
 -- (one added now waits for the next fire, though FrameMade's replay hands it
 -- the frame in progress at once), skipping any removed since.
-local function fire(event, a, b, c, d)
+local function fire(event, a, b, c, d, f)
     local list = lists[event]
     if not list then return end
     local n = #list
@@ -175,7 +183,7 @@ local function fire(event, a, b, c, d)
     firing[event] = (firing[event] or 0) + 1
     for i = 1, n do
         local e = list[i]
-        if not e.dead then DUI.SafeCallAs(e.owner or L["an addon"], e.fn, a, b, c, d) end
+        if not e.dead then DUI.SafeCallAs(e.owner or L["an addon"], e.fn, a, b, c, d, f) end
     end
     local depth = firing[event] - 1
     firing[event] = depth
@@ -274,8 +282,8 @@ function Report.Styled(kind, frame, isPreview)
 end
 
 -- A window's event (OWN_EVENTS only; just a table read when nobody listens).
-function Report.Event(event, a, b, c, d)
-    if OWN_EVENTS[event] and (counts[event] or 0) > 0 then fire(event, a, b, c, d) end
+function Report.Event(event, a, b, c, d, f)
+    if OWN_EVENTS[event] and (counts[event] or 0) > 0 then fire(event, a, b, c, d, f) end
 end
 
 -- Rows of a list refilled repeatedly from a pool (shop tiles, profession list
@@ -433,9 +441,37 @@ local function tidy(kind)
     paintDirty[kind] = nil
 end
 
+-- Kinds whose frames the client locks while auras are secret (its aura
+-- buttons: combat, a boss, a keystone, a PvP match). Any call on them then
+-- errors, so their paints wait until that lifts (DUI.AfterRestrictions).
+local lockable = {}
+function Report.Lockable(kind) lockable[kind] = true end
+
+local function locked(kind) return lockable[kind] and DUI.Restricted and DUI.Restricted() end
+
+-- Runs fn now, or once restrictions lift for a lockable kind (key: one queued run each).
+local function whenOpen(kind, key, fn)
+    if locked(kind) then DUI.AfterRestrictions(fn, "api-paint:" .. kind .. ":" .. key) else fn() end
+end
+
+local heldPaints = {} -- lockable kind -> { frame -> info or false } waiting for restrictions to lift
 function Report.Painted(kind, frame, info)
     local list = painters[kind]
     if not list then return end
+    if locked(kind) then
+        local held = heldPaints[kind]
+        if not held then
+            held = setmetatable({}, { __mode = "k" })
+            heldPaints[kind] = held
+        end
+        held[frame] = info or false
+        DUI.AfterRestrictions(function()
+            local now = heldPaints[kind]
+            heldPaints[kind] = nil
+            for f, i in pairs(now or {}) do Report.Painted(kind, f, i or nil) end
+        end, "api-paint:" .. kind .. ":held")
+        return
+    end
     paintingNow[kind] = (paintingNow[kind] or 0) + 1
     for i = 1, #list do
         local e = list[i]
@@ -445,6 +481,25 @@ function Report.Painted(kind, frame, info)
     paintingNow[kind] = depth
     if depth == 0 and paintDirty[kind] then tidy(kind) end
 end
+
+-- A kind several modules paint (aura buttons: the buffs and the unit frames).
+-- Each hands over a frame's parts, what it shows and how to repaint it as it
+-- makes it, instead of registering the kind's functions itself.
+local shared = setmetatable({}, { __mode = "k" }) -- frame -> { parts, info, repaint }
+function Report.MadeShared(kind, frame, parts, info, repaint)
+    shared[frame] = { parts = parts, info = info, repaint = repaint }
+    Report.Made(kind, frame)
+end
+local function openShared(kind)
+    Report.Parts(kind, function(f) local s = shared[f]; return s and s.parts end)
+    Report.Info(kind, function(f) local s = shared[f]; return s and s.info end)
+    Report.Repainter(kind, function(f)
+        local s = shared[f]
+        if s and s.repaint then s.repaint(f) end
+    end)
+end
+openShared("aura")
+Report.Lockable("aura")
 
 -- Every frame of kind ever made (real first, then previews), once each.
 local function eachMade(kind, fn)
@@ -506,13 +561,15 @@ local function stopPainter(e)
         end
     end
     if (paintingNow[kind] or 0) > 0 then paintDirty[kind] = true else tidy(kind) end
-    repaintAll(kind)
-    -- What the others paint goes back on top of Daylight UI's look.
-    for _, other in ipairs(painters[kind] or {}) do
-        if not other.dead then
-            eachMade(kind, function(frame) paintOne(other, kind, frame, rowInfo[frame]) end)
+    whenOpen(kind, "stop", function()
+        repaintAll(kind)
+        -- What the others paint goes back on top of Daylight UI's look.
+        for _, other in ipairs(painters[kind] or {}) do
+            if not other.dead then
+                eachMade(kind, function(frame) paintOne(other, kind, frame, rowInfo[frame]) end)
+            end
         end
-    end
+    end)
 end
 
 stopPainterRef = stopPainter
@@ -536,8 +593,11 @@ local function startPainter(owner, kind, fn, opts)
     -- A claimed piece is no longer Daylight UI's, so remove Daylight UI's look from it before the
     -- plugin paints (a gradient overlay, a vertex color).
     if partsOf[kind] then
-        if next(e.owns) then repaintAll(kind) end
-        eachMade(kind, function(frame) if not e.dead then paintOne(e, kind, frame, rowInfo[frame]) end end)
+        whenOpen(kind, tostring(e), function()
+            if e.dead then return end
+            if next(e.owns) then repaintAll(kind) end
+            eachMade(kind, function(frame) if not e.dead then paintOne(e, kind, frame, rowInfo[frame]) end end)
+        end)
     end
     if DUI.Fire then DUI.Fire("PluginsChanged") end
     return e
@@ -546,14 +606,17 @@ end
 -- A kind's parts just arrived (its module loaded after the plugin asked).
 -- Claims take effect and every frame made so far is painted.
 paintAsked = function(kind)
-    local list = painters[kind]
-    if not list then return end
-    local claims = false
-    for _, e in ipairs(list) do if not e.dead and next(e.owns) then claims = true end end
-    if claims then repaintAll(kind) end
-    for _, e in ipairs(list) do
-        if not e.dead then eachMade(kind, function(frame) paintOne(e, kind, frame, rowInfo[frame]) end) end
-    end
+    if not painters[kind] then return end
+    whenOpen(kind, "parts", function()
+        local list = painters[kind]
+        if not list then return end
+        local claims = false
+        for _, e in ipairs(list) do if not e.dead and next(e.owns) then claims = true end end
+        if claims then repaintAll(kind) end
+        for _, e in ipairs(list) do
+            if not e.dead then eachMade(kind, function(frame) paintOne(e, kind, frame, rowInfo[frame]) end) end
+        end
+    end)
 end
 Report.StartPainter = startPainter
 
@@ -698,6 +761,13 @@ local function panelNs()
     return mod and mod.enabled and mod.ns or nil
 end
 
+-- The XP orbs (1.17): the player's orb settings { on, size, flight, color },
+-- nil while the info panel is off.
+function API.XPOrbs()
+    local ns = panelNs()
+    return ns and ns.XPOrbs and ns.XPOrbs.Settings() or nil
+end
+
 function API.MeterWindows()
     local ns = panelNs()
     local out = {}
@@ -812,6 +882,50 @@ function API.OpenCooldownEditor()
     return ns.CdmEditor.Open() == true
 end
 
+-- Proc Alerts (1.16): the procs this character watches, what's up now, and a
+-- flare to show for a moment. Nil or false while the module is off.
+local function procsNs()
+    local mod = DUI:GetModule("Procs")
+    local ns = mod and mod.enabled and mod.ns
+    if not (ns and ns.Data and ns.Flares and ns.Alerts) then return nil end
+    if DUI:Get("Procs", "enabled") == false then return nil end
+    return ns
+end
+
+function API.ProcAlerts()
+    local ns = procsNs()
+    if not ns then return nil end
+    local out = {}
+    for _, p in ipairs(ns.Data.Mine()) do
+        out[#out + 1] = { key = p.key, name = ns.Data.Name(p), spellID = p.spell, itemID = p.item,
+            design = ns.Alerts.Get(p.key, "design"), enabled = ns.Alerts.Get(p.key, "enabled") ~= false,
+            -- A buff-only proc is shown by the client itself, so Daylight UI
+            -- never sees when it comes: no state and no events for it.
+            drawnBy = p.mode == "aura" and "game" or "daylight" }
+    end
+    return out
+end
+
+-- A flare that's up: { key, stacks, left, dur, test }. Nil when it isn't.
+function API.ProcState(key)
+    local ns = procsNs()
+    local f = ns and str(key) and ns.Flares.live[key]
+    if not f then return nil end
+    local info = f.info or {}
+    return { key = key, stacks = info.stacks, dur = info.dur, test = f.test ~= nil and f.test ~= false,
+        left = f.endsAt and math.max(0, f.endsAt - GetTime()) or nil }
+end
+
+-- Shows a proc's flare for seconds (10 by default), as the options' Show
+-- button does: no sound and no events, so it never counts as a real proc.
+function API.TestProcAlert(key, seconds)
+    local ns = procsNs()
+    if not (ns and str(key) and ns.Data.BY[key] and ns.Flares.holder) then return false end
+    if seconds ~= nil and not (type(seconds) == "number" and seconds > 0) then return false end
+    ns.Flares.Test(key, seconds)
+    return true
+end
+
 -- Daylight UI's big frames by a fixed name (1.7), for a plugin to dock to or
 -- stay clear of. Nil when that part is off or not made yet.
 local NAMED = {
@@ -821,6 +935,10 @@ local NAMED = {
     afk = "DaylightUIAfkScreen", npc = "DaylightUINpc",
     -- 1.13: the loot roll cards' holder.
     rolls = "DaylightUIRollStack",
+    -- 1.16: the area round the character the proc flares hang in.
+    procs = "DaylightUIProcs",
+    -- 1.17: the missing-buffs row.
+    reminders = "DaylightUIBuffRemindersHolder",
 }
 API.FRAME_NAMES = {}
 for k in pairs(NAMED) do API.FRAME_NAMES[#API.FRAME_NAMES + 1] = k end
@@ -1054,11 +1172,61 @@ function API.GlowAround(frame, on, opts)
     local c
     if num(opts.r) and num(opts.g) and num(opts.b) then c = { opts.r, opts.g, opts.b } end
     DUI.Widgets.GlowAround(host, on ~= false, {
-        style = opts.style, frame = frame, parent = frame, layer = "OVERLAY", sub = 7,
+        style = DUI.Motion.GLOW_STYLES[opts.style] and opts.style or nil, frame = frame, parent = frame, layer = "OVERLAY", sub = 7,
         inset = num(opts.inset) or 0, thick = num(opts.thick) or DUI.Pixel.Px(frame, 2),
         size = num(opts.size), lo = c,
     })
     return true
+end
+
+-- The rest of the window kit's pieces (1.18), each the one Daylight UI's own
+-- windows use, so a plugin's window looks and moves the same.
+function API.Scroll(...) return DUI.Widgets.Scroll(...) end
+function API.Light(...) return DUI.Win.Parts.Light(...) end
+function API.Rule(...) return DUI.Win.Parts.Rule(...) end
+function API.Tab(...) return DUI.Widgets.Tab(...) end
+function API.TabLook(...) return DUI.Widgets.TabLook(...) end
+function API.Link(...) return DUI.Widgets.Link(...) end
+function API.Chip(...) return DUI.Widgets.Chip(...) end
+function API.Icon(...) return DUI.Widgets.Icon(...) end
+function API.IconButton(...) return DUI.Widgets.IconButton(...) end
+function API.ProgressBar(...) return DUI.Widgets.Bar(...) end
+function API.Grip(...) return DUI.Win.Grip(...) end
+function API.Money(...) return DUI.Widgets.Coins(...) end
+
+-- Only bars from API.ProgressBar have the fill this paints.
+function API.BarAccent(bar, alpha)
+    if type(bar) ~= "table" or type(bar.fill) ~= "table" then return false end
+    DUI.Widgets.BarAccent(bar, alpha)
+    return true
+end
+
+function API.PaintAccent(tex, alpha, orientation)
+    if type(tex) ~= "table" or type(tex.SetVertexColor) ~= "function" then return false end
+    DUI.Style.PaintAccent(tex, alpha, orientation)
+    return true
+end
+
+-- How tall the accent line along a window's top is (Win.LINE; the window kit
+-- loads after this file, so the number is kept here and a test holds them equal).
+API.LINE = 2
+
+-- The secure button a row of a window opens to cast through. It needs a
+-- global name: a secure button without one can't be clicked by key bindings
+-- or found again after a reload.
+function API.Caster(spec)
+    if type(spec) ~= "table" or type(spec.name) ~= "string" then return nil end
+    return DUI.Win.Caster(spec)
+end
+
+-- The options window's surface colors (window, card, control, line...), each
+-- a copy so a plugin can't change Daylight UI's own.
+function API.CardColors()
+    local out = {}
+    for k, c in pairs(DUI.Widgets.COLORS) do
+        if type(c) == "table" then out[k] = { c[1], c[2], c[3], c[4] } end
+    end
+    return out
 end
 
 function API.Accent() return DUI.Style.Accent() end
@@ -1266,6 +1434,9 @@ end
 -- Movers.Register and Fade.Register return nothing else.
 function View.RegisterMover(v, frame, key, label, default)
     if type(frame) ~= "table" or not str(key) then return false end
+    -- The default is a SetPoint list; anything else would only fail later, when
+    -- the mover places the frame.
+    if type(default) == "table" and not str(default[1]) then return false end
     return DUI.SafeCallAs(v.name, DUI.Movers.Register, frame, prefixed(v, key), label, default)
 end
 
@@ -1390,6 +1561,52 @@ function View.AddBuffCategory(v, key, spec)
     entry.label, entry.spells, entry.color = spec.label, spells, color
     DUI.Fire("BuffCategoriesChanged")
     return true
+end
+
+-- Missing buffs of a plugin's own (1.17): me.AddBuffReminder(key, { label,
+-- spells = { ids }, icon?, when? }) puts an icon in the missing-buffs row
+-- while none of those spells is on the player (and when(), if given, says
+-- true), under the row's own rules (a group, not resting, never in a fight).
+-- A click casts the highest one the player knows. Its key in the row is
+-- "<plugin>:<key>". Called again, it replaces the spec.
+local buffReminders = {}
+function Report.BuffReminders() return buffReminders end
+function View.AddBuffReminder(v, key, spec)
+    if not str(key) or type(spec) ~= "table" or not str(spec.label) or type(spec.spells) ~= "table"
+            or (spec.when ~= nil and type(spec.when) ~= "function") then
+        chat(L["%s: a missing buff needs a key, a label and a list of spell ids."], v.name)
+        return false
+    end
+    local spells = {}
+    for _, sid in ipairs(spec.spells) do if type(sid) == "number" then spells[#spells + 1] = sid end end
+    if #spells == 0 then
+        chat(L["%s: a missing buff needs a key, a label and a list of spell ids."], v.name)
+        return false
+    end
+    local full = v.name .. ":" .. key
+    local entry
+    for _, x in ipairs(buffReminders) do if x.key == full then entry = x end end
+    if not entry then
+        entry = { key = full, owner = v.name }
+        buffReminders[#buffReminders + 1] = entry
+        Report.Count(v.name, "buffreminders")
+    end
+    entry.label, entry.spells, entry.when = spec.label, spells, spec.when
+    entry.icon = (type(spec.icon) == "number" or str(spec.icon)) and spec.icon or nil
+    DUI.Fire("BuffRemindersChanged")
+    return true
+end
+function View.RemoveBuffReminder(v, key)
+    local full = str(key) and v.name .. ":" .. key
+    for i, x in ipairs(buffReminders) do
+        if x.key == full then
+            table.remove(buffReminders, i)
+            Report.Count(v.name, "buffreminders", nil, -1)
+            DUI.Fire("BuffRemindersChanged")
+            return true
+        end
+    end
+    return false
 end
 
 -- Bag groups (1.7): me.AddBagGroup(key, { label, match = fn(item) -> true })
@@ -1533,6 +1750,124 @@ function View.AddGlowStyle(v, key, spec)
     if not DUI.Motion.GLOW_STYLES[full] then Report.Count(v.name, "glowstyles") end
     DUI.Widgets.AddGlowStyle(full, spec.label, lap, spec.draw)
     return true
+end
+
+-- Shell styles (1.20): me.AddShellStyle(key, { label, desc, hide, layout, lean })
+-- adds a way to draw every shell (border, band, shadow, background, bevel) to
+-- General > Borders and shadows, as "Plugin:key". Daylight UI hides the piece
+-- groups in hide and runs layout(layer, look) after each layout of a shell
+-- (Style.lua). Called again, it updates the style.
+local SHELL_PIECE = {}
+for _, k in ipairs(DUI.Style.SHELL_PIECES) do SHELL_PIECE[k] = true end
+function View.AddShellStyle(v, key, spec)
+    if not str(key) or type(spec) ~= "table" or not str(spec.label) or type(spec.layout) ~= "function" then
+        chat(L["%s: a shell style needs a key, a label and a layout function."], v.name)
+        return false
+    end
+    local hide = {}
+    for _, group in ipairs(type(spec.hide) == "table" and spec.hide or {}) do
+        if SHELL_PIECE[group] then hide[#hide + 1] = group
+        else chat(L["%s: a shell style can hide border, band, shadow, background or bevel, not %s."], v.name, tostring(group)) end
+    end
+    local full = v.name .. ":" .. key
+    if not DUI.Style.SHELL_STYLES[full] then Report.Count(v.name, "shellstyles") end
+    DUI.Style.AddShellStyle(full, { label = spec.label, desc = str(spec.desc), hide = hide, layout = spec.layout,
+                                    lean = spec.lean == true, owner = v.name })
+    DUI.Fire("ShellStylesChanged")
+    return true
+end
+
+-- The shell styles a player can pick (1.20), Daylight first: a list of { key, label }.
+function API.ShellStyles()
+    local out = {}
+    for _, k in ipairs(DUI.Style.SHELL_STYLE_ORDER) do
+        out[#out + 1] = { key = k, label = DUI.Style.SHELL_STYLES[k].label }
+    end
+    return out
+end
+
+-- Window motions (1.20): me.AddWindowMotion(key, { label, open, close }) adds a
+-- way for Daylight UI's windows to open and close to General > Motion, as
+-- "Plugin:key". open(m, t) and close(m, t) run each frame of the move, t from
+-- 0 to 1 over Daylight UI's own time (Motion.lua). Called again, it updates it.
+function View.AddWindowMotion(v, key, spec)
+    if not str(key) or type(spec) ~= "table" or not str(spec.label)
+        or (type(spec.open) ~= "function" and type(spec.close) ~= "function") then
+        chat(L["%s: a window motion needs a key, a label and an open or close function."], v.name)
+        return false
+    end
+    local full = v.name .. ":" .. key
+    if not DUI.Motion.WINDOW_MOTIONS[full] then Report.Count(v.name, "motions") end
+    DUI.Motion.AddWindowMotion(full, { label = spec.label, owner = v.name,
+        open = type(spec.open) == "function" and spec.open or nil,
+        close = type(spec.close) == "function" and spec.close or nil })
+    DUI.Fire("WindowMotionsChanged")
+    return true
+end
+
+-- The window motions a player can pick (1.20), Glide first: a list of { key, label }.
+function API.WindowMotions()
+    local M, out = DUI.Motion, {}
+    for _, k in ipairs(M.WINDOW_MOTION_ORDER) do out[#out + 1] = { key = k, label = M.WINDOW_MOTIONS[k].label } end
+    return out
+end
+
+-- Accents (1.20): me.AddAccent(key, { label, stops }) adds an accent to
+-- General > Color's Accent color menu, as "Plugin:key": one color, or a
+-- gradient of 2 to 5 drawn like the custom gradient (Style.lua). Called again,
+-- it changes the colors and repaints once, after any fight.
+function View.AddAccent(v, key, spec)
+    local stops = type(spec) == "table" and spec.stops
+    local good = str(key) and str(spec and spec.label) and type(stops) == "table" and #stops >= 1 and #stops <= 5
+    for _, c in ipairs(good and stops or {}) do
+        if type(c) ~= "table" or type(c[1]) ~= "number" or type(c[2]) ~= "number" or type(c[3]) ~= "number" then good = false end
+    end
+    if not good then
+        chat(L["%s: an accent needs a key, a label and 1 to 5 colors, each { r, g, b }."], v.name)
+        return false
+    end
+    local clamp = function(x) return math.max(0, math.min(1, x)) end
+    local own = {}
+    for i, c in ipairs(stops) do own[i] = { clamp(c[1]), clamp(c[2]), clamp(c[3]) } end
+    local full = v.name .. ":" .. key
+    if not DUI.Style.PLUGIN_ACCENTS[full] then Report.Count(v.name, "accents") end
+    DUI.Style.AddAccent(full, { label = spec.label, stops = own, owner = v.name })
+    return true
+end
+
+-- The accents a player can pick (1.20), Daylight UI's first: a list of { key, label }.
+function API.Accents()
+    local S, out = DUI.Style, {}
+    for _, k in ipairs(S.ACCENT_ORDER) do out[#out + 1] = { key = k, label = S.ACCENTS[k] } end
+    return out
+end
+
+-- Sound sets (1.20): me.AddSoundSet(key, { label, sounds }) adds a choice to
+-- each of General > Sounds' menus, as "Plugin:key". sounds: any of open,
+-- close, click, toggle, dismiss, snap, spend, refund, apply, done, gone, each a
+-- file path, a file id or "lsm:<name>"; one it has no file for plays Daylight UI's.
+function View.AddSoundSet(v, key, spec)
+    local sounds = type(spec) == "table" and spec.sounds
+    if not str(key) or not str(spec and spec.label) or type(sounds) ~= "table" then
+        chat(L["%s: a sound set needs a key, a label and its sounds."], v.name)
+        return false
+    end
+    local own = {}
+    for name, file in pairs(sounds) do
+        if DUI.Sound.KINDS[name] and (str(file) or type(file) == "number") then own[name] = file
+        else chat(L["%s: a sound set has no sound called %s."], v.name, tostring(name)) end
+    end
+    local full = v.name .. ":" .. key
+    if not DUI.Sound.SETS[full] then Report.Count(v.name, "soundsets") end
+    DUI.Sound.AddSet(full, { label = spec.label, owner = v.name, sounds = own })
+    return true
+end
+
+-- The sound sets a player can pick (1.20): a list of { key, label }.
+function API.SoundSets()
+    local out = {}
+    for _, k in ipairs(DUI.Sound.SET_ORDER) do out[#out + 1] = { key = k, label = DUI.Sound.SETS[k].label } end
+    return out
 end
 
 -- Setup guide pages (1.7): me.AddSetupStep({ id, title, desc, groups,
@@ -1973,6 +2308,84 @@ function View.WatchCooldown(v, what, handlers)
     return handle
 end
 
+-- A burst of XP orbs of the plugin's own (1.17): count orbs from x, y
+-- (UIParent units) into the experience bar. It only looks: the bar keeps its
+-- value and no event fires. False while the orbs are off.
+function View.ShowXPOrbs(v, x, y, count)
+    local ns = panelNs()
+    if not (ns and ns.XPOrbs) then return false end
+    return ns.XPOrbs.Show(x, y, count)
+end
+
+-- One proc's moments (1.16): shown, renewed (each with key, stacks), hidden
+-- (key), and changed(state) once now and after each of them.
+local PROC_WATCH = { shown = "ProcShown", renewed = "ProcRenewed", hidden = "ProcHidden" }
+function View.WatchProc(v, key, handlers)
+    if not (str(key) and type(handlers) == "table" and next(handlers) ~= nil and procsNs()) then return nil end
+    for name, fn in pairs(handlers) do
+        if not (PROC_WATCH[name] or name == "changed") or type(fn) ~= "function" then
+            DUI.Print(string.format(L["%s: WatchProc has no moment called %s."], v.name, tostring(name)))
+            return nil
+        end
+    end
+    local changed = handlers.changed
+    local handle = { procWatch = true, handles = {} }
+    for name, event in pairs(PROC_WATCH) do
+        local fn = handlers[name]
+        if fn or changed then
+            handle.handles[#handle.handles + 1] = API.On(event, function(k, stacks)
+                if k ~= key then return end
+                if fn then fn(k, stacks) end
+                if changed then changed(API.ProcState(key)) end
+            end, v.name)
+        end
+    end
+    if changed then DUI.SafeCallAs(v.name, changed, API.ProcState(key)) end
+    return handle
+end
+
+-- An alert of the plugin's own (1.16), in Daylight UI's flares: the plugin
+-- says when it shows and goes. Its key is "<plugin>:<key>" to everyone else.
+local function ownProc(v, key) return str(key) and (v.name .. ":" .. key) or nil end
+function View.AddProcAlert(v, key, spec)
+    local ns = procsNs()
+    local full = ownProc(v, key)
+    if not (ns and full and type(spec) == "table") then return false end
+    local design, anim = spec.design or "sun", spec.anim or "pulse"
+    if not (ns.Data.DESIGNS[design] and ns.Data.ANIMS[anim]) then return false end
+    if spec.stacks ~= nil and not (type(spec.stacks) == "number" and spec.stacks >= 1) then return false end
+    if spec.sound ~= nil and type(spec.sound) ~= "string" and type(spec.sound) ~= "number" then return false end
+    local was = ns.Data.BY[full]
+    if was and was.owner ~= v.name then return false end
+    ns.Data.AddPlugin({ key = full, class = "PLUGIN", owner = v.name, label = str(spec.name) or key,
+        design = design, anim = anim, stacks = spec.stacks and math.floor(spec.stacks) or nil,
+        sound = spec.sound, combatOnly = false })
+    if ns.Flares.live[full] then ns.Flares.Repaint() end
+    return true
+end
+
+-- info: left and dur (seconds) for the time drain, stacks. False while Proc
+-- Alerts is off or for an alert never added.
+function View.ShowProcAlert(v, key, info)
+    local ns = procsNs()
+    local full = ownProc(v, key)
+    local p = ns and full and ns.Data.BY[full]
+    if not (p and p.owner == v.name and ns.Flares.holder) then return false end
+    if info ~= nil and type(info) ~= "table" then return false end
+    info = info or {}
+    local left, dur = tonumber(info.left), tonumber(info.dur)
+    local f = ns.Flares.Show(full, { left = left, dur = dur or left, stacks = tonumber(info.stacks) })
+    return f ~= nil
+end
+
+function View.HideProcAlert(v, key)
+    local ns = procsNs()
+    local full = ownProc(v, key)
+    if not (ns and full and ns.Flares.live[full]) then return false end
+    ns.Flares.Hide(full)
+    return true
+end
+
 function View.Paint(v, kind, fn, opts)
     local h = Report.StartPainter(v.name, kind, fn, opts)
     if h then Report.Count(v.name, "paints", kind) end
@@ -2004,7 +2417,7 @@ function Report.Changers() return changeOrder end
 -- Named hooks (1.3): me.Hook(tbl, "Fn", after), me.Wrap(tbl, "Fn",
 -- fn(original, ...)), me.Unhook(handle). Only on Daylight UI's own tables (the
 -- core, a module's ns, or a table inside either), never a frame and never the
--- game's. Several plugins on one function all keep working, each runs under
+-- game's, even one Daylight UI keeps a reference to. Several plugins on one function all keep working, each runs under
 -- its own name, and a wrap that errors falls back to Daylight UI's own.
 
 local hooked = {} -- tbl -> name -> { orig, wraps = {}, afters = {}, fn }
@@ -2016,22 +2429,41 @@ local function isWidget(t)
     return not ok or type(got) == "function"
 end
 
--- Daylight UI's own: the core table, a module's ns, or a table one or two
--- levels inside either.
-local function ours(tbl)
-    if type(tbl) ~= "table" or tbl == _G or isWidget(tbl) then return false end
-    local roots = { DUI }
-    for _, mod in DUI.Modules() do
-        if type(mod.ns) == "table" then roots[#roots + 1] = mod.ns end
+-- Daylight UI keeps references to some of the game's tables. Those are globals
+-- under the game's names, and hooking one would taint the game's own calls.
+local function gameTable(tbl)
+    for name, v in pairs(_G) do
+        if v == tbl and not (type(name) == "string" and name:find("^DaylightUI")) then return true end
     end
-    for _, root in ipairs(roots) do
-        if root == tbl then return true end
-        for _, a in pairs(root) do
-            if a == tbl then return true end
-            if type(a) == "table" and not isWidget(a) then
-                for _, b in pairs(a) do if b == tbl then return true end end
+    return false
+end
+
+-- How far below the core table or a module's ns a plugin can reach to hook.
+local HOOK_DEPTH = 4
+
+-- Daylight UI's own: the core table, a module's ns, or a table up to
+-- HOOK_DEPTH levels inside either, searched nearest first.
+local function ours(tbl)
+    if type(tbl) ~= "table" or tbl == _G or isWidget(tbl) or gameTable(tbl) then return false end
+    local level, seen = { DUI }, { [DUI] = true }
+    for _, mod in DUI.Modules() do
+        local ns = mod.ns
+        if type(ns) == "table" and not seen[ns] then seen[ns] = true; level[#level + 1] = ns end
+    end
+    for depth = 0, HOOK_DEPTH do
+        local deeper = {}
+        for _, t in ipairs(level) do
+            if t == tbl then return true end
+            if depth < HOOK_DEPTH then
+                for _, v in pairs(t) do
+                    if type(v) == "table" and not seen[v] and v ~= _G and not isWidget(v) then
+                        seen[v] = true
+                        deeper[#deeper + 1] = v
+                    end
+                end
             end
         end
+        level = deeper
     end
     return false
 end

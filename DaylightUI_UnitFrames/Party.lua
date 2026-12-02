@@ -40,9 +40,9 @@ Party.SAMPLES = {
     { name = "Lift", class = "PRIEST", health = 100, healthValue = 1900, power = 85, powerValue = 2040, powerToken = "MANA",
       portraitClass = "PRIEST", level = 20, heals = 10, role = "HEALER", dispel = "Magic" },
     { name = "Shallan", class = "WARLOCK", health = 54, healthValue = 1600, power = 40, powerValue = 1040, powerToken = "MANA",
-      portraitClass = "WARLOCK", level = 19, marker = 3, role = "DAMAGER", target = true },
+      portraitClass = "WARLOCK", level = 19, marker = 3, role = "DAMAGER", target = true, healAbsorbs = 12 },
     { name = "Jasnah", class = "MAGE", health = 88, healthValue = 1700, power = 72, powerValue = 1800, powerToken = "MANA",
-      portraitClass = "MAGE", level = 20, absorbs = 15, role = "DAMAGER" },
+      portraitClass = "MAGE", level = 20, absorbs = 12, overshield = 15, role = "DAMAGER" },
 }
 
 -- You as a sample, with your own name and class.
@@ -95,8 +95,13 @@ end
 
 function Party.ShowSample(b, i, cfg)
     local box, n = ns.AuraGroups.Box(b, cfg), not b.fullSample and i or nil
-    ns.AuraGroups.ShowSample(b.sampleSet, b, cfg.auras, box, n)
-    ns.Indicators.ShowSample(b.sampleSet, b, cfg.indicators, box, n)
+    if b.noAuras then
+        ns.AuraGroups.HideSample(b.sampleSet)
+        ns.Indicators.HideSample(b.sampleSet)
+    else
+        ns.AuraGroups.ShowSample(b.sampleSet, b, cfg.auras, box, n, cfg.iconBorder)
+        ns.Indicators.ShowSample(b.sampleSet, b, cfg.indicators, box, n)
+    end
     ns.PartyPets.ShowSample(b)
     ns.PartyTargets.ShowSample(b, i)
     -- The healer is casting, so the page's preview shows every piece.
@@ -189,4 +194,4 @@ DUI.RegisterTestPart("party", "Party", 60, function()
     local d = db()
     return d ~= nil and Party.group:IsOn(d.party) == true
 end)
-DUI.On("TestPartChanged", function(key) if key == "party" then previewForTestMode(DUI.testMode) end end)
+DUI.On("TestPartChanged", function(key) if key == "party" or key == "auras" then previewForTestMode(DUI.testMode) end end)

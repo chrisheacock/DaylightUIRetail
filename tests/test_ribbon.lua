@@ -163,7 +163,9 @@ T.test("Ribbon: the ring spans the whole ribbon, centered on it", function()
     local H = f:GetHeight() + f.hitTop + f.foot
     -- Set into the frame the ring is built out from that radius (Socket.lua).
     local S = ns.Socket
-    T.near(p.mask:GetWidth() / 2, S.PICTURE * DaylightUI.Pixel.Snap(f, H * ns.STYLES.ribbon.ring * S.SIZE), 1e-6)
+    local Rb = DaylightUI.Pixel.Snap(f, H * ns.STYLES.ribbon.ring * S.SIZE)
+    local gap = DaylightUI.Pixel.Px(f, S.GAP_PX)
+    T.near(p.mask:GetWidth() / 2, math.min(S.PICTURE * Rb, (S.PICTURE + S.HAIR) * Rb - gap), 1e-6)
     T.near(f.portraitY, DaylightUI.Pixel.Snap(f, (f.hitTop - f.foot) / 2), 1e-6, "centered, on a whole pixel")
     local _, _, _, _, y = p:GetPoint(1)
     T.near(y, f.portraitY)
@@ -531,4 +533,45 @@ T.test("a backdrop style on party buttons, and as a setup guide card", function(
     local c = { inner = CreateFrame("Frame") }
     T.noerror(function() DUI.InstallerCards.Draw.frameStyle(c, "card", 140, 70) end)
     T.noerror(c.redraw)
+end)
+
+T.test("bar ends: Ribbon's power line leans back in under a flipped end, and its fill follows the end it runs toward", function()
+    local DUI, ns = login()
+    ribbon(DUI, ns)
+    DUI:Set("UnitFrames", "player.slantUnder", true)
+    stub.RunTimers()
+    local S = DaylightUI.Style
+    local f = ns.frames.player
+    local sl = S.GetSlant(f.line)
+    T.eq(sl.side, "right"); T.isnil(sl.under, "the line leans the usual way")
+    T.eq(sl.ref.drop.right, f:GetHeight(), "from the frame's bottom corner")
+    T.eq((S.GetFillAngle(f.line.set.power)), "right")
+    -- Only the outer end angled: the line follows that end alone, its fill square.
+    DUI:Set("UnitFrames", "player.slant", false)
+    DUI:Set("UnitFrames", "player.portrait", "none")
+    DUI:Set("UnitFrames", "player.slantOuter", true)
+    stub.RunTimers()
+    sl = S.GetSlant(f.line)
+    T.eq(sl.side, "left")
+    T.isnil((S.GetFillAngle(f.line.set.power)), "its fill runs toward the straight end")
+end)
+
+-- The line carries on the frame's angled end, well inside the line this far
+-- down; a fill run to its border filled its last stretch out of sight, so full
+-- power showed before it was.
+T.test("Ribbon: a full power line ends at its angled edge", function()
+    local DUI, ns = login()
+    ribbon(DUI, ns)
+    local f = ns.frames.player
+    local line = f.line
+    local sl = DaylightUI.Style.GetSlant(line)
+    T.truthy(sl and sl.ref and (sl.side == "right" or sl.side == "both"), "its right end is angled")
+    local k = sl.cut / sl.ref.height
+    local B = DaylightUI.Pixel.Px(line, DaylightUI.Style.BorderPx(line))
+    local top = sl.ref.height - line:GetHeight() + B
+    local want = B * math.sqrt(1 + k * k) + k * top
+    T.truthy(want - B > 1, "the edge is inside the line")
+    local _, _, _, x = f.power:GetPoint(2)
+    T.near(-x, want, 0.01, "a full fill ends at the edge, not behind it")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

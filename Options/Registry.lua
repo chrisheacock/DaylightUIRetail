@@ -75,6 +75,16 @@ function Options.Validate(items, defaults, errors, where)
             if type(item.func) ~= "function" then fail("button without func") end
         elseif item.type == "custom" then
             if type(item.build) ~= "function" then fail("custom without build") end
+        elseif item.ends ~= nil then
+            -- A bar end's menu (Options.EndRows): two switches behind one dropdown.
+            local e = item.ends
+            if item.type ~= "dropdown" or type(e) ~= "table" or (e.side ~= "left" and e.side ~= "right") then
+                fail("ends needs a dropdown and a side")
+            elseif item.key ~= e.on then
+                fail("ends: key is not its angled switch")
+            elseif type(DUI.DB.GetPath(defaults, e.on)) ~= "boolean" or type(DUI.DB.GetPath(defaults, e.flip or "")) ~= "boolean" then
+                fail("ends: " .. tostring(e.on) .. " or " .. tostring(e.flip) .. " has no true/false default")
+            end
         elseif VALUE[item.type] and (item.get or item.set) then
             if type(item.get) ~= "function" or type(item.set) ~= "function" then fail("get without set")
             elseif item.default ~= nil and type(item.default) ~= "function" then fail("default is not a function") end
@@ -297,7 +307,42 @@ end
 -- "Show X" without changing anyone's saved value.
 local function saved(page, item)
     if item.get then return item.get() end
+    local e = item.ends
+    if e then
+        return DUI.Style.EndGlyph(e.side, DUI:Get(page.scope, Options.Key(page, e.on)),
+            DUI:Get(page.scope, Options.Key(page, e.flip)))
+    end
     return DUI:Get(page.scope, Options.Key(page, item.key))
+end
+
+-- The choices of every bar end's menu, in order.
+Options.END_VALUES = { straight = "Straight", slash = "Leans /", backslash = "Leans \\" }
+Options.END_ORDER = { "straight", "slash", "backslash" }
+
+-- A bar's two end menus, one per end, each read from and written to two
+-- switches: whether that end is angled, and whether it's flipped (its bottom
+-- corner out). o.name names the bar in both labels ("Cast bar"), o.left and
+-- o.right are { on = key, flip = key } plus their own optional disabled,
+-- hidden and note; o.disabled, o.hidden, o.note and o.since apply to both.
+-- Returns the two rows, left first.
+function Options.EndRows(o)
+    local rows = {}
+    for _, side in ipairs({ "left", "right" }) do
+        local e = o[side]
+        local note = (e.note and (" " .. e.note) or "") .. (o.note and (" " .. o.note) or "")
+        local own, all = e.disabled, o.disabled
+        local ownH, allH = e.hidden, o.hidden
+        rows[#rows + 1] = {
+            type = "dropdown", key = e.on, alsoKeys = { e.flip },
+            ends = { side = side, on = e.on, flip = e.flip },
+            label = o.name .. " " .. side .. " end", since = o.since,
+            values = Options.END_VALUES, order = Options.END_ORDER,
+            desc = "Straight, or angled either way. On the right end / puts the top corner out and \\ the bottom one; on the left end it's the other way round. Each end is set on its own." .. note,
+            disabled = (own or all) and function(get) return (all and all(get)) or (own and own(get)) or false end or nil,
+            hidden = (ownH or allH) and function(get) return (allH and allH(get)) or (ownH and ownH(get)) or false end or nil,
+        }
+    end
+    return rows
 end
 
 function Options.Get(page, item)
@@ -328,6 +373,12 @@ function Options.Set(page, item, value)
     local ok
     if item.set then
         ok = item.set(value) ~= false   -- only an explicit false means refused
+    elseif item.ends then
+        -- Straight clears the flip too, so nothing is left saved for that end.
+        local e = item.ends
+        local on, flip = DUI.Style.EndFromGlyph(e.side, value)
+        ok = DUI:Set(page.scope, Options.Key(page, e.flip), flip)
+        ok = DUI:Set(page.scope, Options.Key(page, e.on), on) and ok
     else
         ok = DUI:Set(page.scope, Options.Key(page, item.key), value)
     end
@@ -351,7 +402,15 @@ end
 
 function Options.Default(page, item)
     local d
-    if item.get then d = item.default and item.default() else d = DUI.DB.GetPath(page.defaults or {}, Options.Key(page, item.key)) end
+    if item.get then
+        d = item.default and item.default()
+    elseif item.ends then
+        local e, defaults = item.ends, page.defaults or {}
+        d = DUI.Style.EndGlyph(e.side, DUI.DB.GetPath(defaults, Options.Key(page, e.on)),
+            DUI.DB.GetPath(defaults, Options.Key(page, e.flip)))
+    else
+        d = DUI.DB.GetPath(page.defaults or {}, Options.Key(page, item.key))
+    end
     if item.invert and d ~= nil then return d ~= true end
     return d
 end
@@ -750,6 +809,20 @@ local GENERAL_KEY = { font = "font", bar = "barTexture", back = "barBack" }
 -- (the accent's).
 local ORDINAL = { "First", "Second", "Third", "Fourth", "Fifth" }
 
+-- A menu of looks other addons add beside Daylight UI's own (shell styles,
+-- window motions): each plugin's shows its addon's name after its label.
+function Options.PluginChoices(styles, order)
+    local values, keys = {}, {}
+    for _, k in ipairs(order) do
+        local st = styles[k]
+        local label = type(st) == "table" and st.label or tostring(st)
+        local owner = type(st) == "table" and st.owner
+        values[k] = owner and string.format("%s (%s)", label, owner) or label
+        keys[#keys + 1] = k
+    end
+    return values, keys
+end
+
 -- Lists of rows one after another, for a group that takes in a helper's rows.
 function Options.Join(...)
     local out = {}
@@ -847,8 +920,59 @@ end
 -- section from General's values (Style.lua). extra: more rows that belong to
 -- the section's own look (a border color), shown only while it's off too.
 local function lookOff(path) return function(get) return get(path .. ".global") ~= false end end
+
+-- The Border color and Shadow color rows, each with its One color picker under
+-- it. prefix: "" for General, else a look path and a dot. kind: whose border
+-- the descriptions speak of (BORDER_WORDS). dis: an extra disabled rule (a
+-- piece's own look switched off). Fresh tables each call, so a section can add
+-- a choice of its own (the loot feed's quality color).
+Options.BORDER_COLORS_SINCE = "2.4.5"
+local BORDER_WORDS = {
+    general = { "The color of every Daylight UI border, on frames, windows and panels: Daylight UI's own dark outline, your accent color, your class color, or a color you pick. A heavy border's band takes a darker shade of it.",
+                "The color of the soft shadow around Daylight UI's frames and windows: black, your accent color, your class color, or a color you pick. A light color glows instead of shading." },
+    section = { "The color of its border: Daylight UI's own dark outline, your accent color, your class color, or a color you pick. A heavy border's band takes a darker shade of it.",
+                "The color of the soft shadow around it: black, your accent color, your class color, or a color you pick. A light color glows instead of shading." },
+    frame = { "The color of this frame's border: Daylight UI's own dark outline, your accent color, your class color, or a color you pick. A heavy border's band takes a darker shade of it.",
+              "The color of this frame's shadow: black, your accent color, your class color, or a color you pick. A light color glows instead of shading." },
+    bar = { "The color of this bar's border: Daylight UI's own dark outline, your accent color, your class color, or a color you pick. A heavy border's band takes a darker shade of it.",
+            "The color of this bar's shadow: black, your accent color, your class color, or a color you pick. A light color glows instead of shading." },
+}
+local function pickOnChoose(key, fallback)
+    return function(k)
+        if k ~= "custom" or not DUI.Widgets then return end
+        local c = DUI:Get("general", key) or { fallback[1], fallback[2], fallback[3] }
+        DUI.Widgets.PickCustom(c, function(col) DUI:Set("general", key, col) end)
+    end
+end
+function Options.BorderColorRows(prefix, kind, dis)
+    local since, words = Options.BORDER_COLORS_SINCE, BORDER_WORDS[kind] or BORDER_WORDS.section
+    local function gate(own)
+        if not dis then return own end
+        return function(get) return dis(get) == true or (own ~= nil and own(get) == true) end
+    end
+    local border = { type = "dropdown", key = prefix .. "borderColor", label = "Border color", since = since,
+        values = { shell = "Daylight UI", accent = "Accent color", class = "Class color", custom = "One color" },
+        order = { "shell", "accent", "class", "custom" }, desc = words[1] }
+    local borderCustom = { type = "color", key = prefix .. "borderCustom", label = "Custom border color", since = since,
+        desc = "The border, when Border color is One color.",
+        disabled = gate(function(get) return get(prefix .. "borderColor") ~= "custom" end) }
+    local shadow = { type = "dropdown", key = prefix .. "shadowColor", label = "Shadow color", since = since,
+        values = { black = "Black", accent = "Accent color", class = "Class color", custom = "One color" },
+        order = { "black", "accent", "class", "custom" }, desc = words[2] }
+    local shadowCustom = { type = "color", key = prefix .. "shadowCustom", label = "Custom shadow color", since = since,
+        desc = "The shadow, when Shadow color is One color.",
+        disabled = gate(function(get) return get(prefix .. "shadowColor") ~= "custom" end) }
+    border.disabled, shadow.disabled = gate(nil), gate(nil)
+    if kind == "general" then
+        border.onPick = pickOnChoose("borderCustom", DUI.DB.GENERAL_DEFAULTS.borderCustom)
+        shadow.onPick = pickOnChoose("shadowCustom", DUI.DB.GENERAL_DEFAULTS.shadowCustom)
+    end
+    return border, borderCustom, shadow, shadowCustom
+end
+
 function Options.LookRows(path, dis, since, extra)
     local off = lookOff(path)
+    local colors = { Options.BorderColorRows(path .. ".", "section") }
     local function row(item)
         item.since = item.since or since
         local own = item.disabled
@@ -873,10 +997,12 @@ function Options.LookRows(path, dis, since, extra)
               desc = "Rounds the corners, up to about three times the border thickness." }),
         row({ type = "slider", key = path .. ".borderAlpha", label = "Border opacity", min = 0, max = 1, step = 0.05, unit = "%",
               desc = "How solid the border is: at 0 it's fully see-through." }),
+        row(colors[1]), row(colors[2]),
         row({ type = "slider", key = path .. ".shadowPx", label = "Shadow size", min = 0, max = 12, step = 1, unit = "px",
               desc = "How far the soft shadow around it reaches." }),
         row({ type = "slider", key = path .. ".shadowAlpha", label = "Shadow opacity", min = 0, max = 1, step = 0.05, unit = "%",
               desc = "How dark the shadow around it is." }),
+        row(colors[3]), row(colors[4]),
         row({ type = "slider", key = path .. ".windowAlpha", label = "Background opacity", min = 0, max = 1, step = 0.05, unit = "%",
               desc = "How solid its background is: at 0 it's fully see-through." }),
         row({ type = "dropdown", key = path .. ".windowTint", label = "Background color",
@@ -921,8 +1047,18 @@ local SOUND_VALUES = { soft = "Soft", game = "The game's own", none = "None" }
 local SOUND_SOFT = { soft = "Soft", none = "None" }
 local function soundKind(kind, label, desc, noGame)
     return { type = "dropdown", key = "soundKinds." .. kind, label = label, desc = desc,
-             values = noGame and SOUND_SOFT or SOUND_VALUES,
-             order = noGame and { "soft", "none" } or { "soft", "game", "none" },
+             -- Then the sound sets other addons add (Sound.SETS).
+             choices = function()
+                 local values, order = {}, noGame and { "soft", "none" } or { "soft", "game", "none" }
+                 for k, v in pairs(noGame and SOUND_SOFT or SOUND_VALUES) do values[k] = v end
+                 local S = DUI.Sound
+                 for _, k in ipairs(S and S.SET_ORDER or {}) do
+                     local set = S.SETS[k]
+                     values[k] = string.format("%s (%s)", set.label, set.owner or "?")
+                     order[#order + 1] = k
+                 end
+                 return values, order
+             end,
              fallback = "soft",
              onPick = function() if DUI.Sound then DUI.Sound.Sample(kind) end end,
              disabled = function(get) return get("sounds") == false end }
@@ -1296,6 +1432,7 @@ Options.RegisterPage({
     },
 })
 
+local generalColors = { Options.BorderColorRows("", "general") }
 Options.RegisterPage({
     id = "appearance", section = "core", label = "Appearance", scope = "general", defaults = DUI.DB.GENERAL_DEFAULTS,
     desc = "The look shared by everything Daylight UI draws.",
@@ -1363,6 +1500,18 @@ Options.RegisterPage({
               desc = "The size of the whole interface, the game's windows too. Daylight UI keeps it the same when the game "
                   .. "changes its own (a new resolution, another monitor), so your frames stay where you put them. "
                   .. "It takes the place of the game's UI scale setting, for every character on this account." },
+            { type = "dropdown", label = "Play area", since = "2.4.5",
+              choices = function() return DUI.Movers.PlayAreaChoices() end,
+              get = function() return DUI.Movers.PlayAreaShape() end,
+              set = function(v) DUI.Movers.SetPlayArea(v) end,
+              default = function() return "full" end,
+              hidden = function()
+                  local _, keys = DUI.Movers.PlayAreaChoices()
+                  return #keys <= 1
+              end,
+              desc = "On a very wide screen, keeps every Daylight UI frame, window and ready-made layout inside a narrower part "
+                  .. "of it, in the middle, so nothing ends up at the far edges. Full screen uses the whole width. "
+                  .. "It's for every character on this account." },
             { type = "slider", key = "scale", label = "Daylight UI scale", min = 0.5, max = 2, step = 0.05, unit = "x",
               desc = "Makes every Daylight UI frame and window bigger or smaller. To size one frame alone, unlock the frames and scroll over it." },
             { type = "slider", key = "fontScale", label = "Text scale", min = 0.7, max = 1.6, step = 0.05, unit = "x",
@@ -1394,13 +1543,21 @@ Options.RegisterPage({
               desc = "Dims every bar color." },
         }) },
         { label = "Borders and shadows", items = {
+            { type = "dropdown", key = "shellStyle", label = "Shell style", since = "2.6",
+              choices = function() return Options.PluginChoices(DUI.Style.SHELL_STYLES, DUI.Style.SHELL_STYLE_ORDER) end,
+              fallback = "daylight",
+              hidden = function() return #DUI.Style.SHELL_STYLE_ORDER <= 1 end,
+              desc = "How the border, corners and shadow of every Daylight UI frame and window are drawn. "
+                  .. "Styles other than Daylight come from addons you have installed." },
             { type = "toggle", key = "heavyBorder", label = "Heavy border",
               desc = "Adds a warm band inside the black outline, lit along the top. When off, the border is a plain dark line." },
             { type = "toggle", key = "gradientBorder", label = "Gradient window borders",
               desc = "When the accent color is a gradient (Daylight's, your class's or your own), every Daylight UI border runs along it: windows, panels, frames and nameplates. Needs Gradients on (General > Gradients).",
               disabled = function(get)
                   local a = get("accent")
-                  return (a ~= "gradient" and a ~= "classGradient" and a ~= "customGradient") or DUI.Gradients.Flat()
+                  local plugin = DUI.Style.PLUGIN_ACCENTS[a]
+                  return (a ~= "gradient" and a ~= "classGradient" and a ~= "customGradient" and not (plugin and not plugin.one))
+                      or DUI.Gradients.Flat()
               end },
             { type = "slider", key = "borderPx", label = "Border thickness", min = 1, max = 16, step = 1, unit = "px",
               desc = "In screen pixels, so it stays sharp at any UI scale. Heavy border needs 3 or more." },
@@ -1408,10 +1565,12 @@ Options.RegisterPage({
               desc = "Rounds the corners, up to about three times the border thickness." },
             { type = "slider", key = "borderAlpha", label = "Border opacity", min = 0, max = 1, step = 0.05, unit = "%",
               desc = "How solid the borders around Daylight UI's frames and windows are: at 0 they're fully see-through." },
+            generalColors[1], generalColors[2],
             { type = "slider", key = "shadowPx", label = "Shadow size", min = 0, max = 12, step = 1, unit = "px",
               desc = "How far the soft shadow around Daylight UI's frames and windows reaches." },
             { type = "slider", key = "shadowAlpha", label = "Shadow opacity", min = 0, max = 1, step = 0.05, unit = "%",
               desc = "How dark the shadow around Daylight UI's frames and windows is." },
+            generalColors[3], generalColors[4],
         } },
         { label = "Windows", items = {
             { type = "slider", key = "windowAlpha", label = "Window background opacity", min = 0, max = 1, step = 0.05, unit = "%",
@@ -1436,6 +1595,13 @@ Options.RegisterPage({
         { label = "Motion", items = {
             { type = "toggle", key = "motion", label = "Motion effects",
               desc = "Windows glide in and out, tooltips fade in, a spell's icon pops when it's ready, gold and XP count up. When off, everything snaps into place." },
+            { type = "dropdown", key = "windowMotion", label = "Window motion", since = "2.6",
+              choices = function() return Options.PluginChoices(DUI.Motion.WINDOW_MOTIONS, DUI.Motion.WINDOW_MOTION_ORDER) end,
+              fallback = "glide",
+              hidden = function() return #DUI.Motion.WINDOW_MOTION_ORDER <= 1 end,
+              disabled = function(get) return get("motion") == false end,
+              desc = "How Daylight UI's windows move as they open and close. Motions other than Glide come from addons "
+                  .. "you have installed. Needs Motion effects (General > Appearance)." },
             { type = "dropdown", key = "buttonGlow", label = "Main button glow",
               choices = function() return DUI.Motion.GlowChoices("Off") end,
               disabled = function(get) return get("motion") == false end,
@@ -1512,6 +1678,8 @@ local function barFxItems(spec, c)
                  " Needs Motion effects (General > Appearance)." },
         { type = "slider", key = base .. "speed", label = "Animation speed", min = 0.25, max = 3, step = 0.05, unit = "x", since = "1.8.5",
           disabled = none, desc = "How fast the animation moves. 1x is its usual pace." },
+        { type = "toggle", key = base .. "flip", label = "Flip direction", since = "2.4.3",
+          disabled = none, desc = "Mirrors the animation end to end, as it looks on a bar that fills the other way." },
         { type = "slider", key = base .. "strength", label = "Animation strength", min = 0.1, max = 1, step = 0.05, unit = "%", since = "1.8.5",
           disabled = none, desc = "How strongly the animation shows over the bar's own fill. Lower blends it in softly." },
         { type = "dropdown", key = base .. "colors", label = "Animation colors", since = "1.8.5",
@@ -1525,7 +1693,7 @@ local function barFxItems(spec, c)
           hidden = function(get) return get(base .. "colors") ~= "custom" end, disabled = none,
           desc = "The other end of the custom pair." },
         { type = "toggle", key = base .. "react", label = "React to hits and heals", since = "1.8.5",
-          hidden = function() return c.kind ~= "health" end, disabled = none, desc = "Animations that react (Tide) move with every heal and hit. When off, they keep their steady pace." },
+          hidden = function() return c.kind ~= "health" end, disabled = none, desc = "Animations that react (Tide, Daybreak) move with every heal and hit. When off, they keep their steady pace." },
         { type = "slider", key = base .. "reactSize", label = "Reaction size", min = 0.25, max = 2, step = 0.05, unit = "x", since = "1.8.5",
           hidden = function() return c.kind ~= "health" end, disabled = function(get) return none(get) or get(base .. "react") == false end,
           desc = "How big a reaction is. The game doesn't say how big a hit or heal was, so every one moves the same." },

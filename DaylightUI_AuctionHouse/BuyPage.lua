@@ -287,15 +287,17 @@ end
 -- then merged pairwise a budget a frame. Until a build is done the last
 -- complete index serves. It's rebuilt when the ruleset knows a different
 -- number of items. Only names the game already holds go in; one it hadn't
--- loaded is added when it arrives (its item event), never by asking for it or
+-- loaded is added after it arrives (its item event), never by asking for it or
 -- building again: asking for thousands of names made the game itself stall
 -- while typing.
-local index = { rkey = nil, n = -1, entries = {}, missing = {}, builtAt = 0 }
+local index = { rkey = nil, n = -1, entries = {}, missing = {}, arrived = {}, extra = {}, builtAt = 0, merges = 0 }
 BP.nameIndex = index
 local build
 BP.MERGE_BUDGET = 8000
 BP.CONTAINS_LOOKED = 2000
 BP.INDEX_SLICE = 100      -- names looked up a frame while building: each unknown one is a load for the game
+BP.INSERT_MOST = 16       -- arrived names put in one by one; more go in with one merge
+BP.MERGE_LOOK = 256       -- names merged between looks at the clock
 
 local function byLower(a, b) return a[1] < b[1] end
 
@@ -310,28 +312,36 @@ local function merge(a, b)
     return out
 end
 
+-- Only names the game already holds: asking for one it doesn't makes it load
+-- the item, and thousands of those stall the game while the player types.
+local function heldName(id)
+    local cached = C_Item and C_Item.IsItemDataCachedByID
+    if cached and not cached(id) then return nil end
+    return ns.Items.Name(id)
+end
+
 local function buildStep(job)
     if build ~= job then return end
     local keys = job.keys
     if job.pos <= #keys then
         local chunk = {}
-        local last = math.min(job.pos + BP.INDEX_SLICE - 1, #keys)
-        local cached = C_Item and C_Item.IsItemDataCachedByID
-        for k = job.pos, last do
+        local last, stop, k = math.min(job.pos + BP.INDEX_SLICE - 1, #keys), ns.Game.Deadline(), job.pos
+        while k <= last do
             local id = ns.Items.ID(keys[k])
-            -- only names the game already holds: asking for one it doesn't makes it load
-            -- the item, and thousands of those stall the game while the player types
-            local name = id and (not cached or cached(id)) and ns.Items.Name(id) or nil
+            local name = id and heldName(id)
             if name then chunk[#chunk + 1] = { string.lower(name), name, id }
             elseif id then job.missing[id] = true end
+            k = k + 1
+            if ns.Game.Late(stop) then break end
         end
-        job.pos = last + 1
+        job.pos = k
         table.sort(chunk, byLower)
         job.runs[#job.runs + 1] = chunk
     elseif #job.runs > 1 then
-        local done, nextRuns, r, k = 0, {}, job.runs, 1
+        local done, nextRuns, r, k, stop = 0, {}, job.runs, 1, ns.Game.Deadline()
         while k <= #r do
-            if done >= BP.MERGE_BUDGET or k == #r then
+            -- MERGE_BUDGET names or the frame's time, whichever comes first, a pair at least
+            if done >= BP.MERGE_BUDGET or k == #r or (done > 0 and ns.Game.Late(stop)) then
                 for m = k, #r do nextRuns[#nextRuns + 1] = r[m] end
                 break
             end
@@ -348,6 +358,24 @@ local function buildStep(job)
         index.rkey, index.entries, index.n, index.missing = job.rkey, out, job.n, job.missing
         index.builtAt = GetTime()
         build = nil
+        -- names that arrived after their slice was read, or were still waiting
+        -- to go into the old list, go in with the next arrivals
+        local waiting = index.merging and index.merging.batch or {}
+        index.merging = nil
+        for _, list in ipairs({ waiting, index.extra }) do
+            for _, ent in ipairs(list) do
+                if index.missing[ent[3]] then
+                    index.arrived[ent[3]] = true
+                    index.pending = true
+                end
+            end
+        end
+        index.extra = {}
+        for _, id in ipairs(job.late) do
+            index.missing[id] = true
+            index.arrived[id] = true
+            index.pending = true
+        end
         if page and page.complete and page.box:HasFocus() then page.complete:Refresh() end
         return
     end
@@ -365,25 +393,148 @@ local function ensureIndex(rkey)
     for key in pairs(items or {}) do
         if not string.find(key, ":", 1, true) then keys[#keys + 1] = key end
     end
-    local job = { rkey = rkey, keys = keys, pos = 1, runs = {}, missing = {}, n = n }
+    local job = { rkey = rkey, keys = keys, pos = 1, runs = {}, missing = {}, late = {}, n = n }
     build = job
     C_Timer.After(0, function() buildStep(job) end)
 end
 
--- A name the index was missing, now loaded: put in its sorted place.
+-- The build running now, nil when none (the tests watch it).
+function BP.IndexBuilding() return build end
+
+-- An item the index was missing has loaded. It's only noted here: putting each
+-- name in its sorted place shifted up to 30,000 entries, and a capital or a
+-- big browse sends hundreds of these events a second. They all go in together
+-- when the index is next read (mergeArrived).
 function BP.IndexLearn(itemID)
-    if not index.missing[itemID] then return end
-    local name = ns.Items.Name(itemID)
-    if not name then return end
-    index.missing[itemID] = nil
-    local lower, e = string.lower(name), index.entries
+    if index.missing[itemID] then
+        index.arrived[itemID] = true
+        index.pending = true
+    end
+    -- a build still reading noted it missing already, and hands that list over
+    if build and build.missing[itemID] then
+        build.missing[itemID] = nil
+        build.late[#build.late + 1] = itemID
+    end
+end
+
+-- The first place in a sorted list whose name is not before `key`.
+local function lowerBound(e, key)
     local lo, hi = 1, #e + 1
     while lo < hi do
         local mid = math.floor((lo + hi) / 2)
-        if e[mid][1] < lower then lo = mid + 1 else hi = mid end
+        if e[mid][1] < key then lo = mid + 1 else hi = mid end
     end
-    if e[lo] and e[lo][1] == lower then return end
-    table.insert(e, lo, { lower, name, itemID })
+    return lo
+end
+
+-- The index's names in order from the first at or after `key`, across the
+-- index and the names not in it yet (a merge's batch, then later arrivals), so
+-- a lookup in the middle of a merge finds what the finished merge will hold.
+-- A name in more than one list comes once, the index's own first. Stops when
+-- fn returns true.
+local function walk(key, fn)
+    local lists, at = { index.entries }, {}
+    if index.merging then lists[#lists + 1] = index.merging.batch end
+    if index.extra[1] then lists[#lists + 1] = index.extra end
+    for k, list in ipairs(lists) do at[k] = lowerBound(list, key) end
+    local last
+    while true do
+        local best, from
+        for k, list in ipairs(lists) do
+            local ent = list[at[k]]
+            if ent and (not best or ent[1] < best[1]) then best, from = ent, k end
+        end
+        if not best then return end
+        at[from] = at[from] + 1
+        if best[1] ~= last then
+            last = best[1]
+            if fn(best) then return end
+        end
+    end
+end
+
+-- One frame's part of a big merge: names until the frame's time is out (a
+-- look at the clock every BP.MERGE_LOOK names), then the rest next frame. The
+-- index stays as it was until the merge is done, its new names read from the
+-- batch meanwhile (walk). A name already in is left out, the index's own kept.
+local function mergeStep(job)
+    if index.merging ~= job then return end
+    local e, batch, out = job.from, job.batch, job.out
+    local i, j, n, last, na, nb = job.i, job.j, job.n, job.last, #job.from, #job.batch
+    local stop, looked = ns.Game.Deadline(), 0
+    while i <= na or j <= nb do
+        local ent
+        if j > nb or (i <= na and e[i][1] <= batch[j][1]) then
+            ent, i = e[i], i + 1
+        else
+            ent, j = batch[j], j + 1
+        end
+        if ent[1] ~= last then
+            n = n + 1
+            out[n] = ent
+            last = ent[1]
+        end
+        looked = looked + 1
+        if looked >= BP.MERGE_LOOK then
+            if ns.Game.Late(stop) then break end
+            looked = 0
+        end
+    end
+    if i > na and j > nb then
+        index.entries, index.merging = out, nil
+        return
+    end
+    job.i, job.j, job.n, job.last = i, j, n, last
+    C_Timer.After(0, function() mergeStep(job) end)
+end
+
+-- The names that arrived since the last read are read and sorted into the
+-- list not yet merged (index.extra). A few then go in their places at once;
+-- more go in with one merge, spread over frames by the clock (mergeStep). One
+-- the game no longer holds stays missing.
+local function mergeArrived()
+    if index.pending then
+        index.pending = false
+        local batch = {}
+        for id in pairs(index.arrived) do
+            index.arrived[id] = nil   -- clearing a field while walking the table is allowed
+            local name = index.missing[id] and heldName(id)
+            if name then
+                index.missing[id] = nil
+                batch[#batch + 1] = { string.lower(name), name, id }
+            end
+        end
+        table.sort(batch, byLower)
+        if batch[1] then index.extra = index.extra[1] and merge(index.extra, batch) or batch end
+    end
+    if index.merging or not index.extra[1] then return end
+    local extra, e = index.extra, index.entries
+    index.extra = {}
+    index.merges = index.merges + 1
+    if #extra <= BP.INSERT_MOST then
+        for _, ent in ipairs(extra) do
+            local at = lowerBound(e, ent[1])
+            if not (e[at] and e[at][1] == ent[1]) then table.insert(e, at, ent) end
+        end
+        return
+    end
+    index.merging = { from = e, batch = extra, out = {}, i = 1, j = 1, n = 0 }
+    mergeStep(index.merging)
+end
+
+-- The merge under way, nil when none (the tests watch it).
+function BP.IndexMerging() return index.merging end
+
+-- The itemID of a name (any case) the index holds, or nil. An index built for
+-- another ruleset is only read: the names that came wait for its rebuild.
+function BP.IndexFind(name)
+    if index.rkey and index.rkey == ns.Ruleset.Key() then mergeArrived() end
+    local lower, id = string.lower(name), nil
+    walk(lower, function(ent)
+        if ent[1] == lower then id = ent[3] end
+        return true
+    end)
+    return id
 end
 
 -- W.Complete's suggest: names that start with what's typed, then names that
@@ -396,13 +547,13 @@ function BP.Suggest(text)
     if not rkey then return nil end
     ensureIndex(rkey)
     if index.rkey ~= rkey then return nil end
-    local e = index.entries
-    local lo, hi = 1, #e + 1
-    while lo < hi do
-        local mid = math.floor((lo + hi) / 2)
-        if e[mid][1] < typed then lo = mid + 1 else hi = mid end
-    end
-    if e[lo] and e[lo][1] == typed then return nil end
+    mergeArrived()
+    local whole = false
+    walk(typed, function(ent)
+        whole = ent[1] == typed
+        return true
+    end)
+    if whole then return nil end
     local list, seen = {}, {}
     local function add(ent, label)
         seen[ent[1]] = true
@@ -410,22 +561,21 @@ function BP.Suggest(text)
         list[#list + 1] = { insert = ent[2], from = 1, to = #text, label = label or ent[2],
             note = info and ns.Items.ClassName(info.classID) or nil }
     end
-    local k = lo
-    while k <= #e and #list < BP.SUGGEST_MAX and string.sub(e[k][1], 1, #typed) == typed do
-        add(e[k])
-        k = k + 1
-    end
-    local accent = hex({ Style.Accent() })
-    for j = 1, math.min(#e, BP.CONTAINS_LOOKED) do
-        if #list >= BP.SUGGEST_MAX then break end
-        local ent = e[j]
+    walk(typed, function(ent)
+        if #list >= BP.SUGGEST_MAX or string.sub(ent[1], 1, #typed) ~= typed then return true end
+        add(ent)
+    end)
+    local accent, looked = hex({ Style.Accent() }), 0
+    walk("", function(ent)
+        if looked >= BP.CONTAINS_LOOKED or #list >= BP.SUGGEST_MAX then return true end
+        looked = looked + 1
         local at = not seen[ent[1]] and string.find(ent[1], typed, 1, true)
         if at then
             local name = ent[2]
             add(ent, string.sub(name, 1, at - 1) .. accent .. string.sub(name, at, at + #typed - 1) .. "|r"
                 .. string.sub(name, at + #typed))
         end
-    end
+    end)
     return list
 end
 
@@ -818,11 +968,13 @@ local function stepsOf(row, auctions)
                     steps[#steps + 1] = { kind = "step", auctionID = a.auctionID, unit = unit, buyout = buyout,
                         minBid = minBid, bid = (a.bid or 0) > 0 and a.bid or nil,
                         qty = a.qty, owner = a.owner, timeLeft = a.timeLeft, pct = pctOf(unit, usual),
-                        mine = (type(a.own) == "number" and a.own > 0) or nil }
+                        mine = (type(a.own) == "number" and a.own > 0) or nil,
+                        owners = a.owners, totalOwners = a.totalOwners, bidder = a.bidder, link = a.link }
                 end
             else
                 local own = type(a.own) == "number" and a.own > 0 and math.min(a.own, a.qty) or nil
-                steps[#steps + 1] = { kind = "step", unit = a.unit, qty = a.qty, own = own, pct = pctOf(a.unit, usual) }
+                steps[#steps + 1] = { kind = "step", unit = a.unit, qty = a.qty, own = own, pct = pctOf(a.unit, usual),
+                    owner = a.owner, owners = a.owners, totalOwners = a.totalOwners, timeLeft = a.timeLeft }
             end
         end
     end
@@ -1013,8 +1165,9 @@ function BP.PaintPick()
     for i, b in pairs(t.shown) do
         local d = t.rows[i]
         if b.pick and d then
-            if d == S.open then Parts.PickLine(b, true)
-            elseif d.kind == "step" and not d.auctionID then Parts.PickLine(b, reach[d] == true) end
+            -- The open row and the steps a buy covers are lit beside the table's own pick.
+            if d == S.open then Parts.PickLine(b, true, true)
+            elseif d.kind == "step" and not d.auctionID then Parts.PickLine(b, reach[d] == true, true) end
         end
     end
 end
@@ -1103,7 +1256,7 @@ local function fillLine(b, d, cols)
     Style.InkText(x.usual, "VALUE")
     x.pct:SetText(d.pct and (d.pct .. "%") or "")
     Style.InkText(x.pct, pctRole(d.pct))
-    if d == S.open then Parts.PickLine(b, true) end
+    if d == S.open then Parts.PickLine(b, true, true) end
 end
 
 local function makeStep(b)
@@ -1146,15 +1299,22 @@ local function fillStep(b, d, cols)
     Style.InkText(x.unit, d.unit and "VALUE" or "LABEL")
     x.pct:SetText(d.pct and (d.pct .. "%") or "")
     Style.InkText(x.pct, pctRole(d.pct))
-    if not d.auctionID then Parts.PickLine(b, covered()[d] == true) end
+    if not d.auctionID then Parts.PickLine(b, covered()[d] == true, true) end
 end
 
--- The item's own tooltip (the Tooltip module adds its auction line).
+-- The item's own tooltip (the Tooltip module adds its auction line). A price
+-- step shows its own auction's item when it has one (gear's stats differ), then
+-- who sells it, the time left and your bid, as the game's price rows do.
 local function onEnter(b, d)
     local row = d.kind == "step" and S.open or d
     if not (row and row.kind == "line" and type(row.itemID) == "number" and GameTooltip) then return end
     GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
-    ns.Items.SetTip(GameTooltip, row.key, row.itemID)
+    if d.kind == "step" and type(d.link) == "string" and d.link ~= "" and GameTooltip.SetHyperlink then
+        GameTooltip:SetHyperlink(d.link)
+    else
+        ns.Items.SetTip(GameTooltip, row.key, row.itemID)
+    end
+    if d.kind == "step" then ns.Tooltip.AuctionLines(GameTooltip, d) end
     GameTooltip:Show()
 end
 local function onLeave(b)
@@ -2208,8 +2368,49 @@ function BP.PaintTools()
     if animated(page.where) and was ~= label and label ~= "" then Motion.Fade(page.where, 0, 1, Motion.FAST) end
 end
 
+-- The game keeps its filters per character and its column sort for everyone
+-- through a reload (its saved g_auctionHouseFilters and sorts); Daylight UI keeps
+-- the same. The price cap stays for the visit only: left on unseen, it would
+-- hide what's for sale.
+local function playerID()
+    local id = UnitGUID and UnitGUID("player")
+    if type(id) ~= "string" or (issecretvalue and issecretvalue(id)) then return nil end
+    return id
+end
+
+function BP.SaveFilters()
+    local id = playerID()
+    if not id then return end
+    local f = S.filters
+    local picked = {}
+    for v, on in pairs(f.picked) do picked[v] = on end
+    ns.DB.Table("buyFilters")[id] = { minLevel = f.minLevel, maxLevel = f.maxLevel, usable = f.usable or nil, picked = picked }
+end
+
+local function hasColumn(id)
+    for _, c in ipairs(BP.COLS) do if c.id == id then return true end end
+    return false
+end
+
+function BP.LoadSaved()
+    local id = playerID()
+    local saved = id and ns.DB.Table("buyFilters")[id]
+    if type(saved) == "table" then
+        local f = S.filters
+        f.minLevel, f.maxLevel = tonumber(saved.minLevel), tonumber(saved.maxLevel)
+        f.usable = saved.usable == true
+        f.picked = {}
+        for v, on in pairs(type(saved.picked) == "table" and saved.picked or {}) do
+            if type(v) == "number" and type(on) == "boolean" then f.picked[v] = on end
+        end
+    end
+    local sort = ns.DB.Table("buySort")
+    if type(sort.id) == "string" and hasColumn(sort.id) then S.sort.id, S.sort.desc = sort.id, sort.desc == true end
+end
+
 -- A filter changed: the search on screen again with it.
 function BP.ApplyFilters()
+    BP.SaveFilters()
     BP.PaintTools()
     if S.query then BP.Run(S.query) end
 end
@@ -2380,8 +2581,13 @@ function BP.Build(p)
     right:SetPoint("BOTTOMRIGHT", body, "BOTTOMRIGHT", 0, 0)
     p.right = right
 
+    BP.LoadSaved()
     buildLeft(left)
     buildTools(right)
+    local f = S.filters
+    page.from:SetText(f.minLevel and tostring(f.minLevel) or "")
+    page.to:SetText(f.maxLevel and tostring(f.maxLevel) or "")
+    page.from.was, page.to.was = page.from:GetText(), page.to:GetText()
     local t = Parts.Table(right, {
         head = BP.COLS, top = BP.TABLE_TOP, bottom = BP.FOOT,
         rowHeight = { line = Parts.LINE, step = BP.STEP_H },
@@ -2391,9 +2597,14 @@ function BP.Build(p)
         padMore = function(d)
             if d.kind == "line" and type(d.itemID) == "number" then return function(b) BP.RowMenu(d, b) end end
         end,
-        link = function(d) return ns.Items.RowLink(d.kind == "step" and S.open or d) end,
+        link = function(d)
+            if d.kind == "step" and type(d.link) == "string" and d.link ~= "" then return d.link end
+            return ns.Items.RowLink(d.kind == "step" and S.open or d)
+        end,
         onSort = function(id, desc)
             S.sort.id, S.sort.desc = id, desc
+            local saved = ns.DB.Table("buySort")
+            saved.id, saved.desc = id, desc == true
             -- a cut-off list asks the server again in the new order
             if S.capped and SERVER_SORT[id] and S.query then return BP.Run(S.query) end
             BP.SortRows()

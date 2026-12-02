@@ -329,6 +329,23 @@ function Ed.LayoutMenu(owner)
     end })
 end
 
+-- Asks a new name for the layout this talent set uses. One not saved yet is
+-- saved first, so the name has somewhere to go.
+function Ed.AskRename()
+    local g = Ed.Group()
+    Data.Ensure(g)
+    local id = Data.Use(g)
+    local p = Data.Profile(id)
+    if not p then return end
+    local old = tostring(p.name)
+    DUI.Widgets.Prompt(string.format(L["Rename %s:"], old), old, function(name)
+        if Data.RenameProfile(id, name) then
+            Data.Changed()
+            if ui and ui.overlay:IsShown() then Ed.Draw() end
+        end
+    end)
+end
+
 -- Which talent set's layout is being edited (nil = the one in use).
 function Ed.Group() return Data.CurrentIndex() end
 function Ed.SetGroup(g)
@@ -938,8 +955,8 @@ local function onPieceEnter(self)
         L["Drag to move. Drop it beside another piece to hook it on, drag it away to free it. Delete removes it."])
 end
 
--- One preview piece: a frame with the spell's icon (icon shape), or an icon square
--- plus a bar with the spell's name and a time (bar shape).
+-- One preview piece: a frame with the spell's icon (icon shape), or a bar built by
+-- the real bars' own code (bar shape, CdmBars.Sample), so the two never differ.
 local function previewFor(id)
     local f = ui.pieces[id]
     if f then return f end
@@ -947,17 +964,12 @@ local function previewFor(id)
     f:SetFrameLevel(ui.overlay:GetFrameLevel() + 10)
     f:EnableMouse(true)
     f.id = id
-    DUI.Style.Shell(f, {})
+    f.shell = DUI.Style.Shell(f, {})
     f.icon = f:CreateTexture(nil, "ARTWORK")
     DUI.Style.CropIcon(f.icon)
     f.cd = CreateFrame("Cooldown", nil, f, "CooldownFrameTemplate")
     f.cd:SetAllPoints(f.icon)
     f.cd:SetDrawEdge(false)
-    f.bar = DUI.Style.Bar(f)
-    f.name = DUI.Style.Text(f.bar, 11, "LEFT")
-    f.name:SetPoint("LEFT", f.bar, "LEFT", 4, 0)
-    f.time = DUI.Style.Text(f.bar, 11, "RIGHT")
-    f.time:SetPoint("RIGHT", f.bar, "RIGHT", -4, 0)
     f.key = f:CreateFontString(nil, "OVERLAY")
     -- A sample stack count, over the swipe like the real icon's.
     f.over = CreateFrame("Frame", nil, f)
@@ -980,22 +992,6 @@ local function sample(id)
     local dur = 8 + (id % 23)
     local t = ((GetTime() or 0) + id * 1.7) % dur
     return dur, t
-end
-
--- The fill and the empty part as the spell's real bar paints them: its own Fill and
--- Background, else its group's Bar color and Background, and its animation.
-local function paintBarFill(f, set, id, p)
-    local CD = ns.Cooldowns
-    f.parts = f.parts or {}
-    f.parts.back = DUI.Style.BarBack(f.bar)
-    f.button = p
-    -- Per spell colors go by the spell id, as on the real bar.
-    if not f.cooldownInfo then f.cooldownInfo = { spellID = ns.CdmOwn and ns.CdmOwn.SpellOf(id) } end
-    CD.ColourBase(f, f.bar, f.parts, Data.PieceLook(set, id, "color"), p, Data.PieceLook(set, id, "barStops"))
-    local mode, v = CD.BackOf(p, { back = Data.PieceLook(set, id, "back"),
-        backColor = Data.PieceLook(set, id, "backColor"), backGradient = Data.PieceLook(set, id, "backGradient") })
-    CD.PaintBack(f.parts.back, mode, v)
-    CD.TrackFx(f, f.bar, f.parts, true)
 end
 
 -- The icon's swipe, cooldown numbers and count as the spell's real icon shows them.
@@ -1023,31 +1019,21 @@ end
 local function paintPiece(f, set, id, b)
     local p = set.pieces[id]
     local bar = p.shape == "bar"
-    local look = function(k) return Data.PieceLook(set, id, k) end
     f.icon:SetTexture(Ed.SpellTexture(id))
     f.icon:ClearAllPoints()
-    f.bar:SetShown(bar)
+    if f.shell then f.shell:SetShown(not bar) end
+    if bar and not f.sample then
+        f.sample = ns.CdmBars.Sample(f)
+        f.sample:SetAllPoints(f)
+        -- Under the piece, which takes the mouse and draws the picked outline.
+        f.sample:SetFrameLevel(math.max(0, f:GetFrameLevel() - 4))
+        f.bar = f.sample.Bar
+    end
+    if f.sample then f.sample:SetShown(bar) end
     if bar then
-        local showIcon = look("icon") ~= false
-        f.icon:SetShown(showIcon)
-        f.icon:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
-        f.icon:SetSize(b.h, b.h)
-        f.bar:ClearAllPoints()
-        f.bar:SetPoint("TOPLEFT", f, "TOPLEFT", showIcon and b.h or 0, 0)
-        f.bar:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
-        -- The spell's own name and time size and color, matching its real bar.
-        local CD = ns.Cooldowns
-        local t = CD.BarText({ text = look("text"), barText = Data.TextOf(set, id, Data.BAR_TEXT_KEYS) })
-        DUI.Style.SetTextSize(f.name, t.nameSize)
-        DUI.Style.SetTextSize(f.time, t.timeSize)
-        CD.Ink(f.name, t.nameColor)
-        CD.Ink(f.time, t.timeColor)
-        f.name:SetText(Ed.SpellName(id) or "")
-        -- The spell's own Show name / Name position, matching its real bar.
-        local Fx = ns.CdmEffects
-        ns.Cooldowns.PlaceName(f.name, f.bar, Fx.Get(p, "showName") ~= false, Fx.Get(p, "nameAlign") == "center")
-        f.time:SetShown(look("time") ~= false)
-        paintBarFill(f, set, id, p)
+        f.icon:Hide()
+        f.sample.cooldownID = id
+        ns.CdmBars.PaintSample(f.sample, Data.PieceBlock(set, id), p, b.w, b.h, Ed.SpellTexture(id), Ed.SpellName(id))
         f.cd:Hide()
         f.key:Hide()
         f.count:Hide()
@@ -1081,9 +1067,9 @@ local function tickSamples()
         if f:IsShown() then
             local dur, t = sample(id)
             if not live then t = dur * 0.4 end
-            if f.bar:IsShown() then
+            if f.sample and f.sample:IsShown() then
                 f.bar:SetValue(f.aura and 1 - t / dur or t / dur)
-                f.time:SetText(live and string.format("%d", floor(dur - t + 0.5)) or "")
+                f.bar.Duration:SetText(live and string.format("%d", floor(dur - t + 0.5)) or "")
             elseif live then
                 if not f.cdUntil or now >= f.cdUntil then
                     f.cd:SetCooldown(now - t, dur)
@@ -1572,13 +1558,15 @@ function build()
     ui.set = W().MenuButton(pill, "", 26)
     ui.set:SetScript("OnClick", function(b) Ed.LayoutMenu(b) end)
     ui.set:SetPoint("LEFT", title, "RIGHT", 14, 0)
+    ui.rename = pillButton(pill, L["Rename"], function() Ed.AskRename() end)
+    ui.rename:SetPoint("LEFT", ui.set, "RIGHT", 8, 0)
     -- Import turns a layout string (Daylight UI's or the game's) into a new profile
     -- for this talent set; Export gives the one in use as text to share. Reset
     -- empties the profile in use, with a confirm.
     ui.import = pillButton(pill, L["Import"], function()
         ns.CdmImport.Open(Ed.Group(), function() Ed.SetGroup(Ed.Group()) end)
     end)
-    ui.import:SetPoint("LEFT", ui.set, "RIGHT", 8, 0)
+    ui.import:SetPoint("LEFT", ui.rename, "RIGHT", 8, 0)
     ui.export = pillButton(pill, L["Export"], function()
         ns.CdmImport.ShowExport(Data.Use(Ed.Group()))
     end)
@@ -1599,7 +1587,7 @@ function build()
     local function fitPill()
         local tw = title:GetStringWidth()
         if type(tw) ~= "number" then tw = 120 end
-        pill:SetWidth(14 + tw + 14 + ui.set:GetWidth() + 8 + ui.import:GetWidth() + 8 + ui.export:GetWidth() + 8 + ui.reset:GetWidth() + 8 + ui.live:GetWidth()
+        pill:SetWidth(14 + tw + 14 + ui.set:GetWidth() + 8 + ui.rename:GetWidth() + 8 + ui.import:GetWidth() + 8 + ui.export:GetWidth() + 8 + ui.reset:GetWidth() + 8 + ui.live:GetWidth()
             + 8 + ui.snap:GetWidth() + 8 + ui.mag:GetWidth() + 8 + ui.done:GetWidth() + 14)
     end
     ui.fitPill = fitPill

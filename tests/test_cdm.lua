@@ -704,6 +704,81 @@ T.test("cdm profiles: characters of one class share the parked layout's profile;
     T.eq(D.Profile(priest).class, "PRIEST")
 end)
 
+-- A druid's layout as a player's file had it: Moonfire and Demoralizing Roar by
+-- spell, Moonfire again as the game's cooldown 41, Mark of the Wild (a buff any
+-- class can wear) and the trinket slot.
+local function druidPieces()
+    return {
+        ["s8921"] = { shape = "bar", x = 0, y = 0 },
+        ["s99"] = { shape = "bar", parent = "s8921", side = "down", align = "start" },
+        [41] = { shape = "icon", x = 0, y = -80 },
+        ["s1126"] = { shape = "icon", x = 60, y = -80 },
+        [13] = { shape = "icon", x = 120, y = -80 },
+    }
+end
+local function moonfireInfo()
+    _G.C_CooldownViewer = _G.C_CooldownViewer or {}
+    _G.C_CooldownViewer.GetCooldownViewerCooldownInfo = function(id)
+        if id == 41 then return { spellID = 9835 } end
+    end
+end
+
+T.test("cdm profiles: a new warrior sharing a druid's first name gets none of the druid's spells", function()
+    local db = { version = 2, profileData = { ["DPS/Tank"] = {} }, cdmMoved = 2, cdmNextProfile = 1,
+        cdmProfiles = { p1 = { name = "Boopy", class = "DRUID", set = { v = 2, chains = {}, pieces = druidPieces() } } },
+        characters = { ["Boopy Dadoopy-R"] = { profile = "DPS/Tank", install = "installed", class = "DRUID",
+            cdm = { use = { "p1", "p1" } } } } }
+    local DUI, D = boopy("Mcdoopy", "WARRIOR", db)
+    moonfireInfo()
+    local pieces = D.Get(1).pieces
+    T.isnil(D.Use(1), "the druid's layout isn't copied")
+    T.isnil(pieces["s8921"], "Moonfire is a druid's")
+    T.isnil(pieces["s99"], "Demoralizing Roar is a druid's")
+    T.isnil(pieces[41], "the game's Moonfire cooldown too")
+    for _, p in pairs(DaylightUIDB.cdmProfiles) do
+        if p.class == "WARRIOR" then
+            T.isnil(p.set.pieces["s8921"], "no warrior profile holds Moonfire")
+        end
+    end
+    T.eq(DaylightUIDB.cdmProfiles.p1.class, "DRUID", "the druid's own is left as it was")
+    T.truthy(DaylightUIDB.cdmProfiles.p1.set.pieces["s8921"])
+    _G.GetRealmName = nil
+end)
+
+T.test("cdm profiles: an old layout parked from a druid comes back to a warrior without the druid's spells", function()
+    local DUI, D = profileWorld("WARRIOR")
+    moonfireInfo()
+    local root = DUI.DB.Root()
+    root.cdmSaved = { [DUI.DB.DEFAULT] = { [1] = oldSet({ oldBlock("icon") }, inBlock(1, { "s8921", "s99", 11 })) } }
+    D.TakeSaved(true)
+    local pieces = D.Get(1).pieces
+    T.isnil(pieces["s8921"]); T.isnil(pieces["s99"])
+    T.isnil(D.Use(1), "it was the druid's layout: nothing to bring back")
+end)
+
+T.test("cdm profiles: a warrior's saved copy of a druid layout loses the druid's spells, keeps its own", function()
+    local mine = druidPieces()
+    mine["s6673"] = { shape = "bar", parent = "s99", side = "down", align = "start" }   -- Battle Shout, added later
+    local db = { version = 2, profileData = { ["DPS/Tank"] = {} }, cdmMoved = 2, cdmNextProfile = 2,
+        cdmClassCopies = { ["p1|WARRIOR"] = "p2" },
+        cdmProfiles = {
+            p1 = { name = "Boopy", class = "DRUID", set = { v = 2, chains = {}, pieces = druidPieces() } },
+            p2 = { name = "Boopy", class = "WARRIOR", from = "p1", set = { v = 2, chains = {}, pieces = mine } },
+        },
+        characters = { ["Boopy Mcdoopy-R"] = { profile = "DPS/Tank", install = "installed",
+            cdm = { use = { "p2", "p2" }, sharedLooked = true, savedTaken = true } } } }
+    local DUI, D = boopy("Mcdoopy", "WARRIOR", db)
+    moonfireInfo()
+    local pieces = D.Get(1).pieces
+    T.eq(D.Use(1), "p2")
+    T.isnil(pieces["s8921"]); T.isnil(pieces["s99"]); T.isnil(pieces[41])
+    T.truthy(pieces["s6673"], "the warrior's own Battle Shout stays")
+    T.isnil(pieces["s6673"].parent, "and goes free where it was")
+    T.truthy(pieces["s1126"], "a buff any class can wear stays")
+    T.truthy(pieces[13], "the trinket slot stays")
+    _G.GetRealmName = nil
+end)
+
 T.test("cdm data: a set still in the old rows format starts empty", function()
     local DUI, D = profileWorld()
     local set = oldLayout(DUI, D, 1, { rows = { { kind = "icon" } }, buttons = { [11] = { row = 1, order = 1 } }, blocks = { {} } })
@@ -1366,8 +1441,15 @@ local function fxWorld()
     return DUI, AB, set, ess, bars
 end
 
--- A glow piece's color: the solid end of its fade, else its plain color.
+-- A glow's color: a glow frame's right-hand color, else a piece's solid end of its
+-- fade, else its plain color.
 local function glowRGB(t)
+    -- The game's ring paints its own texture; the shapes and lights keep their colors.
+    if t.parts and t.parts.mid.clip:IsShown() then t = t.tex end
+    if t.glowColors then
+        local c = t.glowColors[2] or t.glowColors[1]
+        return { c[1], c[2], c[3] }
+    end
     local gr = t.__gradient
     if gr then
         local c = (gr[2].a or 0) > (gr[3].a or 0) and gr[2] or gr[3]
@@ -1416,6 +1498,59 @@ T.test("cdm effects: a spell's own glow style runs lights round it in place of t
     DUI:Set("general", "motion", false)
     T.eq(Fx.GlowStyle({ glowStyle = "twinkle" }), "ring")
     M:HideAlert(ess[1]); M:HideAlert(ess[2])
+end)
+
+-- A glow's color: the accent, one color, or a gradient of two picked for it.
+-- Saved colors from before the choice existed stay one flat color.
+T.test("cdm effects: a glow can be the accent, one color or a picked gradient, on the ring and the lights", function()
+    local DUI, AB, set, ess = fxWorld()
+    local Fx, M, D = AB.CdmEffects, _G.ActionButtonSpellAlertManager, AB.CdmData
+    local RED, BLUE = { 1, 0, 0 }, { 0, 0, 1 }
+    T.eq(D.SetSpellValue(set, 11, "glowMode", "rainbow"), false, "only a known mode")
+    T.eq(D.SetSpellValue(set, 11, "glowGradient", { lo = RED }), false, "both ends")
+    -- An old save: a color with no mode is one flat color.
+    D.SetSpellValue(set, 11, "glowColor", { 0, 1, 0 })
+    T.eq(Fx.GlowMode(set.pieces[11], "glow"), "solid", "an old color reads as Solid")
+    pass(AB)
+    M:ShowAlert(ess[1])
+    local g = Fx.GlowFrame(ess[1])
+    T.eq(g.parts.mid.tex.__gradient, nil, "flat")
+    T.eq(g.parts.mid.tex.__vertex[2], 1, "green")
+    M:HideAlert(ess[1])
+    -- Gradient: the ring's middle runs from one picked color to the other.
+    T.eq(D.SetSpellValue(set, 11, "glowMode", "gradient"), true)
+    T.eq(D.SetSpellValue(set, 11, "glowGradient", { lo = RED, hi = BLUE }), true)
+    pass(AB)
+    M:ShowAlert(ess[1])
+    local gr = g.parts.mid.tex.__gradient
+    T.truthy(gr, "a gradient on the ring")
+    T.truthy(gr[2].r == 1 and gr[2].b == 0, "starts red")
+    T.truthy(gr[3].r == 0 and gr[3].b == 1, "ends blue")
+    M:HideAlert(ess[1])
+    -- The lights take the same two colors.
+    D.SetSpellValue(set, 11, "glowStyle", "comet")
+    pass(AB)
+    M:ShowAlert(ess[1])
+    T.truthy(g.glowColors[1][1] == 1 and g.glowColors[1][3] == 0, "lights start red")
+    T.truthy(g.glowColors[2][1] == 0 and g.glowColors[2][3] == 1, "and end blue")
+    M:HideAlert(ess[1])
+    -- Accent: the saved color stays out of it.
+    T.eq(D.SetSpellValue(set, 11, "glowMode", "accent"), true)
+    T.eq(Fx.GlowPaint(set.pieces[11], "glowColor"), nil, "the accent")
+    D.SetSpellValue(set, 11, "glowStyle", "ring")
+    pass(AB)
+    M:ShowAlert(ess[1])
+    local lo, hi = DUI.Style.AccentPair()
+    gr = g.parts.mid.tex.__gradient
+    if lo then
+        T.truthy(gr, "a gradient accent")
+        T.near(gr[2].r, lo[1], 1e-6)
+        T.near(gr[3].b, hi[3], 1e-6)
+    else
+        local r = DUI.Style.Accent()
+        T.near(g.parts.mid.tex.__vertex[1], r, 1e-6, "a one-color accent")
+    end
+    M:HideAlert(ess[1])
 end)
 
 T.test("cdm effects: proc glow follows the game's alert on claimed items only", function()
@@ -1500,6 +1635,140 @@ end
 
 -- Cooldown events are handled once, the frame after a burst.
 local function cdEvent() stub.FireEvent("SPELL_UPDATE_COOLDOWN"); stub.RunTimers() end
+
+-- The glow shapes (W.SIGNALS): picked as a spell's glow Style, like the ring.
+
+-- A texture's box in its item's terms (x right, y up, the item's top left at 0, 0).
+local function sigBox(t, fw, fh)
+    local point, _, rel, x, y = t:GetPoint(1)
+    local w, h = t:GetSize()
+    local rx, ry = 0, 0
+    if rel == "CENTER" then rx, ry = fw / 2, -fh / 2 end
+    x, y = x + rx, y + ry
+    local l, top
+    if point == "TOPLEFT" then l, top = x, y
+    elseif point == "TOPRIGHT" then l, top = x - w, y
+    elseif point == "BOTTOMLEFT" then l, top = x, y + h
+    elseif point == "BOTTOMRIGHT" then l, top = x - w, y + h
+    else l, top = x - w / 2, y + h / 2 end
+    return l, top, l + w, top - h
+end
+
+-- The strips and halo pieces a shape shows on a glow frame.
+local function sigPieces(g)
+    local out = {}
+    for _, pool in ipairs({ g.glowStrips or {}, g.glowHaloEdges or {}, g.glowHaloCorners or {} }) do
+        for _, t in ipairs(pool) do if t:IsShown() then out[#out + 1] = t end end
+    end
+    return out
+end
+
+-- Runs a glow's own clock until it rests (or stands still).
+local function sigSettle(g, seconds)
+    local d = g.glowDriver
+    local left = seconds or 4.3
+    while d and left > 0 and d:IsShown() do
+        d.__scripts.OnUpdate(d, 0.05)
+        left = left - 0.05
+    end
+end
+
+-- The shape lit on an item, nil when none.
+local function shapeOf(Fx, item)
+    local g = Fx.GlowFrame(item)
+    return Fx.GlowShown(item) and g and g.glowLive and g.glowStyle or nil
+end
+
+-- Piece 11 (an icon) glows when ready, piece 21 (a bar of 200x20) while its buff
+-- is up. pick(key) sets both to that Style and lights them.
+local function shapeWorld()
+    local DUI, AB, set, ess, bars = fxWorld()
+    local cds = withCooldowns(ess)
+    bars[1]:SetSize(200, 20)
+    local Fx, D = AB.CdmEffects, AB.CdmData
+    set.pieces[11].readyGlow = true
+    set.pieces[21].upGlow = true
+    cds[111] = { duration = 8, isOnGCD = false }
+    pass(AB)
+    local function pick(key)
+        T.eq(D.SetSpellValue(set, 11, "glowStyle", key), true, key .. " is a Style")
+        T.eq(D.SetSpellValue(set, 21, "glowStyle", key), true)
+        pass(AB)
+        cds[111] = { duration = 0 }; cdEvent()
+        Fx.SetDown(bars[1], set.pieces[21], false, nil)
+    end
+    return DUI, AB, set, ess, bars, pick
+end
+
+T.test("cdm glow: each shape is a Style a spell can pick, on icons and bars", function()
+    local DUI, AB, set, ess, bars, pick = shapeWorld()
+    local Fx = AB.CdmEffects
+    for _, key in ipairs(DUI.Widgets.SIGNAL_ORDER) do
+        pick(key)
+        T.eq(shapeOf(Fx, ess[1]), key, key .. " on an icon")
+        T.eq(shapeOf(Fx, bars[1]), key, key .. " on a bar")
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("cdm glow: every shape sits outside the item and inside the game glow's reach", function()
+    local DUI, AB, set, ess, bars, pick = shapeWorld()
+    local Fx = AB.CdmEffects
+    for _, key in ipairs(DUI.Widgets.SIGNAL_ORDER) do
+        pick(key)
+        for _, item in ipairs({ ess[1], bars[1] }) do
+            local g = Fx.GlowFrame(item)
+            sigSettle(g)
+            local w, h = item:GetWidth(), item:GetHeight()
+            local reach = Fx.GLOW_PAD * math.min(w, h) + 0.01
+            local pieces = sigPieces(g)
+            T.truthy(#pieces > 0, key .. " draws")
+            for _, t in ipairs(pieces) do
+                local _, rel = t:GetPoint(1)
+                T.eq(rel, item, "drawn round the item")
+                local l, top, r, bot = sigBox(t, w, h)
+                T.truthy(l >= -reach and r <= w + reach and top <= reach and bot >= -h - reach,
+                    key .. " stays inside the game glow's reach on a " .. w .. " wide item")
+                local ox = math.min(r, w) - math.max(l, 0)
+                local oy = math.min(top, 0) - math.max(bot, -h)
+                T.truthy(ox <= 0.01 or oy <= 0.01, key .. " draws nothing over the item")
+            end
+        end
+    end
+end)
+
+T.test("cdm glow: a bar gets no end ticks", function()
+    local DUI, AB, set, ess, bars, pick = shapeWorld()
+    local Fx = AB.CdmEffects
+    pick("tap")
+    local g = Fx.GlowFrame(bars[1])
+    sigSettle(g)
+    for _, t in ipairs(sigPieces(g)) do
+        local l, _, r = sigBox(t, 200, 20)
+        T.truthy(l >= 0 and r <= 200, "every tick sits on the top or bottom, none on an end")
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("cdm glow: a steady glow leaves no per-frame driver", function()
+    local DUI, AB, set, ess, bars, pick = shapeWorld()
+    local Fx = AB.CdmEffects
+    pick("band")
+    for _ = 1, 10 do stub.RunOnUpdate(Fx.glowDriver, 0.1) end
+    T.isnil(Fx.glowDriver.__scripts.OnUpdate, "the fade is done")
+    for _, item in ipairs({ ess[1], bars[1] }) do
+        local g = Fx.GlowFrame(item)
+        T.falsy(g.glowDriver:IsShown(), "its clock stopped")
+        T.truthy(#sigPieces(g) > 0, "and it still shows")
+    end
+    -- Motion off: a moving shape rests and stands still.
+    DUI:Set("general", "motion", false)
+    pick("dash")
+    T.falsy(Fx.GlowFrame(ess[1]).glowDriver:IsShown(), "the dashes stand still")
+    T.truthy(#sigPieces(Fx.GlowFrame(ess[1])) > 0)
+    DUI:Set("general", "motion", true)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
 
 T.test("cdm text: numbers off and sized, count spot, low-time color; back on release", function()
     local DUI, AB, set, ess = fxWorld()
@@ -1984,7 +2253,7 @@ T.test("cdm effects: glow when usable (Revenge after a block), off cooldown only
     stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
     T.truthy(Fx.GlowShown(ess[1]), "castable: glows")
     local green = 0
-    T.deq(glowRGB(AB.CdmEffects.GlowFrame(ess[1]).tex), { 0, 1, 0 }, "the ring in the picked color")
+    T.deq(glowRGB(AB.CdmEffects.GlowFrame(ess[1])), { 0, 1, 0 }, "the ring in the picked color")
     green = 1
     T.eq(green, 1)
     cds[111] = { duration = 5, isOnGCD = false }
@@ -2150,6 +2419,140 @@ T.test("cdm effects: Forever Overpower dodge window stays off on Retail", functi
     stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1)
     stub.RunTimers()
     T.falsy(Fx.GlowShown(ess[1]), "a dodge does not invent a usable window")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Overpower and the other strikes the game opens for 5 s showed no time left,
+-- so a player couldn't tell whether a stance swap was still worth it.
+T.test("cdm window: a lit Overpower counts its 5 s down round the icon, renews, ends", function()
+    local DUI, AB, set, ess = fxWorld()
+    local cds = withCooldowns(ess)
+    cds[111], cds[7384], cds[6572] = { duration = 0 }, { duration = 0 }, { duration = 0 }
+    stub.units.player = stub.units.player or { name = "Tester" }
+    stub.units.player.class = "WARRIOR"
+    local stance, says = 3, {}
+    local spells = { 2457, 71, 2458 }
+    _G.GetNumShapeshiftForms = function() return #spells end
+    _G.GetShapeshiftFormInfo = function(i) return 132349 + i, stance == i, true, spells[i] end
+    C_Spell.IsSpellUsable = function(sid) return says[sid] == true, false end
+    ess[1].cooldownInfo.overrideSpellID = 7384
+    ess[2].cooldownInfo.overrideSpellID = 6572
+    local Fx, CW = AB.CdmEffects, AB.CdmWindow
+    pass(AB)
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
+    local function frame(dt) stub.Advance(dt); stub.RunOnUpdate(CW.driver, dt) end
+    T.isnil(CW.Left(ess[1]), "nothing to count before a dodge")
+    myDodge(); stub.RunTimers()
+    T.eq(CW.Left(ess[1]), 5, "the dodge: 5 s")
+    local p = CW.Parts(ess[1])
+    T.truthy(p and p.frame:IsShown(), "drawn on the icon")
+    T.eq(p.text:GetText(), "5")
+    T.eq(p.trace.p, 1, "the line goes all the way round")
+    T.isnil(CW.Parts(ess[2]), "only the spell that lit")
+    frame(2)
+    T.eq(p.text:GetText(), "3", "2 s later")
+    T.near(p.trace.p, 0.6, 0.001, "the line ran out by 2/5")
+    local fw = p.frame:GetWidth()
+    T.truthy(fw > 0, "the line's frame has a size")
+    T.near(p.trace.top:GetWidth(), fw, 0.01, "at 3/5 the top edge is still whole")
+    T.near(p.trace.right:GetHeight(), 0.2 * fw, 0.01, "and a fifth of the right side")
+    -- Revenge lights at the same time: each counts its own.
+    says[6572] = true
+    stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
+    T.eq(CW.Left(ess[2]), 5, "Revenge starts its own 5 s")
+    T.near(CW.Left(ess[1]), 3, 0.001, "Overpower keeps its own")
+    -- A teammate's attack dodged while it's lit: no time back.
+    stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1); stub.RunTimers()
+    T.near(CW.Left(ess[1]), 3, 0.001, "someone else's dodge doesn't renew it")
+    -- Dodged again while lit: full time back. The target's dodge is Overpower's
+    -- trigger, not Revenge's.
+    frame(0.55)
+    myDodge(); stub.RunTimers()
+    T.eq(CW.Left(ess[1]), 5, "a new dodge: 5 s again")
+    T.near(CW.Left(ess[2]), 4, 0.001, "Revenge isn't renewed by the target's dodge")
+    stub.FireEvent("UNIT_COMBAT", "player", "WOUND", "BLOCK", stub.Secret(30), 1); stub.RunTimers()
+    T.eq(CW.Left(ess[2]), 5, "a blocked hit on you renews Revenge")
+    -- Runs out.
+    frame(5.05)
+    T.isnil(CW.Left(ess[1]), "Overpower's time is up")
+    T.isnil(CW.Left(ess[2]), "Revenge's too")
+    T.isnil(CW.driver:GetScript("OnUpdate"), "nothing left counting: no per-frame work")
+    -- The game still says Revenge is usable: no second count from nothing.
+    stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
+    T.isnil(CW.Left(ess[2]), "spent: it doesn't start over by itself")
+    stub.FireEvent("UNIT_COMBAT", "player", "PARRY", "", 0, 1); stub.RunTimers()
+    T.eq(CW.Left(ess[2]), 5, "a parry starts it again")
+    -- Cast it: gone at once.
+    says[6572] = false
+    myDodge(); stub.RunTimers()
+    T.eq(CW.Left(ess[1]), 5)
+    stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 7384); stub.RunTimers()
+    stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
+    T.isnil(CW.Left(ess[1]), "used: no time left shown")
+    T.isnil(CW.Left(ess[2]), "Revenge no longer usable: gone too")
+    -- On cooldown it isn't counted even if the game says usable.
+    stance = 1
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
+    cds[7384] = { duration = 5, startTime = GetTime(), isActive = true }
+    says[7384] = true
+    cdEvent()
+    T.isnil(CW.Left(ess[1]), "on its cooldown: no count")
+    cds[7384] = { duration = 0 }
+    cdEvent()
+    T.eq(CW.Left(ess[1]), 5, "Battle Stance: the game's yes starts it")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Swapping stances with Overpower lit put its count back to 5: on the swap the
+-- game says "not usable" for a moment, which closed the count, and the yes
+-- after it started a new one.
+T.test("cdm window: a stance swap keeps Overpower's time left", function()
+    local DUI, AB, set, ess = fxWorld()
+    local cds = withCooldowns(ess)
+    cds[111], cds[7384] = { duration = 0 }, { duration = 0 }
+    stub.units.player = stub.units.player or { name = "Tester" }
+    stub.units.player.class = "WARRIOR"
+    local stance, says = 3, {}
+    local spells = { 2457, 71, 2458 }
+    _G.GetNumShapeshiftForms = function() return #spells end
+    _G.GetShapeshiftFormInfo = function(i) return 132349 + i, stance == i, true, spells[i] end
+    C_Spell.IsSpellUsable = function(sid) return says[sid] == true, false end
+    ess[1].cooldownInfo.overrideSpellID = 7384
+    local CW = AB.CdmWindow
+    pass(AB)
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
+    local function frame(dt) stub.Advance(dt); stub.RunOnUpdate(CW.driver, dt) end
+    -- Dodged in Berserker Stance, then 2 s later into Battle Stance: the game
+    -- says no on the swap, then yes.
+    myDodge(); stub.RunTimers()
+    frame(2)
+    stance = 1
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
+    says[7384] = true
+    stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
+    T.near(CW.Left(ess[1]), 3, 0.001, "into Battle Stance: still 3 s left")
+    -- And back out, the game saying no for a moment again.
+    frame(1)
+    says[7384] = false
+    stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
+    stance = 3
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
+    T.near(CW.Left(ess[1]), 2, 0.001, "back to Berserker Stance: 2 s left")
+    -- A new dodge still gives the full time back.
+    myDodge(); stub.RunTimers()
+    T.eq(CW.Left(ess[1]), 5, "a new dodge: 5 s")
+    -- Cast it, then lit again after its cooldown: a new window, full time.
+    stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 7384); stub.RunTimers()
+    cds[7384] = { duration = 5, startTime = GetTime(), isActive = true }
+    cdEvent()
+    stance = 1
+    says[7384] = true
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
+    T.isnil(CW.Left(ess[1]), "on its cooldown: no count")
+    frame(1)
+    cds[7384] = { duration = 0 }
+    cdEvent()
+    T.eq(CW.Left(ess[1]), 5, "after a cast: a new 5 s")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -2413,7 +2816,10 @@ T.test("cdm sounds: usable sounds as the condition comes true, not as rage comes
     usableEvent()
     T.eq(#got, 1, "a secret answer changes nothing")
     C_Spell.IsSpellUsable = function(sid) return can[sid] == true, noPower[sid] == true end
+    -- A cooldown starts with its own event, as in the game; a usable change
+    -- alone never reads the cooldown of a spell last read as ready.
     cds[111] = { duration = 8, isOnGCD = false }
+    cdEvent()
     can[111] = true
     usableEvent()
     T.eq(#got, 1, "on cooldown: not usable yet")
@@ -2557,7 +2963,7 @@ T.test("cdm effects: the ready glow uses its own color", function()
     pass(AB)
     T.truthy(AB.CdmEffects.GlowShown(ess[1]), "ready")
     local green = 0
-    T.deq(glowRGB(AB.CdmEffects.GlowFrame(ess[1]).tex), { 0, 1, 0 }, "the ring in the picked color")
+    T.deq(glowRGB(AB.CdmEffects.GlowFrame(ess[1])), { 0, 1, 0 }, "the ring in the picked color")
     green = 1
     T.eq(green, 1)
 end)
@@ -2584,15 +2990,15 @@ T.test("cdm effects: a cleared glow color paints the accent and follows it", fun
     cds[111] = { duration = 0 }
     D.SetSpellValue(set, 11, "readyGlowColor", { 0, 1, 0 })
     pass(AB)
-    T.deq(glowRGB(AB.CdmEffects.GlowFrame(ess[1]).tex), { 0, 1, 0 }, "picked")
+    T.deq(glowRGB(AB.CdmEffects.GlowFrame(ess[1])), { 0, 1, 0 }, "picked")
     D.SetSpellValue(set, 11, "readyGlowColor", nil)
     pass(AB)
     local function accent() local r, g, b = DUI.Style.Accent(); return { r, g, b } end
-    local got = glowRGB(AB.CdmEffects.GlowFrame(ess[1]).tex)
+    local got = glowRGB(AB.CdmEffects.GlowFrame(ess[1]))
     for i = 1, 3 do T.near(got[i], accent()[i], 0.001, "the accent again") end
     DUI:Set("General", "accent", "class")
     pass(AB)
-    got = glowRGB(AB.CdmEffects.GlowFrame(ess[1]).tex)
+    got = glowRGB(AB.CdmEffects.GlowFrame(ess[1]))
     for i = 1, 3 do T.near(got[i], accent()[i], 0.001, "follows a new accent") end
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
@@ -2625,20 +3031,23 @@ T.test("cdm effects: cooldown end and combat end update the state", function()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("cdm effects: hidden by cooldown turns the mouse off, back when ready", function()
+T.test("cdm effects: hidden by cooldown turns the mouse off, back as the game had it when ready", function()
     local DUI, AB, set, ess = fxWorld()
     local cds = withCooldowns(ess)
-    local mouse = {}
-    ess[2].EnableMouse = function(self, on) mouse[self] = on end
     set.pieces[12].onCd = "hide"
     cds[112] = { duration = 8, isOnGCD = false }
     pass(AB)
-    T.eq(mouse[ess[2]], false, "no tooltip over the gap")
+    T.eq(ess[2]:IsMouseMotionEnabled(), false, "no tooltip over the gap")
     pass(AB)
-    T.eq(mouse[ess[2]], false, "next pass keeps it off")
+    T.eq(ess[2]:IsMouseMotionEnabled(), false, "next pass keeps it off")
     cds[112] = { duration = 0 }
     cdEvent()
-    T.eq(mouse[ess[2]], true, "back on when shown")
+    T.eq(ess[2]:IsMouseMotionEnabled(), true, "its tooltip back when shown")
+    T.eq(ess[2]:IsMouseClickEnabled(), false, "and still click-through, as the game makes it")
+    -- The game hides its row, so Daylight UI lets its items go: they keep the game's mouse.
+    _G.EssentialCooldownViewer:Hide(); pass(AB)
+    T.eq(ess[2]:IsMouseClickEnabled(), false, "let go: click-through")
+    T.eq(ess[2]:IsMouseMotionEnabled(), true, "with its tooltip")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -2733,6 +3142,20 @@ T.test("cdm effects: switching On cooldown back to show, or letting go, restores
     stub.actionbars.CdmData.SetSwitch("on", false)
     unplace(AB.CdmData, set, 11); pass(AB)
     T.eq(ess[1]:GetAlpha(), 1, "let go with the option already show")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Glow to recast runs on your own cast's clock, so it can light while the buff
+-- can't be read. A pass that no longer reports the item turns it off.
+T.test("cdm effects: a recast glow with the buff unknown goes out once the pass stops reporting it", function()
+    local DUI, AB, set, ess, bars = fxWorld()
+    local Fx = AB.CdmEffects
+    set.pieces[21].clipGlow = true
+    pass(AB)
+    Fx.SetDown(bars[1], set.pieces[21], nil, true)
+    T.truthy(Fx.GlowShown(bars[1]), "lit on your cast's clock")
+    Fx.EndPass({})
+    T.falsy(Fx.GlowShown(bars[1]), "not reported: the glow goes out")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -3913,4 +4336,77 @@ T.test("cdm buff up: Cooldown and buff stays bright while its buff is up, fades 
     noCategories()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+end
+
+-- Frenzy is a Beast Mastery talent: after a crit the pet gets its own Frenzy buff
+-- (19615). The game's tracked buff watches the hunter, so it never lit. Offered
+-- as a buff piece and watched on the pet by the pet buff's id.
+T.test("cdm custom: Frenzy is offered and watched on your pet by the pet's buff", function()
+    loadWorld({ actionbars = true })
+    plainAuras()
+    stub.SetUnits({ player = { class = "HUNTER" }, pet = { name = "Fang" } })
+    local AB = stub.actionbars
+    local C = AB.CdmCustom
+    stub.knownSpells = { [19621] = true }
+    C.Forget()
+    local listed = {}
+    for _, e in ipairs(C.Tray()) do listed[e.id] = e end
+    T.truthy(listed.s19621, "Frenzy is in the tray")
+    T.eq(C.KeyOfSpell(19621), "s19621", "the game's Frenzy row is this piece")
+    T.truthy(C.Ranks("s19621")[19615], "watched by the pet buff's id")
+    T.eq(C.Track("s19621"), "aura", "a talent's buff has no cooldown")
+    T.truthy(C.OnPet("s19621"), "on the pet")
+    local h = CreateFrame("Frame", nil, UIParent)
+    h.size = 30
+    AB.CdmAuras.Setup(h, "s19621")
+    AB.CdmAuras.Track(h)
+    local seen = {}
+    for _, k in ipairs(h.containers) do seen[k.unit .. " " .. k.c.__groups.a.filter] = true end
+    T.truthy(seen["pet HELPFUL"], "your pet is watched")
+    h.wantsUp = true
+    stub.auras.pet = { HELPFUL = { { spellId = 19615, duration = 8, expirationTime = GetTime() + 8,
+        sourceUnit = "pet", isFromPlayerOrPlayerPet = true } } }
+    stub.FireEvent("UNIT_AURA", "pet", { isFullUpdate = true }); stub.RunTimers()
+    T.eq(h.up, true, "up while the pet has Frenzy")
+    stub.auras.pet = {}
+    stub.FireEvent("UNIT_AURA", "pet", { isFullUpdate = true }); stub.RunTimers()
+    T.eq(h.up, false, "gone when it fades")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A player's report: Improved Stormstrike placed as an icon showed no time,
+-- and its card says the game makes no icon for the buff. The game's row lists
+-- the passive talent (1223031); the buff is another spell, 1238931, that nobody
+-- casts, so nothing ever learned it. The talent's holder watches that buff too,
+-- as an icon and as a bar.
+do
+    local CWS = require("cdmworld")
+    local function shamanWorld()
+        stub.neverSecretAuras = {}
+        stub.knownSpells = {}
+        local DUI = stub.Load({ actionbars = true, before = function()
+            stub.SetUnits({ player = { name = "Me", class = "SHAMAN", friend = true },
+                            target = { name = "Boar", reaction = 2 } })
+            for _, id in ipairs({ 17364, 1223031 }) do stub.knownSpells[id] = true end
+            CWS.Install({ with = 17364, known = { 17364, 1223031 }, showAll = true })
+        end })
+        stub.RunTimers()
+        DUI.DB.General().motion = false
+        return stub.actionbars
+    end
+    for _, shape in ipairs({ "icon", "bar" }) do
+        T.test("cdm: Improved Stormstrike's " .. shape .. " watches its proc's buff, not just the talent", function()
+            local AB = shamanWorld()
+            local D = AB.CdmData
+            local id = CWS.ID(1223031, 2)
+            local set = D.Current()
+            D.AddPiece(set, id, shape, 0, 0)
+            set.pieces[id].track = "both"
+            D.Changed(); AB.CdmRows.Refresh(); stub.RunTimers()
+            local h = shape == "bar" and AB.CdmBars.AuraFrame(id) or AB.CdmAuras.Frame(id)
+            T.truthy(h, "a holder")
+            T.truthy(h and h.ids and h.ids[1238931], "the buff the talent procs")
+            T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+        end)
+    end
 end

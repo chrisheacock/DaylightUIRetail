@@ -43,6 +43,8 @@ function Raid.SampleFor(i)
     if i == 4 then s.target = true end   -- your target, shown with its outline
     if i == 4 then s.heals = 20 end
     if i == 9 then s.absorbs = 15 end
+    if i == 5 then s.absorbs, s.overshield = 5, 10 end   -- at 95%: a shield past full
+    if i == 12 then s.healAbsorbs = 15 end
     -- A tank and a healer here and there, not always at the top of a group.
     local roles = { [1] = "TANK", [2] = "HEALER", [9] = "TANK", [7] = "HEALER", [15] = "HEALER",
                     [18] = "TANK", [24] = "HEALER", [33] = "HEALER" }
@@ -271,8 +273,13 @@ end
 
 function Raid.ShowSample(b, i, cfg)
     local box, n = ns.AuraGroups.Box(b, cfg), not b.fullSample and i or nil
-    ns.AuraGroups.ShowSample(b.sampleSet, b, cfg.auras, box, n)
-    ns.Indicators.ShowSample(b.sampleSet, b, cfg.indicators, box, n)
+    if b.noAuras then
+        ns.AuraGroups.HideSample(b.sampleSet)
+        ns.Indicators.HideSample(b.sampleSet)
+    else
+        ns.AuraGroups.ShowSample(b.sampleSet, b, cfg.auras, box, n, cfg.iconBorder)
+        ns.Indicators.ShowSample(b.sampleSet, b, cfg.indicators, box, n)
+    end
 end
 
 function Raid.HideSample(b)
@@ -311,6 +318,22 @@ function Raid.LayoutNow(d)
     Raid.Pin(cfg)
     Raid.Layout(cfg, text, d.range)
     Raid.PlaceHolder(Raid.laidSize)
+    -- The pets beside it take the same size's setup (RaidPets.lua).
+    if ns.RaidPets then ns.RaidPets.Layout(d) end
+end
+
+-- The raid crossed 10 or 20 but the size it reached runs the same setup (it
+-- follows Raid 10's): every tile keeps its look, so only the holder's room
+-- and spot change. A whole layout redid all forty tiles for that.
+-- Protected, out of combat only.
+function Raid.Regrow(d)
+    local cfg = Raid.Config(d)
+    Raid.laidSize = Raid.ShownSize()
+    Raid.Pin(cfg)
+    Raid.group:Resize(cfg)
+    DUI.Fire("FrameLaidOut", "unitframes.raid")
+    Raid.PlaceHolder(Raid.laidSize)
+    if ns.RaidPets then ns.RaidPets.Layout(d) end
 end
 
 -- The holder is as big as the raid size in use, so it's held by the corner
@@ -334,7 +357,7 @@ function Raid.Pin(cfg)
         local ht = 2 * DUI.Pixel.Snap(holder, cfg.height / 2)
         local up, down = Raid.group:Pads(cfg)
         local fw, fh = ns.Group.Footprint(cfg, ns.Group.GroupsShown(cfg, Raid.GROUPS) * Raid.PER_GROUP,
-            ns.Group.Direction(cfg) == "rows", w, ht)
+            ns.Group.Direction(cfg) == "rows", w, ht, Raid.group:Nest(cfg))
         holder:SetSize(fw, fh + up + down)
     end
     Movers.SetPin(KEY, at)
@@ -406,7 +429,10 @@ function Raid.SpotDefault()
     if type(x) ~= "number" or type(y) ~= "number" then return { "TOPLEFT", nil, "TOPLEFT", 20, -220 } end
     return { "CENTER", nil, "CENTER", x, y }
 end
-function Raid.ShowPreview(on) Raid.group:ShowPreview(on) end
+function Raid.ShowPreview(on)
+    Raid.group:ShowPreview(on)
+    if ns.RaidPets then ns.RaidPets.ShowPreview(on) end
+end
 
 local function preview(on)
     local d = db()
@@ -445,7 +471,9 @@ DUI.RegisterEvent("GROUP_ROSTER_UPDATE", function()
     if key == Raid.laidKey and Raid.ShownSize() == Raid.laidSize then return end
     DUI.AfterCombat(function()
         local now = db()
-        if now then Raid.LayoutNow(now) end
+        if not now then return end
+        local _, _, k = Raid.Config(now)
+        if k == Raid.laidKey and Raid.laidSize and not Raid.group.sweep then Raid.Regrow(now) else Raid.LayoutNow(now) end
     end, "raid:size")
 end)
 
@@ -453,4 +481,4 @@ DUI.RegisterTestPart("raid", "Raid", 70, function()
     local d = db()
     return d ~= nil and d.raid.enabled == true
 end)
-DUI.On("TestPartChanged", function(key) if key == "raid" then previewForTestMode(DUI.testMode) end end)
+DUI.On("TestPartChanged", function(key) if key == "raid" or key == "auras" then previewForTestMode(DUI.testMode) end end)

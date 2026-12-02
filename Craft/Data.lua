@@ -162,6 +162,7 @@ end
 -- of what it makes. Enchants make no item, so they stay white like on the recipe page,
 -- and so do uncached items until their info arrives.
 function Data.NameColor(recipe, rarity)
+    if recipe.disabled then return DUI.Style.INK.OFF end   -- can't be made: the game's lock
     if not rarity then return Data.Color(recipe.difficulty) end
     local q = Data.OutputQuality(recipe.id)
     if type(q) == "number" then return { DUI.Win.Parts.QualityColor(q) } end
@@ -169,8 +170,12 @@ function Data.NameColor(recipe, rarity)
 end
 
 -- Difficulty label (the recipe's top line).
-function Data.SkillWords(difficulty)
-    if difficulty == Data.OPTIMAL then return L["Always a skill point"] end
+-- n: skill points an orange recipe gives (numSkillUps; the game shows more than one).
+function Data.SkillWords(difficulty, n)
+    if difficulty == Data.OPTIMAL then
+        if type(n) == "number" and n > 1 then return string.format(L["Always %d skill points"], n) end
+        return L["Always a skill point"]
+    end
     if difficulty == Data.MEDIUM then return L["Usually a skill point"] end
     if difficulty == Data.EASY then return L["Sometimes a skill point"] end
     return L["No skill points"]
@@ -233,6 +238,12 @@ end
 
 Data.schematics = {}
 
+-- Set when a read meets an item the client hasn't loaded yet (a material's name, a
+-- made item's quality, level or link). GET_ITEM_INFO_RECEIVED fires for every item
+-- anywhere, so the list only reads again for it while this is set.
+Data.unloaded = false
+function Data.Unloaded() Data.unloaded = true end
+
 local function schematic(id)
     local s = Data.schematics[id]
     if s == nil then
@@ -242,6 +253,9 @@ local function schematic(id)
     end
     return s or nil
 end
+
+-- The cached schematic, for other parts that only read it.
+function Data.Schematic(id) return schematic(id) end
 
 local function have(itemID)
     if C_Item and type(C_Item.GetItemCount) == "function" then return num(C_Item.GetItemCount(itemID)) or 0 end
@@ -259,6 +273,7 @@ function Data.Materials(id)
         local itemID = type(first) == "table" and num(first.itemID)
         if itemID and slot.hiddenInCraftingForm ~= true and slot.required ~= false then
             local name = C_Item and C_Item.GetItemNameByID and str(C_Item.GetItemNameByID(itemID))
+            if not name then Data.Unloaded() end
             out[#out + 1] = { itemID = itemID, name = name, need = num(slot.quantityRequired) or 1, have = have(itemID),
                 icon = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(itemID) or nil,
                 quality = C_Item and C_Item.GetItemQualityByID and num(C_Item.GetItemQualityByID(itemID)) or nil }
@@ -283,6 +298,28 @@ function Data.OutputItem(id)
     return s and num(s.outputItemID) or nil
 end
 
+-- The link of the item a recipe makes, the one the game's own result icon hands to
+-- a Shift or Ctrl click: what its tooltip compares with your gear. An enchant makes
+-- no item, so nil.
+function Data.ResultLink(recipe)
+    if type(recipe) ~= "table" or recipe.enchant then return nil end
+    local out = call("GetRecipeOutputItemData", recipe.id)
+    local link = type(out) == "table" and str(out.hyperlink) or str(recipe.link)
+    if link and string.find(link, "|Hitem:", 1, true) then return link end
+    return nil
+end
+
+-- The made item's level (GetItemInfo's fourth answer), for the search's level
+-- range; nil for an enchant or an item not loaded yet.
+function Data.OutputLevel(id)
+    local item = Data.OutputItem(id)
+    if not (item and C_Item and type(C_Item.GetItemInfo) == "function") then return nil end
+    local _, _, _, level = C_Item.GetItemInfo(item)
+    level = num(level)
+    if not level then Data.Unloaded() end
+    return level
+end
+
 -- How many one craft makes, on average (some make 1 to 3).
 function Data.Yield(id)
     local s = schematic(id)
@@ -296,7 +333,11 @@ end
 function Data.OutputQuality(id)
     local s = schematic(id)
     local item = s and num(s.outputItemID)
-    if item and C_Item and type(C_Item.GetItemQualityByID) == "function" then return num(C_Item.GetItemQualityByID(item)) end
+    if item and C_Item and type(C_Item.GetItemQualityByID) == "function" then
+        local q = num(C_Item.GetItemQualityByID(item))
+        if not q then Data.Unloaded() end
+        return q
+    end
     return nil
 end
 
@@ -370,6 +411,44 @@ function Data.CanMake(recipe)
     return type(recipe) == "table" and (recipe.count > 0 or recipe.free == true)
 end
 
+-- Whether something the recipe requires (an anvil, a fire) is missing right now.
+-- Read on each call: walking away from the fire changes it with no list event.
+function Data.MissingRequirement(id)
+    local list = call("GetRecipeRequirements", id)
+    if type(list) ~= "table" then return false end
+    for _, req in ipairs(list) do
+        if type(req) == "table" and req.met == false then return true end
+    end
+    return false
+end
+
+-- Why a recipe can't be made now, in the game's words and its order
+-- (ValidateCraftRequirements), or nil when it can. A disabled recipe shows its own
+-- reason elsewhere, so its answer is an empty string.
+function Data.WhyNot(recipe)
+    if type(recipe) ~= "table" then return "" end
+    if recipe.disabled then return "" end
+    if Data.Waiting(recipe.id) then return PROFESSIONS_RECIPE_COOLDOWN or L["On cooldown"] end
+    if Data.MissingRequirement(recipe.id) then return PROFESSIONS_MISSING_REQUIREMENT or L["Missing requirement"] end
+    if not Data.CanMake(recipe) then return PROFESSIONS_INSUFFICIENT_REAGENTS or L["Missing materials"] end
+    return nil
+end
+
+-- Bags changed: only what you have of each material and how many of each recipe you
+-- can make move with them, so those are read again in place. Returns whether any did.
+function Data.Recount(data)
+    local moved = false
+    for id, r in pairs(type(data) == "table" and data.byID or {}) do
+        local count = num(call("GetCraftableCount", id)) or 0
+        if count ~= r.count then r.count, moved = count, true end
+        for _, m in ipairs(r.mats) do
+            local n = have(m.itemID)
+            if n ~= m.have then m.have, moved = n, true end
+        end
+    end
+    return moved
+end
+
 -- Everything the list needs: { prof, sections = { { id, name, order, recipes } }, byID }.
 -- Sections in the game's category order, recipes in the game's list order.
 function Data.Read()
@@ -384,7 +463,10 @@ function Data.Read()
             local mats = Data.Materials(id)
             local recipe = { id = id, name = str(r.name) or "", icon = r.icon, link = str(r.hyperlink), favorite = r.favorite == true,
                 difficulty = num(r.relativeDifficulty) or Data.TRIVIAL, skillUps = num(r.numSkillUps) or 0,
-                canSkillUp = r.canSkillUp ~= false, enchant = r.isEnchantingRecipe == true, verb = str(r.alternateVerb),
+                canSkillUp = r.canSkillUp ~= false, enchant = r.isEnchantingRecipe == true,
+                -- The recipe's own word first, then the profession's (ValidateControls).
+                verb = str(r.abilityVerb) or str(r.alternateVerb), allVerb = str(r.abilityAllVerb),
+                disabled = r.disabled == true, disabledWhy = str(r.disabledReason),
                 count = num(call("GetCraftableCount", id)) or 0, mats = mats, sub = Data.MaterialsLine(mats),
                 free = call("HasNoReagentCost", id) == true }
             local cat = num(r.categoryID) and category(r.categoryID, cats) or nil

@@ -17,7 +17,7 @@ ns.OUTSIDE_SPOTS = { "above", "below", "outleft", "outright", "outtopleft", "out
 ns.DEFAULTS = {
     media = DaylightUI.Media.AreaDefaults(ns.MEDIA_BARS, ns.MEDIA_FONTS),
     scale = 1,              -- on top of the UI's scale; the game's plate scale is ignored
-    offsetY = 14, -- offset up (+) or down (-) from the center of the game's plate
+    offsetY = -20, -- offset up (+) or down (-) from the center of the game's plate (older profiles keep 14, DB.KeepPlateHeight)
     range = 60, -- max plate distance in yards (the game's maximum)
     targetScale = true, -- size your target's plate and the others separately (below)
     target = { width = 1, height = 1, scale = 1.15, nameSize = 0 }, -- nameSize: target name (0 = Name size); the rest scale target Width and bar height, plus extra zoom
@@ -114,6 +114,7 @@ ns.DEFAULTS = {
     debuffs = true,         -- your debuffs above the bar
     debuffSize = 24,
     maxDebuffs = 6,
+    debuffSwipe = false,    -- ...each icon darkens like a clock as its time runs out
     comboPoints = true, -- combo points under your target's plate (rogues, cat druids)
     comboPosition = "below", -- ...under the health bar, or "above" it (the name moves up)
     comboHeight = 5,        -- ...pip height
@@ -155,6 +156,7 @@ ns.DEFAULTS = {
         enabled = false, height = 4, width = 170,
         barWhen = "always", -- "always", "combat" (only in your fights), "hurt" (in a fight or below full health)
         hideInInstance = false, -- turn off the game's friendly plates in dungeons, raids and battlegrounds (Manager.ApplyInstanceFriends)
+        groupOnly = false, -- friendly players get a plate only when they're in your party or raid (Plate.GroupHidden)
         totems = true, -- friendly totems as a round badge in their element's color instead of their name
         totemSize = 0, -- their badge's size, 0 = the enemy badges' (minionSize)
         totemIcon = "portrait", -- "portrait" (the totem itself), "spell" (its spell's icon) or "element"
@@ -162,6 +164,8 @@ ns.DEFAULTS = {
         totemBorder = true, -- the ring or edge in the element's color
         percent = false, healthFormat = "percent", percentSign = true, healthSize = 0,
         level = false,
+        levelColor = "class", -- "class" (class and reaction, as the name), "white", "accent", "custom"; never by difficulty
+        levelCustom = { INK.VALUE[1], INK.VALUE[2], INK.VALUE[3] }, -- ...color for "custom"
         power = false, -- power bar under friendly health bars (who: shared powerShow)
         showName = true, -- names on friendly plates (name-only plates keep theirs)
         nameSize = 13, nameColor = "class", guild = true, role = true,
@@ -176,7 +180,7 @@ ns.DEFAULTS = {
         classIconScale = 1.3, -- the icon's size as a share of the name's
         guildColor = "class", guildCustom = { INK.GOOD[1], INK.GOOD[2], INK.GOOD[3] }, guildSize = 0,
         roleColor = "tan", roleCustom = { INK.MONEY[1], INK.MONEY[2], INK.MONEY[3] }, roleSize = 0,
-        namePos = "above", nameX = 0, nameY = 0, -- with the health bar on; name-only stays centered
+        namePos = "above", nameX = 0, nameY = 0, -- the spot needs the health bar; name-only stays centered, nudged by X and Y
         percentPos = "right", percentX = 0, percentY = 0,
         levelPos = "left", levelX = 0, levelY = 0,
         healthColor = "classGradient", healthCustom = { 0.3, 0.7, 0.35 }, healthGradient = DaylightUI.Style.DefaultStops(),
@@ -207,10 +211,15 @@ ns.DEFAULTS = {
     threatAggro = { 0.92, 0.2, 0.18 }, -- attacking you
     threatWarn = { 1.0, 0.55, 0.12 }, -- about to switch targets
     threatLost = { 0.98, 0.84, 0.26 }, -- on someone else: lost, or never had it
+    threatOffTank = { 0.19, 0.76, 0.81 }, -- a tank only: another tank holds it
     castColor = { 0.78, 0.62, 0.30 },
     castFill = "pair", -- "plain" (castColor), "daylight" (logo gradient), "pair" (Gradients page), "customGradient"
     castGradient = DaylightUI.Style.DefaultStops(), -- the colors for "customGradient"
-    slant = true, -- angled bar end
+    -- The health bar's two ends, each straight or angled (Options.EndRows):
+    -- slant angles the right end, slantLeft the left one, and slantUnder /
+    -- slantUnderLeft flip that end so its bottom corner sticks out.
+    slant = true, slantUnder = false, slantLeft = false, slantUnderLeft = false,
+    slantAngle = 0.6, -- how far it leans: the cut's width as a share of the bar's height
     clickPad = 4, -- extra click area around the name and bar
     stacking = "stack", -- "stack" (plates spread apart), "overlap", or "game" (the game's setting)
     stackFriendly = false, -- stack friendly plates too

@@ -236,8 +236,15 @@ local function fxWorld()
     return DUI, AB, set, ess, bars
 end
 
--- A glow piece's color: the solid end of its fade, else its plain color.
+-- A glow's color: a glow frame's right-hand color, else a piece's solid end of its
+-- fade, else its plain color.
 local function glowRGB(t)
+    -- The game's ring paints its own texture; the shapes and lights keep their colors.
+    if t.parts and t.parts.mid.clip:IsShown() then t = t.tex end
+    if t.glowColors then
+        local c = t.glowColors[2] or t.glowColors[1]
+        return { c[1], c[2], c[3] }
+    end
     local gr = t.__gradient
     if gr then
         local c = (gr[2].a or 0) > (gr[3].a or 0) and gr[2] or gr[3]
@@ -779,6 +786,41 @@ T.test("cdm effects: a bar's glow keeps square ends and stretches only the ring'
     T.eq(select(2, gi.parts.mid.holder:GetPoint(1)), gi, "the whole ring over it")
 end)
 
+-- 2.5.3 swapped the game's ring for a dashed one and the proc glow had no switch.
+-- The ring is the default again, and each spell can turn its proc glow off.
+T.test("cdm effects: the game's proc lights the ring by default, and Glow on proc turns it off", function()
+    local DUI, AB, set, ess = fxWorld()
+    local Fx, M, D = AB.CdmEffects, _G.ActionButtonSpellAlertManager, AB.CdmData
+    pass(AB)
+    M:ShowAlert(ess[1])
+    local g = Fx.GlowFrame(ess[1])
+    T.truthy(Fx.GlowShown(ess[1]), "a proc glows on a spell nobody touched")
+    T.eq(g.tex:GetAtlas(), Fx.GLOW_ATLAS, "the game's ring")
+    T.truthy(g.anim:IsPlaying() and g.parts.mid.clip:IsShown(), "turning")
+    T.isnil(g.glowStyle, "no shape drawn with it")
+    M:HideAlert(ess[1])
+    T.eq(D.SetSpellValue(set, 11, "glow", false), true)
+    pass(AB)
+    M:ShowAlert(ess[1])
+    T.falsy(Fx.GlowShown(ess[1]), "turned off: the proc doesn't glow")
+    M:ShowAlert(ess[2])
+    T.truthy(Fx.GlowShown(ess[2]), "another spell still glows")
+    -- A shape picked, then back to Ring: the shape goes and the ring turns again.
+    D.SetSpellValue(set, 12, "glowStyle", "chase")
+    pass(AB)
+    M:ShowAlert(ess[2])
+    local g2 = Fx.GlowFrame(ess[2])
+    T.eq(g2.glowStyle, "chase")
+    T.falsy(g2.anim:IsPlaying() or g2.parts.mid.clip:IsShown(), "no ring under the shape")
+    D.SetSpellValue(set, 12, "glowStyle", "ring")
+    pass(AB)
+    M:ShowAlert(ess[2])
+    T.falsy(g2.glowDriver and g2.glowDriver:IsShown(), "the shape is gone")
+    T.truthy(g2.anim:IsPlaying() and g2.parts.mid.clip:IsShown(), "the ring again")
+    M:HideAlert(ess[1]); M:HideAlert(ess[2])
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("cdm layout: an aura shown or hidden re-places without reading the known spells or rebuilding the tree", function()
     local DUI, AB, E, D, ess = editorWorld()
     withCategories({ [0] = { 11, 12, 14 } }, { [0] = { 11, 12, 14 } })
@@ -836,6 +878,43 @@ local function barsWorld()
     addBlock(AB.CdmData, set, "bar")
     return DUI, AB, set, w, ess, icons, bars
 end
+
+-- As a bar, Overpower's 5 s window drains the bar, with the seconds at its end.
+T.test("cdm window: a lit Overpower bar drains over its 5 s and goes back to full", function()
+    local DUI, AB, set, w = barsWorld()
+    _G.C_CooldownViewer.GetCooldownViewerCooldownInfo = function(id)
+        return { spellID = id == 11 and 7384 or 100 + id }
+    end
+    local says = false
+    C_Spell.IsSpellUsable = function(sid) return sid == 7384 and says, false end
+    w.cds[7384] = { duration = 0, isActive = false, isOnGCD = false }
+    place(AB.CdmData, set, 11, 1)
+    pass(AB)
+    local f = AB.CdmBars.CooldownFrame(11)
+    T.truthy(f, "drawn as Daylight UI's cooldown bar")
+    local CW = AB.CdmWindow
+    local function frame(dt) stub.Advance(dt); stub.RunOnUpdate(CW.driver, dt) end
+    T.eq(f.Bar:GetValue(), 1, "ready: full")
+    says = true
+    stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
+    T.eq(CW.Left(f), 5, "lit: 5 s")
+    local p = CW.Parts(f)
+    T.truthy(p and p.bar, "the bar's own parts, no line round it")
+    T.eq(p.text:GetText(), "5.0")
+    frame(2)
+    T.near(f.Bar:GetValue(), 0.6, 0.001, "drained by 2/5")
+    T.eq(p.text:GetText(), "3.0")
+    -- A cooldown event in between redraws the bar full; the next frame drains it again.
+    stub.FireEvent("SPELL_UPDATE_COOLDOWN"); stub.RunTimers()
+    frame(0.5)
+    T.near(f.Bar:GetValue(), 0.5, 0.001, "still draining after the bar's own update")
+    says = false
+    stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
+    T.isnil(CW.Left(f), "not usable: done")
+    T.eq(f.Bar:GetValue(), 1, "back to full: ready")
+    T.eq(p.text:GetText(), "", "no seconds left over")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
 
 -- A warrior's Charge placed as an icon never showed. The game files it under
 -- Tracked Buffs (it tracks the stun) and hides its buff icon until a stun lands,
@@ -2402,6 +2481,14 @@ T.test("cdm card: the glow Style row plays each style on the spell in the editor
     for _, r in ipairs(Card.ROWS.look) do if r.item and r.item.key == "cdm.card.glowStyle" then style = r.item end end
     T.truthy(style and style.hover, "the row previews on hover")
     local f = Ed.PreviewOf(11)
+    -- Ring, the shapes, then the lights.
+    local values, order = style.choices()
+    T.eq(order[1], "ring")
+    T.eq(order[2], "bracket"); T.eq(values.bracket, "Brackets")
+    T.eq(order[7], "dash")
+    T.eq(order[8], DUI.Motion.GLOW_STYLE_ORDER[1])
+    style.hover("chase")
+    T.eq(Fx.GlowFrame(f).glowStyle, "chase", "a shape plays on the spell")
     style.hover("twinkle")
     local host = Fx.PreviewHost(f)
     T.truthy(host.glowDriver:IsShown(), "the lights run on the spell's preview")
@@ -2412,6 +2499,37 @@ T.test("cdm card: the glow Style row plays each style on the spell in the editor
     T.falsy(host.glowDriver:IsShown(), "the lights give way to it")
     stub.RunTimers(Fx.PREVIEW_HOLD + 0.1)
     T.falsy(Fx.GlowShown(f), "a preview rests after a moment")
+end)
+
+-- The glow color row: the accent was only reachable through a reset arrow, and a
+-- gradient not at all. A Color pick shows the swatch or the two-color picker.
+T.test("cdm card: each glow has an Accent, Solid or Gradient color pick", function()
+    local DUI, AB, Ed, D = edWorld()
+    local set, Card = D.Current(), AB.CdmCard
+    D.AddChain(set, { 11 }, "icon", 0, 0)
+    Ed.Changed()
+    Ed.Select(11)
+    local function row(key)
+        for _, r in ipairs(Card.ROWS.show) do if r.item and r.item.key == key then return r end end
+    end
+    local function shown(r) return r.show(set, 11, set.pieces[11]) == true end
+    D.SetSpellValue(set, 11, "readyGlow", true)
+    D.SetSpellValue(set, 11, "readyGlowColor", { 0, 1, 0 })
+    local mode, solid, grad = row("cdm.card.readyGlowMode"), row("cdm.card.readyGlowColor"), row("cdm.card.readyGlowGradient")
+    T.truthy(mode and solid and grad, "three rows")
+    T.eq(mode.item.get(), "solid", "an old color reads as Solid")
+    T.truthy(shown(solid) and not shown(grad))
+    mode.item.set("gradient")
+    T.truthy(shown(grad) and not shown(solid), "Gradient shows the pair")
+    local pair = grad.item.get()
+    T.truthy(type(pair) == "table" and pair.lo and pair.hi, "a pair to start from")
+    mode.item.set("accent")
+    T.falsy(shown(grad) or shown(solid), "Accent: no color rows")
+    T.eq(set.pieces[11].readyGlowColor, nil, "the old color goes")
+    T.eq(mode.item.get(), "accent")
+    for _, key in ipairs({ "usableGlowMode", "upGlowMode", "clipGlowMode", "missingGlowMode" }) do
+        T.truthy(row("cdm.card." .. key), key)
+    end
 end)
 
 -- A player's paladin: checking Reverse on the swipe showed in game but not on the
@@ -2473,10 +2591,38 @@ T.test("cdm card: the editor's preview follows every Look row, icon and bar", fu
     T.truthy(c and math.abs(c[1] - 0.2) < 0.001 and math.abs(c[2] - 0.6) < 0.001, "the spell's own fill color")
     lookRow(Card, "cdm.card.backMode").set("solid")
     lookRow(Card, "cdm.card.backColor").set({ 0.5, 0.1, 0.7, 0.8 })
-    local back = DUI.Style.BarBack(b.bar)
+    local back = AB.Cooldowns.Parts(b.sample).back
     local r, g, bl = back:GetVertexColor()
     T.near(r, 0.5, 0.001, "the spell's own background"); T.near(bl, 0.7, 0.001)
     CreateFrame = make
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The bars in the editor (/cdm) were a look-alike of their own: one border round the
+-- whole piece, an icon with no frame, the general bar texture, no gap. A bar piece
+-- there has to be built by the real bar's own code.
+T.test("cdm editor: a bar piece is drawn by the real bar's pieces, not a look-alike", function()
+    local DUI, AB, Ed, D = edWorld()
+    local set, Style = D.Current(), DUI.Style
+    D.AddChain(set, { 12 }, "bar", 0, -200)
+    Ed.Changed()
+    local f = Ed.PreviewOf(12)
+    local s = f.sample
+    T.truthy(s and s:IsShown(), "a real bar stands in the piece")
+    local p = AB.Cooldowns.Parts(s)
+    T.truthy(p and p.slot and p.barShell, "the bar wears the real bar's border frame")
+    T.truthy(Style.GetShell(s.Icon), "the icon has its own border, as on screen")
+    T.falsy(Style.GetShell(f):IsShown(), "no border round the whole piece")
+    T.truthy(select(4, s.Bar:GetPoint(1)) > 0, "the bar starts after the icon")
+    T.eq(s.Bar.Name:GetText(), "Spell 112", "the spell's name")
+    -- The group's own gradient reaches the bar on screen too, not only the editor's.
+    local stops = { count = 2, c1 = { 1, 0, 0 }, c2 = { 0, 0, 1 } }
+    T.truthy(D.SetLook(set, 12, "barStops", stops, true))
+    T.deq(D.PieceBlock(set, 12).barStops, stops, "the block carries the group's gradient")
+    -- An icon piece keeps its square look.
+    D.AddChain(set, { 11 }, "icon", 0, 0)
+    Ed.Changed()
+    T.truthy(Style.GetShell(Ed.PreviewOf(11)):IsShown(), "an icon piece keeps its border")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -2492,21 +2638,22 @@ T.test("cdm card: Move back and Move forward trade places with the spell beside 
     Ed.Select(11)
     Card.SetTab("chain")
     T.truthy(back.show(set, 11, set.pieces[11]), "both always there, side by side")
-    T.truthy(back.item.disabled(), "the first can't go back: grayed")
-    T.falsy(fwd.item.disabled())
-    local b = back.frame
-    T.truthy(b:IsShown() and fwd.frame:IsShown(), "on the Group tab")
-    T.falsy(b:IsEnabled(), "grayed button")
-    T.eq(select(5, fwd.frame:GetPoint(1)), select(5, b:GetPoint(1)), "one line")
-    fwd.item.func()
-    T.eq(D.Root(set, 13), 12, "11 moved forward: 12 leads")
+    T.truthy(fwd.item.disabled(), "the first can't go further forward: grayed")
+    T.falsy(back.item.disabled())
+    T.eq(fwd.half, 1, "Move forward sits on the left, toward the front")
+    local f = fwd.frame
+    T.truthy(f:IsShown() and back.frame:IsShown(), "on the Group tab")
+    T.falsy(f:IsEnabled(), "grayed button")
+    T.eq(select(5, back.frame:GetPoint(1)), select(5, f:GetPoint(1)), "one line")
+    back.item.func()
+    T.eq(D.Root(set, 13), 12, "11 moved back: 12 leads")
     T.eq(set.pieces[11].parent, 12)
     T.eq(Ed.Selected(), 11, "still picked, to keep moving it")
-    fwd.item.func()
-    T.eq(set.pieces[11].parent, 13, "last now")
-    T.truthy(fwd.item.disabled(), "nothing after it")
     back.item.func()
-    T.eq(set.pieces[11].parent, 12, "back one")
+    T.eq(set.pieces[11].parent, 13, "last now")
+    T.truthy(back.item.disabled(), "nothing after it")
+    fwd.item.func()
+    T.eq(set.pieces[11].parent, 12, "forward one")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -2680,17 +2827,18 @@ T.test("cdm editor: a bar preview follows its Show name and Name position", func
     local f
     for _, c in ipairs(stub.Children(Ed.Overlay())) do if c.id == 21 then f = c end end
     T.truthy(f, "the preview piece")
-    T.eq(select(1, f.name:GetPoint(1)), "LEFT", "left by default")
-    T.eq(f.name:GetAlpha(), 1)
+    local name = f.sample.Bar.Name
+    T.eq(select(1, name:GetPoint(1)), "LEFT", "left by default")
+    T.eq(name:GetAlpha(), 1)
     T.truthy(D.SetSpellValue(set, 21, "nameAlign", "center"))
     Ed.Changed(); stub.RunTimers()
-    T.eq(select(1, f.name:GetPoint(1)), "CENTER", "centred")
-    T.eq(f.name:GetJustifyH(), "CENTER")
+    T.eq(select(1, name:GetPoint(1)), "CENTER", "centred")
+    T.eq(name:GetJustifyH(), "CENTER")
     T.truthy(D.SetSpellValue(set, 21, "nameAlign", "left"))
     T.truthy(D.SetSpellValue(set, 21, "showName", false))
     Ed.Changed(); stub.RunTimers()
-    T.eq(select(1, f.name:GetPoint(1)), "LEFT", "back on the left")
-    T.eq(f.name:GetAlpha(), 0, "hidden")
+    T.eq(select(1, name:GetPoint(1)), "LEFT", "back on the left")
+    T.eq(name:GetAlpha(), 0, "hidden")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -3029,7 +3177,7 @@ T.test("cdm editor: the top bar holds every button once the talent set's label i
         if b:IsShown() and b:GetObjectType() == "Button" then wide = wide + b:GetWidth(); n = n + 1 end
     end
     wide = wide + (n - 1) * 8
-    T.eq(n, 8, "talent set, import, export, reset, live preview, two snaps, done")
+    T.eq(n, 9, "talent set, rename, import, export, reset, live preview, two snaps, done")
     T.truthy(pill:GetWidth() >= wide, "bar " .. pill:GetWidth() .. " vs what it holds " .. wide)
     T.truthy(snap:GetWidth() > 0 and mag:GetWidth() > 0)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
@@ -3291,7 +3439,7 @@ T.test("cdm card: Usable rows only for a cooldown; proc glow rows for cooldowns"
     Ed.Select(12)
     T.falsy(row("cdm.card.glow").show(set, 12, set.pieces[12]), "Buff only has nothing to proc off")
     set.pieces[12].usableGlow = true
-    for _, key in ipairs({ "cdm.card.usableGlow", "cdm.card.usableGlowColor", "cdm.card.usableSound" }) do
+    for _, key in ipairs({ "cdm.card.usableGlow", "cdm.card.usableGlowMode", "cdm.card.usableSound" }) do
         local r = row(key)
         Ed.Select(12)
         T.falsy(r.show(set, 12, set.pieces[12]), key .. ": Buff only has nothing to be usable off")
@@ -3522,6 +3670,41 @@ T.test("cdm editor: the top bar's Reset empties the layout after Click again; Im
     DUI.Profiles.ShowPaste = function(spec) opened = spec end
     Ed.PillButton("import"):Click()
     T.truthy(opened and opened.read, "the paste box")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("cdm editor: Rename in the top bar renames the layout in use, and saves one not saved yet first", function()
+    local DUI, AB, Ed, D = edWorld()
+    stub.SetUnits({ player = { class = "WARRIOR" } })
+    T.eq(D.MyClass(), "WARRIOR")
+    T.isnil(D.Use(Ed.Group()), "nothing saved yet")
+    local W = DUI.Widgets
+    local was = W.Prompt
+    local asked, answer
+    W.Prompt = function(text, initial, onAccept) asked = { text = text, initial = initial }; onAccept(answer) end
+    -- Nothing saved yet for this talent set: Rename saves it, then names it.
+    answer = "Raid night"
+    Ed.PillButton("rename"):Click()
+    local id = D.Use(Ed.Group())
+    T.truthy(id, "saved as a profile")
+    T.eq(D.Profile(id).name, "Raid night")
+    -- Renamed again: the box starts with the old name, the menu shows the new one.
+    answer = "  Dungeons  "
+    Ed.PillButton("rename"):Click()
+    T.eq(asked.initial, "Raid night")
+    T.eq(D.Use(Ed.Group()), id, "the same profile")
+    T.eq(D.Profile(id).name, "Dungeons")
+    -- A blank answer keeps the name.
+    answer = "   "
+    Ed.PillButton("rename"):Click()
+    T.eq(D.Profile(id).name, "Dungeons")
+    W.Prompt = was
+    local got
+    local open = W.OpenMenu
+    W.OpenMenu = function(owner, keys, values) got = values end
+    Ed.PillButton("set"):Click()
+    W.OpenMenu = open
+    T.eq(got["1:" .. id], "Dungeons", "the talent set menu lists the new name")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -4699,7 +4882,7 @@ T.test("cdm custom: Glow when not active lights our aura icon and bar while the 
     T.truthy(D.SetSpellValue(set, "seal", "missingGlowColor", { 1, 1, 1 }))
     refresh(AB)
     local gf = Fx.GlowFrame(h)
-    T.deq(glowRGB(gf.tex), { 1, 1, 1 }, "in the picked white")
+    T.deq(glowRGB(gf), { 1, 1, 1 }, "in the picked white")
     T.isnil(gf.tex.__gradient, "no accent gradient left on it")
     stub.SetAuras("player", "HELPFUL", { { spellId = 20375, name = "Seal of Command" } })
     stub.FireEvent("UNIT_AURA", "player", {}); stub.RunTimers()
@@ -5978,9 +6161,9 @@ T.test("cdm state: a buff nothing can tell about is drawn and nothing more, its 
 end)
 
 -- Battle Shout is a buff another warrior can put on you, which the game's item doesn't
--- count. Where the game hides auras in a fight nothing can read theirs, so your own
--- being up or down (the game's item) is the best word there is, and the reminder to
--- cast it keeps working in a fight.
+-- count. Its holder's own button is the word for anyone's (test_cdm_game), and the
+-- game's item saying yours is up still counts, so the reminder to cast it keeps
+-- working in a fight.
 T.test("cdm state: a buff others can cast too takes the game's item for your own (icon and bar)", function()
     local DUI, AB, E, D, set, _, _, icons = auraWorld(false, { 31, 41 })
     DUI.DB.General().motion = false
@@ -6030,12 +6213,168 @@ T.test("cdm bars: a custom gradient fill, the spell's own or its group's; only a
 
     local bar = S.Bar(UIParent)
     local fill = bar:GetStatusBarTexture()
-    CD.ColourBase({}, bar, {}, "class", set.pieces[11])
+    CD.ColorBase({}, bar, {}, "class", set.pieces[11])
     T.eq(#S.FillStops(fill), 3, "the spell's own colors")
-    CD.ColourBase({}, bar, {}, "customGradient", { barMode = "block" },
+    CD.ColorBase({}, bar, {}, "customGradient", { barMode = "block" },
         { count = 4, c1 = { 1, 0, 0 }, c2 = { 0, 1, 0 }, c3 = { 0, 0, 1 }, c4 = { 1, 1, 0 } })
     T.eq(#S.FillStops(fill), 4, "the group's")
-    CD.ColourBase({}, bar, {}, "customGradient", { barMode = "solid", barColor = { 1, 0, 0 } })
+    CD.ColorBase({}, bar, {}, "customGradient", { barMode = "solid", barColor = { 1, 0, 0 } })
     T.isnil(S.FillStops(fill), "a spell's own solid color wins")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- On Forever each new Arcane Blast stack writes the debuff again with only the time
+-- still left as its duration, its end unchanged (a player's log: x4, duration 10.1,
+-- the end still 18 s from the first cast). Kept as the debuff's length, a fight
+-- ended with stacks up left the next fight timing the stack for 10 s, not 18.
+T.test("cdm self debuff: a stack written again with its time left never shortens the next fight's 18 s, icon and bar", function()
+    local DUI, AB, E, D, set, _, _, icons = auraWorld(false, { 31 })
+    stub.SetUnits({ player = { class = "MAGE" } })
+    AB.CdmSpells.MAGE = { { 400574, 1239696, aura = true } }
+    stub.knownSpells = { [400574] = true }
+    AB.CdmCustom.Forget()
+    withCategories({ [2] = { 31 } }, { [2] = { 31 } })
+    _G.C_CooldownViewer.GetCooldownViewerCooldownInfo = function(id) return { spellID = id == 31 and 400574 or 100 + id, selfAura = true } end
+    unplace(D, set, 41)
+    place(D, set, 31, 1, 1)
+    icons[1]:SetIsActive(false)
+    -- The debuff as the game writes it: n stacks, the time left as its duration, one end.
+    local function onYou(n, left, ends)
+        stub.auras.player = { HARMFUL = { { spellId = 400573, duration = left, expirationTime = ends,
+            applications = n, sourceUnit = "player", isHarmful = true, isFromPlayerOrPlayerPet = true } } }
+        stub.FireEvent("UNIT_AURA", "player", { isFullUpdate = true }); stub.RunTimers()
+        AB.CdmRows.Refresh(); stub.RunTimers()
+    end
+    local function gone()
+        stub.auras.player = {}
+        stub.FireEvent("UNIT_AURA", "player", { isFullUpdate = true }); stub.RunTimers()
+    end
+    local function fourCasts()
+        local ends = GetTime() + 18
+        onYou(1, 18, ends)
+        stub.Advance(2.6); onYou(2, ends - GetTime(), ends)
+        stub.Advance(2.6); onYou(3, ends - GetTime(), ends)
+        stub.Advance(2.7); onYou(4, ends - GetTime(), ends)
+        return ends
+    end
+    local facts = AB.CdmCustom.SELF_DEBUFF[400574]
+    for _, shape in ipairs({ "icon", "bar" }) do
+        if shape == "bar" then D.SetShape(set, 31, "bar") end
+        AB.CdmRows.Refresh(); stub.RunTimers()
+        local h = AB.CdmAuras.Frame(31)
+        if shape == "bar" then h = AB.CdmBars.AuraFrame(31) end
+        T.truthy(h and h.face, shape .. ": drawn by ours")
+        -- Four casts out of a fight, as in the player's log.
+        local ends = fourCasts()
+        T.eq(h.selfStacks, 4, shape .. ": read")
+        T.near(h.auraLasts, 18, 0.01, shape .. ": still 18 s long, though the game now says 10.1")
+        T.near(h.face.shownEnd, ends, 0.01, shape .. ": the end the game says")
+        -- It runs out; the next fight's first cast starts a full 18 s.
+        stub.Advance(ends - GetTime() + 0.1); gone()
+        T.eq(h.face.alphaTo, 0, shape .. ": gone")
+        stub.combat = true
+        stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "pull-" .. shape, 400574); stub.RunTimers()
+        T.near(h.endsAt - GetTime(), 18, 0.01, shape .. ": the pull's stack lasts 18 s")
+        stub.Advance(12); stub.RunTimers()
+        T.eq(h.face.alphaTo, 1, shape .. ": 12 s in it's still on you in game, so still shown")
+        stub.Advance(7.2); stub.RunTimers()
+        T.eq(h.face.alphaTo, 0, shape .. ": gone after its 18 s")
+        stub.combat = false
+        -- After a reload the first read can already be a rewritten one, with no length
+        -- before it to keep: the spell's own 18 s.
+        h.auraLasts, h.endsAt = nil, nil
+        onYou(4, 10.1, GetTime() + 10.1)
+        T.near(h.auraLasts, 18, 0.01, shape .. ": the spell's own length, not 10.1")
+        gone()
+        -- Any aura whose end stays put keeps its length, known or not.
+        h.auraLasts, h.endsAt = nil, nil
+        local keep = facts.lasts
+        facts.lasts = nil
+        fourCasts()
+        facts.lasts = keep
+        T.near(h.auraLasts, 18, 0.01, shape .. ": the end didn't move, so neither did its length")
+        gone()
+        stub.FireEvent("PLAYER_DEAD"); stub.RunTimers()
+    end
+    noCategories()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- "Only when something changes" on the Cooldown Manager never brought it back out
+-- of a fight (a player's paladin and mage): nothing told the fade a cooldown had
+-- started or a buff had changed. Every moment the CDM marks does now, icon and bar.
+T.test("cdm fade: Only when something changes brings the layout back on a cooldown, a proc or a buff, icon and bar", function()
+    local DUI, AB, set, ess, bars = fxWorld()
+    DUI.DB.General().motion = false
+    withCategories({ [0] = { 11 }, [3] = { 21 } }, { [0] = { 11 }, [3] = { 21 } })
+    _G.C_CooldownViewer.GetCooldownViewerCooldownInfo = function(id)
+        return { spellID = 100 + id, selfAura = false, hasAura = true }
+    end
+    _G.GetSpellBaseCooldown = function(sid) return sid == 111 and 6000 or 0 end
+    C_Spell.GetSpellInfo = function() return { castTime = 2000 } end
+    AB.CdmSpells.FACTS[111], AB.CdmSpells.FACTS[121] = { cd = 6, lasts = 18 }, { lasts = 18 }
+    AB.CdmOwn.Forget()
+    local cds = withCooldowns(ess)
+    cds[111] = { duration = 0 }
+    pass(AB)
+    local F = DUI.Fade
+    DUI:Set("ActionBars", "cdmFade.mode", "float")
+    DUI:Set("ActionBars", "cdmFade.mouseover", false)
+    DUI:Set("ActionBars", "cdmFade.alpha", 0)
+    DUI:Set("ActionBars", "cdmFade.delay", 2)
+    stub.RunTimers()
+    local layout = AB.CdmRows.FadeFrames()[1]
+    T.truthy(layout and layout:IsShown(), "the layout is up")
+    local function away(why)
+        stub.Advance(2.5); F.Step()
+        T.eq(layout:GetAlpha(), 0, why)
+    end
+    local function back(why)
+        F.Step()
+        T.eq(layout:GetAlpha(), 1, why)
+    end
+    away("nothing changing, out of a fight: away")
+    -- The GCD alone is no change.
+    cds[111] = { duration = 1.5, isOnGCD = true }
+    cdEvent(); F.Step()
+    T.eq(layout:GetAlpha(), 0, "the global cooldown: still away")
+    -- A cooldown starts, then ends.
+    cds[111] = { duration = 8, isOnGCD = false, isActive = true }
+    cdEvent()
+    back("a cooldown started: back")
+    away("then away after its delay")
+    cds[111] = { duration = 0 }
+    ess[1].Cooldown:GetScript("OnCooldownDone")(ess[1].Cooldown)
+    back("ready again: back")
+    away("and away again")
+    -- A proc.
+    ActionButtonSpellAlertManager:ShowAlert(ess[1])
+    back("a proc: back")
+    away("then away")
+    -- A tracked buff gained and lost, on an icon and on a bar.
+    for _, case in ipairs({ { ess[1], "icon" }, { bars[1], "bar" } }) do
+        local item, shape = case[1], case[2]
+        local function up(on)
+            if shape == "bar" then item:SetIsActive(on) else item:SetAura(on) end
+            stub.RunTimers()
+            pass(AB)
+        end
+        up(false); away(shape .. ": settled")
+        up(true)
+        back(shape .. ": a buff gained: back")
+        away(shape .. ": then away")
+        up(false)
+        back(shape .. ": the buff lost: back")
+        away(shape .. ": then away")
+    end
+    -- Another pick: a change wakes nothing.
+    DUI:Set("ActionBars", "cdmFade.mode", "ooc")
+    stub.RunTimers()
+    away("Fade out of combat: away")
+    ActionButtonSpellAlertManager:HideAlert(ess[1])
+    F.Step()
+    T.eq(layout:GetAlpha(), 0, "Fade out of combat: a change doesn't bring it back")
+    _G.GetSpellBaseCooldown = nil
+    noCategories()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

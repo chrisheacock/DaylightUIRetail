@@ -20,7 +20,7 @@ local Feed = {
     ROW_H = 30,
     GAP = 4,
     ICON = 20,
-    SLANT = 0.4,      -- the angled ends' cut, as a share of the height
+    SLANT = 0.4,      -- the angled ends' cut, as a share of the height (the lootFeedAngle default)
     PAD = 8,          -- space between the cut and the contents
     MAX_W = 300,      -- a long name is cut short past this
     MAX = 6,          -- ribbons at once; the oldest makes room (setting lootFeedMax)
@@ -273,35 +273,46 @@ local function qualityColor(e)
     return { DUI.Win.Parts.QualityColor(e.quality) }
 end
 
--- Which ends are angled (lootFeedSlantSide): "both", "left" or "right".
-local function slantSide()
-    local s = db("lootFeedSlantSide")
-    return (s == "left" or s == "right") and s or "both"
+-- Each end on its own: lootFeedLeft / lootFeedRight angle it. Both lean with
+-- the side the feed lines up on (parallel ends), and lootFeedFlipLeft /
+-- lootFeedFlipRight lean that end the other way.
+local function angledAt(end_) return db(end_ == "left" and "lootFeedLeft" or "lootFeedRight") ~= false end
+
+-- Whether an end leans under (its bottom corner out): its usual lean in the
+-- pair, turned round by its flip.
+function Feed.FlipsAt(end_, mirrored, flip)
+    local usual = (mirrored and "right" or "left") == end_
+    return usual ~= (flip == true)
+end
+local function underAt(end_)
+    return Feed.FlipsAt(end_, flipped(), db(end_ == "left" and "lootFeedFlipLeft" or "lootFeedFlipRight"))
 end
 
 -- The cut of the angled ends, 0 for straight ends. With end_ ("left" or
 -- "right") it returns that end's cut only.
 local function cutOf(row, end_)
-    if db("lootFeedSlant") == false then return 0 end
-    local side = slantSide()
-    if end_ and side ~= "both" and side ~= end_ then return 0 end
-    return Pixel.Snap(row, Feed.ROW_H * Feed.SLANT)
+    if end_ then
+        if not angledAt(end_) then return 0 end
+    elseif not (angledAt("left") or angledAt("right")) then
+        return 0
+    end
+    local k = tonumber(db("lootFeedAngle"))
+    return Pixel.Snap(row, Feed.ROW_H * ((k and k > 0) and k or Feed.SLANT))
 end
 
--- The angled ends, parallel, leaning with the side the feed lines up on;
--- one end alone keeps the lean it has in the pair.
 local function slant(row)
-    local side, under = slantSide(), flipped() and "right" or "left"
-    Style.Slant(row, side, cutOf(row), nil, (side == "both" or side == under) and under or nil)
+    local ends, under = Style.EndsOf(angledAt("left"), underAt("left"), angledAt("right"), underAt("right"))
+    Style.Slant(row, ends, ends and cutOf(row) or 0, nil, under)
 end
 
 -- Where the rows' border, shadow and background come from (Style.LookOf).
 local LOOK = { "QoL", "lootFeedFrame" }
 local function noBorder() return Style.LookOf(LOOK).borderAlpha == 0 end
 
--- The border color picked with the feed's own look; the global style has none.
-local function borderMode()
-    return Style.LookOwn(LOOK) and db("lootFeedBorderColor") or "normal"
+-- The item's quality as the border: a Border color choice only the feed has,
+-- picked with its own look.
+local function byQuality()
+    return Style.LookOwn(LOOK) and Style.LookOf(LOOK).borderColor == "quality"
 end
 
 -- Shell options from the settings. Each row gets its own table because a
@@ -312,29 +323,17 @@ local function shellOpts()
         shadowAlpha = (noBack and noBorder()) and 0 or nil }
 end
 
--- Its border: the default one, the item's quality, the accent or the player's own.
+-- Its border: the item's quality, else the shell's own Border color.
 local function paintBorder(row)
-    local s, mode = row.shell, borderMode()
+    local s = row.shell
     if not s then return end
-    local c = db("lootFeedBorderCustom")
-    if mode == "accent" then
-        Style.LightShell(s)
-    elseif mode == "quality" and row.entry then
-        Style.SetShellColors(s, qualityColor(row.entry))
-    elseif mode == "custom" and type(c) == "table" then
-        Style.SetShellColors(s, { c[1], c[2], c[3] })
-    else
-        Style.SetShellColors(s, nil)
-    end
+    Style.SetShellColors(s, (byQuality() and row.entry) and qualityColor(row.entry) or nil)
 end
 
 -- The resting border color, which the epic flash eases back to.
 local function borderGoal(row)
-    local mode, c = borderMode(), db("lootFeedBorderCustom")
-    if mode == "accent" then return { Style.Accent() } end
-    if mode == "quality" and row.entry then return qualityColor(row.entry) end
-    if mode == "custom" and type(c) == "table" then return { c[1], c[2], c[3] } end
-    return Style.BORDER
+    if byQuality() and row.entry then return qualityColor(row.entry) end
+    return (Style.RestColors(row.shell))
 end
 
 -- The item's own tooltip; money and the sample have no link: the name alone.

@@ -2,10 +2,12 @@
 
 local _, ns = ...
 
--- Its top end becomes the client's own limit when the page first opens (Camera.lua).
-ns.CAMERA_SLIDER = { type = "slider", key = "cameraZoom", label = "Max camera distance",
-    min = 0.5, max = 2, step = 0.05, unit = "%",
-    desc = "How far the camera can zoom out. 100% is the game's normal limit; the far right end is as far as this client allows. At 100% the game's own setting is left alone." }
+-- Its top end is the client's own limit, read whenever the slider is drawn or
+-- refreshed (Camera.lua), so a slider drawn by a search or in a fight catches up.
+ns.CAMERA_SLIDER = setmetatable({ type = "slider", key = "cameraZoom", label = "Max camera distance",
+    min = 0.5, step = 0.05, unit = "%",
+    desc = "How far the camera can zoom out. 100% is the game's normal limit; the far right end is as far as this client allows. At 100% the game's own setting is left alone." },
+    { __index = function(_, k) if k == "max" then return ns.Camera.SliderTop() end end })
 
 -- The loot feed page's pieces.
 local LOOT_MOVER = "qol.loot"
@@ -27,15 +29,16 @@ for _, item in ipairs(logFade.items) do
         item.desc = "Fade out of combat: fades a while after a fight and comes back in one. Fade in combat: fades a while into a fight and comes back after. Fade until mouseover: stays faded until your mouse is over it. Only when something changes: gone until you loot something or a skill goes up, then back for a moment."
     end
 end
-local BORDER_COLOR = { normal = "Daylight UI", quality = "Quality color", accent = "Accent color", custom = "One color" }
-local lootLook = DaylightUI.Options.LookRows("lootFeedFrame", function(get) return get("lootFeed") ~= true end, nil, {
-    { type = "dropdown", key = "lootFeedBorderColor", label = "Loot feed border color", values = BORDER_COLOR,
-      order = { "normal", "quality", "accent", "custom" },
-      desc = "The Daylight UI border, the item's quality color, your accent color (General > Appearance), or a color you pick." },
-    { type = "color", key = "lootFeedBorderCustom", label = "Custom loot feed border color",
-      desc = "The border color of every loot feed line when Loot feed border color is One color.",
-      disabled = function(get) return get("lootFeedBorderColor") ~= "custom" end },
-})
+-- The feed alone can wear each item's quality color as its border.
+local lootLook = DaylightUI.Options.LookRows("lootFeedFrame", function(get) return get("lootFeed") ~= true end)
+for _, item in ipairs(lootLook) do
+    if item.key == "lootFeedFrame.borderColor" then
+        item.values.quality = "Quality color"
+        table.insert(item.order, 2, "quality")
+        item.desc = "The color of every loot feed line's border: Daylight UI's own dark outline, the item's quality color, "
+            .. "your accent color, your class color, or a color you pick. A heavy border's band takes a darker shade of it."
+    end
+end
 
 -- The zone title page's pieces.
 local ZONE_MOVER = "qol.zone"
@@ -77,15 +80,35 @@ zoneFont.since = "2.2.5"
 local FLIGHT_MOVER, WELCOME_MOVER = "qol.flight", "qol.welcome"
 local function flightOff(get) return get("flightTimer") ~= true end
 local function welcomeOff(get) return flightOff(get) or get("flightWelcome") == false end
-local FLIGHT_BORDER = { normal = "Daylight UI", accent = "Accent color", custom = "One color" }
-local flightLook = DaylightUI.Options.LookRows("flightFrame", flightOff, nil, {
-    { type = "dropdown", key = "flightBorderColor", label = "Flight timer border color", values = FLIGHT_BORDER,
-      order = { "normal", "accent", "custom" },
-      desc = "The Daylight UI border, your accent color (General > Appearance), or a color you pick." },
-    { type = "color", key = "flightBorderCustom", label = "Custom flight timer border color",
-      desc = "The flight timer's border color when Flight timer border color is One color.",
-      disabled = function(get) return get("flightBorderColor") ~= "custom" end },
-})
+local flightLook = DaylightUI.Options.LookRows("flightFrame", flightOff)
+
+-- A loot feed end's menu (straight, / or \). Its lean is kept against the
+-- lean it has in the pair, which follows Flip the loot feed, so a mirrored
+-- feed keeps its look; the menu shows the shape it has now.
+local function lootEnd(end_)
+    local on = end_ == "left" and "lootFeedLeft" or "lootFeedRight"
+    local flip = end_ == "left" and "lootFeedFlipLeft" or "lootFeedFlipRight"
+    local function get(k) return DaylightUI:Get("QoL", k) end
+    local function glyph(isOn, isFlip, mirrored)
+        return DaylightUI.Style.EndGlyph(end_, isOn ~= false, ns.LootFeed.FlipsAt(end_, mirrored == true, isFlip))
+    end
+    return { type = "dropdown", key = on, alsoKeys = { flip }, label = "Loot feed " .. end_ .. " end",
+        values = DaylightUI.Options.END_VALUES, order = DaylightUI.Options.END_ORDER,
+        desc = "Straight, or angled either way. On the right end / puts the top corner out and \\ the bottom one; on the left end it's the other way round. Each end is set on its own.",
+        disabled = function(g) return g("lootFeed") ~= true end,
+        get = function() return glyph(get(on), get(flip), get("lootFeedFlip")) end,
+        set = function(v)
+            local isOn, under = DaylightUI.Style.EndFromGlyph(end_, v)
+            -- Kept against the usual lean: flipped when it differs from it.
+            local usual = ns.LootFeed.FlipsAt(end_, get("lootFeedFlip") == true, false)
+            DaylightUI:Set("QoL", flip, isOn and (under ~= usual) or false)
+            DaylightUI:Set("QoL", on, isOn)
+        end,
+        default = function()
+            local d = ns.DEFAULTS
+            return glyph(d[on], d[flip], d.lootFeedFlip)
+        end }
+end
 
 ns.OPTIONS = { pages = {
     { id = "qol", label = "Quality of Life",
@@ -272,12 +295,11 @@ ns.OPTIONS = { pages = {
         { label = "Background and border", items = {
             { type = "toggle", key = "lootFeedBack", label = "Loot feed background", disabled = lootOff,
               desc = "The dark ribbon behind each line. When off, only the icon and text show." },
-            { type = "toggle", key = "lootFeedSlant", label = "Loot feed angled ends", disabled = lootOff,
-              desc = "Cuts the ends of each line at an angle. When off, the ends are straight." },
-            { type = "dropdown", key = "lootFeedSlantSide", label = "Loot feed angled side",
-              values = { both = "Both ends", left = "Left end", right = "Right end" }, order = { "both", "left", "right" },
-              desc = "Which ends of each line are cut at an angle. The other end stays straight.",
-              disabled = function(get) return get("lootFeed") ~= true or get("lootFeedSlant") == false end },
+            lootEnd("left"),
+            lootEnd("right"),
+            { type = "slider", key = "lootFeedAngle", label = "Loot feed slant angle", min = 0.05, max = 1, step = 0.01, unit = "%",
+              disabled = function(get) return lootOff(get) or (get("lootFeedLeft") == false and get("lootFeedRight") == false) end,
+              desc = "How far the ribbons' angled ends lean, as a share of their height. 40% is the usual look." },
             { type = "toggle", key = "lootFeedShine", label = "Light across new loot feed lines", disabled = lootOff,
               desc = "A soft light in the line's color runs across it as it comes in or adds up." },
         } },

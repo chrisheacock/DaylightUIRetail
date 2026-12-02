@@ -241,7 +241,7 @@ function Bars.RegisterFades(db)
         wake = function() return GetCursorInfo() ~= nil end }
     -- The Cooldown Manager layout.
     if ns.CdmRows then
-        DUI.Fade.Register{ key = "ActionBars.cdm", scope = "ActionBars", path = "cdmFade",
+        DUI.Fade.Register{ key = ns.CdmRows.FADE, scope = "ActionBars", path = "cdmFade",
             page = "ActionBars.cdm.layout", frames = ns.CdmRows.FadeFrames, paint = ns.CdmRows.PaintFade }
     end
     -- The game's Request Stop / leave vehicle button. It has no fade of its own
@@ -516,9 +516,6 @@ function Bars.Enable(mod)
     ns.UpgradeBars(DUI.DB.Active())      -- the login profile may differ from the one at load
     ns.module, ns.db = mod, mod.db
     ns.Migrate(mod.db)
-    for _, c in ipairs(DUI.InstallerPages.ClashesFor("ActionBars")) do
-        if c.what == "action bars" then DUI.WarnIfLoaded(c.addon, c.label, c.what) end
-    end
     ns.Skin.Wire()
     if mod.db.cooldowns then DUI.SafeCall(ns.Cooldowns.Apply) end
     -- Also with it off, so what it added to the game's layout comes back out.

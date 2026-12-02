@@ -7,6 +7,17 @@ local _, ns = ...
 
 ns.Game = ns.Game or {}
 ns.Game.SLICE = 250      -- most replicate rows handled in one frame
+ns.Game.SLICE_MS = 6     -- and at most this many milliseconds of them
+
+-- A frame's reading stops at whichever comes first, SLICE rows or SLICE_MS.
+-- Rows cost very different amounts (an item the game must load, a big house),
+-- so a row count alone let one frame take 50 to 100 ms and the game stutter.
+function ns.Game.Deadline()
+    return debugprofilestop() + ns.Game.SLICE_MS
+end
+function ns.Game.Late(deadline)
+    return debugprofilestop() >= deadline
+end
 ns.Game.ITEM_WAIT = 10   -- seconds to wait for the game to know an item (a full scan: of no item arriving)
 
 -- Now, in seconds: the server's clock when the game has one (prices seen on
@@ -352,6 +363,29 @@ function Items.Name(itemID)
         if type(n) == "string" and n ~= "" then return n end
     end
     return nil
+end
+
+-- The item's icon, which the client knows without loading the item, so a row
+-- never shows an empty square while its name is on the way. Nil when the game
+-- doesn't say. A failing call is reported, not raised: a list paints this for
+-- every row still loading.
+local function plainIcon(ok, icon)
+    if not ok or (issecretvalue and issecretvalue(icon)) then return nil end
+    return icon
+end
+
+function Items.Icon(itemID)
+    if type(itemID) ~= "number" or not C_Item then return nil end
+    local icon
+    if C_Item.GetItemIconByID then
+        icon = plainIcon(DaylightUI.SafeReturn(C_Item.GetItemIconByID, itemID))
+    end
+    if icon == nil and C_Item.GetItemInfoInstant then
+        icon = plainIcon(DaylightUI.SafeReturn(function(id)
+            return (select(5, C_Item.GetItemInfoInstant(id)))
+        end, itemID))
+    end
+    return icon
 end
 
 -- Asks the game to load an item (ITEM_DATA_LOAD_RESULT / GET_ITEM_INFO_RECEIVED follow).

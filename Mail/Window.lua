@@ -95,6 +95,27 @@ function Mail.ShowTab(id)
     Win.ShowPage(f, id)
 end
 
+-- A trial account can't send mail: the game hides its Send tab and says why
+-- (MailMixin:UpdateTrialState). Here the tab is off and its hover says it.
+function Mail.Trial()
+    local f = Mail.frame
+    if not (f and f.tabs) then return end
+    local trial = type(GameLimitedMode_IsActive) == "function" and call(GameLimitedMode_IsActive) == true
+    for _, b in ipairs(f.tabs) do
+        if b.id == "send" then
+            b.SetOff(trial)
+            if not b.trialTip then
+                b.trialTip = true
+                b:HookScript("OnEnter", function(self)
+                    if self.off then DUI.Widgets.Tooltip(self, ns.Game("TRIAL_RESTRICTED", L["Trial accounts can't send mail."])) end
+                end)
+                b:HookScript("OnLeave", function() DUI.Widgets.HideTooltip() end)
+            end
+        end
+    end
+    if trial and f.current == "send" then Mail.ShowTab("inbox") end
+end
+
 -- Open, close, follow the game's frame
 
 local function spot() return Mail.spot and Mail.spot.Get() end
@@ -115,6 +136,7 @@ function Mail.Open()
     place(f)
     Mail.ShowTab("inbox")
     Win.Open(f)
+    Win.KeysOn(f, true)
     if Mail.follow then Win.Followers.WriteWidth(Mail.follow) end
 end
 
@@ -127,6 +149,7 @@ local function shut(f)
         owner = owner:GetParent()
     end
     if DUI.Widgets.CloseMenu then DUI.Widgets.CloseMenu() end
+    Win.KeysOn(f, false)
     if Win.IsOpen(f) then Win.Close(f) end
 end
 
@@ -259,7 +282,7 @@ end
 function Mail.Build(mod)
     ns.module = mod
     if Mail.frame then return Mail.frame end
-    local f = Win.New({ name = Mail.NAME, back = "Mailbox", w = Mail.W, h = Mail.H, portrait = true })
+    local f = Win.New({ name = Mail.NAME, escape = false, back = "Mailbox", w = Mail.W, h = Mail.H, portrait = true })
     Mail.frame = f
     f.onClose = Mail.Close
     Mail.spot = Win.Spot(f, function() return ns.module and ns.module.db end, place)
@@ -273,6 +296,8 @@ function Mail.Build(mod)
     if Mail.swap then Mail.swap.Icon(f) end
     Win.Tabs(f, { { id = "inbox", text = INBOX or L["Inbox"] }, { id = "send", text = ns.Game("SENDMAIL", L["Send"]) },
         { id = "ledger", text = L["Ledger"] } }, function(id) Mail.ShowTab(id) end)
+    Mail.Trial()
+    DUI.RegisterEvent("TRIAL_STATUS_UPDATE", Mail.Trial)
     -- Controller, matching the game's mail buttons (MailFrame.lua footers): X opens all,
     -- replies to the open letter, or sends; Y opens the letter's options.
     local function picked() return f.current == "inbox" and ns.Inbox.Picked() or nil end
@@ -286,6 +311,7 @@ function Mail.Build(mod)
         { key = "Y", label = CONTEXT_ACTION_LABEL_OPTIONS or L["Options"], run = function(b) ns.Inbox.Options(b or f) end,
           when = function() return picked() ~= nil end },
     }
+    Win.Keys(f, function(key) return ns.Inbox.OnKey(key) end)
     Win.Drag(f, { save = Mail.SaveSpot, reset = Mail.ResetSpot })
     Win.WheelScale(f, function() return ns.Setting("scale") end, function(v) DUI:Set("Mailbox", "scale", v) end)
     Mail.sizer = Win.Resizable(f, { db = function() return ns.module and ns.module.db end,

@@ -22,6 +22,7 @@ Parts.ICON = 18
 Parts.ITEM = 44             -- item tile height
 Parts.ITEM_ICON = 34
 Parts.ITEM_MARK = 16        -- small mark at a tile's right end (the NPC window's coin)
+Parts.QUEST_BANG = "Interface\\ContainerFrame\\UI-Icon-QuestBang"   -- the game's TEXTURE_ITEM_QUEST_BANG
 Parts.GAP = 6
 Parts.WHEEL = 40            -- px per wheel notch
 Parts.SAY = Style.INK.TEXT       -- NPC speech
@@ -51,26 +52,69 @@ Parts.PICKED = { 1, 1, 1, 0.08 }
 
 -- Shift-click links the item, Ctrl-click previews it, via the game's
 -- HandleModifiedItemClick. Returns true if the game handled the click.
--- link may be the item link or a function returning it.
-function Parts.ItemClick(link)
+-- link may be the item link or a function returning it; location, for an item
+-- the player owns, its ItemLocation (or a function returning it), so Ctrl tries
+-- on its own look as the game's bag and gear buttons do.
+function Parts.ItemClick(link, location)
     if type(HandleModifiedItemClick) ~= "function" then return false end
     if type(link) == "function" then link = link() end
-    return link ~= nil and HandleModifiedItemClick(link) == true
+    if type(location) == "function" then location = location() end
+    if link == nil then return false end
+    -- The game's own link step, through DUI.InsertLink: the game's insert would
+    -- hand a chat box the keyboard from inside this click (Pad.lua says why).
+    if type(IsModifiedClick) == "function" and IsModifiedClick("CHATLINK") and DUI.InsertLink(link) then return true end
+    return HandleModifiedItemClick(link, location) == true
 end
 
+-- Holding the dressing-room key (Ctrl) over an item shows the try-on cursor,
+-- as the game's item lists do, and letting go puts the normal one back. The
+-- game re-checks every frame while hovered; the key's own event does the same
+-- without a per-frame script.
+local tryOnRow
+function Parts.TryOnCursor(b)
+    tryOnRow = b
+    if type(IsModifiedClick) == "function" and IsModifiedClick("DRESSUP") and type(ShowInspectCursor) == "function" then
+        ShowInspectCursor()
+    end
+end
+function Parts.TryOnLeave(b)
+    if tryOnRow ~= b then return end
+    tryOnRow = nil
+    if type(ResetCursor) == "function" then ResetCursor() end
+end
+DUI.RegisterEvent("MODIFIER_STATE_CHANGED", function()
+    local b = tryOnRow
+    if not b then return end
+    if not (b:IsShown() and b:IsMouseOver() == true) then return Parts.TryOnLeave(b) end
+    if type(IsModifiedClick) == "function" and IsModifiedClick("DRESSUP") then
+        if type(ShowInspectCursor) == "function" then ShowInspectCursor() end
+    elseif type(ResetCursor) == "function" then
+        ResetCursor()
+    end
+end)
+
 -- The item compare, the game's way: on with Shift (the COMPAREITEMS modifier)
--- or the "always compare items" setting, off again once neither holds.
-function Parts.Compare(tip)
+-- or the "always compare items" setting, off again once neither holds. link is
+-- the item to compare when the tooltip shows something that isn't the item's
+-- own tooltip (a recipe's result): the game only compares an item tooltip.
+-- always compares with no Shift, as the game's vendor does for what it sells.
+local function wantsCompare(tip, always)
+    if always then return true end
+    if type(TooltipUtil) == "table" and type(TooltipUtil.ShouldDoItemComparison) == "function" then
+        return TooltipUtil.ShouldDoItemComparison(tip) == true
+    end
+    return type(IsModifiedClick) == "function" and IsModifiedClick("COMPAREITEMS") == true
+end
+
+function Parts.Compare(tip, link, always)
     tip = tip or GameTooltip
     if type(tip) ~= "table" then return end
-    local want
-    if type(TooltipUtil) == "table" and type(TooltipUtil.ShouldDoItemComparison) == "function" then
-        want = TooltipUtil.ShouldDoItemComparison(tip)
-    else
-        want = type(IsModifiedClick) == "function" and IsModifiedClick("COMPAREITEMS")
-    end
-    if want then
-        if type(GameTooltip_ShowCompareItem) == "function" then GameTooltip_ShowCompareItem(tip) end
+    if wantsCompare(tip, always) then
+        if link and type(C_TooltipComparison) == "table" and type(C_TooltipComparison.CompareItem) == "function" then
+            C_TooltipComparison.CompareItem({ hyperlink = link }, tip)
+        elseif type(GameTooltip_ShowCompareItem) == "function" then
+            GameTooltip_ShowCompareItem(tip)
+        end
     elseif type(tip.shoppingTooltips) == "table" then
         for _, shop in ipairs(tip.shoppingTooltips) do
             if type(shop) == "table" and shop:IsShown() then shop:Hide() end
@@ -78,16 +122,43 @@ function Parts.Compare(tip)
     end
 end
 
--- Wraps a hover's tooltip so it behaves like the game's own item buttons. The
--- game's tooltip calls its owner's UpdateTooltip every 0.2 s while it's up, so
--- the tooltip is drawn again then, and pressing or letting go of Shift
--- mid-hover shows or hides the compare. draw(b) fills GameTooltip for b.
-function Parts.ItemTip(draw)
-    local function show(b)
-        draw(b)
-        if type(GameTooltip) == "table" and GameTooltip:IsOwned(b) then
-            Parts.Compare(GameTooltip)
-            b.UpdateTooltip = show
+-- Item data the game finished loading. GameTooltip refreshes itself on this
+-- event only when its owner has no UpdateTooltip, so an ItemTip owner redraws
+-- for it instead. Each event bumps the count; an owner redraws when it moved.
+local dataSeen = 0
+DUI.RegisterEvent("TOOLTIP_DATA_UPDATE", function(_, id)
+    local tip = GameTooltip
+    if id ~= nil and type(tip) == "table" and type(tip.HasDataInstanceID) == "function"
+        and not tip:HasDataInstanceID(id) then return end
+    dataSeen = dataSeen + 1
+end)
+
+-- Wraps a hover's tooltip so it behaves like the game's own item buttons:
+-- pressing or letting go of Shift mid-hover shows or hides the compare, and a
+-- tooltip shown before its item loaded fills in once it does. The game's
+-- tooltip calls its owner's UpdateTooltip every 0.2 s; drawing the whole
+-- tooltip again each time made hovering a long list stutter (an item tooltip
+-- with its compare and price lines can take tens of milliseconds), so a
+-- redraw happens only when one of those changed. draw(b) fills GameTooltip
+-- for b; it may return an item link to compare with (see Parts.Compare).
+-- always: compare without Shift too. live: what the tooltip shows changes on
+-- its own (a cooldown counting down), so it is drawn on every tick.
+function Parts.ItemTip(draw, always, live)
+    local show
+    local function update(b)
+        local tip = GameTooltip
+        if not (type(tip) == "table" and tip:IsOwned(b)) then return end
+        if live or b.tipCompare ~= wantsCompare(tip, always) or b.tipData ~= dataSeen then
+            return show(b)
+        end
+    end
+    show = function(b)
+        local link = draw(b)
+        local tip = GameTooltip
+        if type(tip) == "table" and tip:IsOwned(b) then
+            Parts.Compare(tip, type(link) == "string" and link ~= "" and link or nil, always)
+            b.tipCompare, b.tipData = wantsCompare(tip, always), dataSeen
+            b.UpdateTooltip = update
         end
     end
     return show
@@ -130,12 +201,14 @@ function Parts.Rule(parent, vertical)
 end
 
 -- Color table to a "|cffrrggbb" escape.
+local function hexByte(v) return math.max(0, math.min(255, math.floor((v or 1) * 255 + 0.5))) end
 function Parts.Hex(c)
-    local function h(v) return math.max(0, math.min(255, math.floor((v or 1) * 255 + 0.5))) end
-    return string.format("|cff%02x%02x%02x", h(c[1]), h(c[2]), h(c[3]))
+    return string.format("|cff%02x%02x%02x", hexByte(c[1]), hexByte(c[2]), hexByte(c[3]))
 end
 
-local function sound(name) if DUI.Sound then DUI.Sound.Play(name) end end
+-- kit: the game's own sound kit for this click when the player picks the game's
+-- sounds (Sound.Play's gameKit; false = the game's button makes none).
+local function sound(name, kit) if DUI.Sound then DUI.Sound.Play(name, kit) end end
 
 -- ---------------------------------------------------------------------
 -- Stack
@@ -344,6 +417,8 @@ function Stack:Ease(before, from)
     local on = before ~= nil and M ~= nil and M.On()
     local child = self.child
     local pieces = self.pieces
+    local Feel = Win.Feel
+    local new = 0
     for i = from or 1, #pieces do
         local b = pieces[i]
         local to = b.stackY
@@ -351,13 +426,26 @@ function Stack:Ease(before, from)
         if not b.col and type(to) == "number" then
             b.glideKey = b.glideKey or {}
             local was = on and b.stackKey and before[b.stackKey]
-            local function at(y)
-                b:ClearAllPoints()
-                b:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
+            -- Made once per piece (a refill eases every row), placing it in the
+            -- list it was last eased in.
+            b.glideIn = child
+            local at = b.glideAt
+            if not at then
+                at = function(y)
+                    b:ClearAllPoints()
+                    b:SetPoint("TOPLEFT", b.glideIn, "TOPLEFT", 0, -y)
+                end
+                b.glideAt = at
             end
             if on and b.stackKey and was == nil then
+                -- New pieces (a tree node's children) lift in one after another.
                 M.Tween(b.glideKey, to, to, 0, at)
-                M.Fade(b, 0, 1, M.NORMAL)
+                new = new + 1
+                -- To the alpha its fill gave it (a dimmed row stays dimmed).
+                local keep, a = b.restAlpha, b:GetAlpha()
+                if type(a) == "number" and not DUI.IsSecret(a) and a > 0 then b.restAlpha = a end
+                Feel.Piece(b, Feel.HEAD + math.min(new - 1, Feel.STEPS - 1) * Feel.STEP)
+                b.restAlpha = keep
             elseif on and was and was ~= to then
                 M.Tween(b.glideKey, was, to, M.NORMAL, at)
             elseif M then
@@ -510,7 +598,7 @@ local function makeRow(parent)
         if not spec then return end
         local fn = button == "RightButton" and spec.onRightClick or (button ~= "RightButton" and spec.onClick)
         if fn then
-            sound("click")
+            sound("click", spec.sound)
             fn(self)
         end
     end)
@@ -550,7 +638,8 @@ end
 
 -- spec: text, color, icon (file or id), atlas, iconColor (tint for white art),
 -- key ("1"), dim, onClick, onRightClick, onEnter, onLeave, depth (tree level),
--- chevron ("open" or "closed" for tree nodes), id (stable key for Stack:Ease).
+-- chevron ("open" or "closed" for tree nodes), id (stable key for Stack:Ease),
+-- sound (the game's kit for the click under the game's sounds; false = none).
 function Stack:Row(spec)
     local b = take(self, "row", makeRow)
     b.spec = spec
@@ -602,6 +691,17 @@ Parts.LINE_ICON = 28
 Parts.LINE_GAP = 3
 Parts.LINE_SUB = Parts.SMALL
 Parts.LATER = Style.INK.OFF   -- name color of a dim line
+Parts.PICK_EDGE = 2           -- the picked line's accent edge
+
+-- Who a pooled line is, for Parts.PickWash: its id, else its words; a table row its data.
+local function lineKey(b)
+    local spec = b.lineSpec
+    if spec then
+        if spec.id ~= nil then return spec.id end
+        return spec.text
+    end
+    return b.data or b
+end
 
 local function makeLine(parent)
     local b = CreateFrame("Button", nil, parent)
@@ -612,6 +712,13 @@ local function makeLine(parent)
     b.pick = tex(b, "BORDER", Parts.PICKED)
     b.pick:SetAllPoints(b)
     b.pick:Hide()
+    -- The picked line's accent edge rides the wash, so it travels with it.
+    b.pickEdge = tex(b, "BORDER")
+    b.pickEdge:SetDrawLayer("BORDER", 1)
+    b.pickEdge:SetWidth(Parts.PICK_EDGE)
+    b.pickEdge:SetPoint("TOPLEFT", b.pick, "TOPLEFT", 0, 0)
+    b.pickEdge:SetPoint("BOTTOMLEFT", b.pick, "BOTTOMLEFT", 0, 0)
+    b.pickEdge:Hide()
     b.edge = tex(b, "ARTWORK", { 0.23, 0.23, 0.26, 1 })
     b.edge:SetSize(Parts.LINE_ICON + 2, Parts.LINE_ICON + 2)
     b.icon = b:CreateTexture(nil, "OVERLAY")
@@ -632,6 +739,9 @@ local function makeLine(parent)
     b.sub:SetPoint("BOTTOMLEFT", b.block, "BOTTOMLEFT", 0, 0)
     b.sub:SetPoint("BOTTOMRIGHT", b.block, "BOTTOMRIGHT", 0, 0)
     b.sub:SetWordWrap(false)
+    -- A second value, on the sub's row (spec.subValue).
+    b.subValue = Style.Text(b.block, Parts.LINE_SUB, "RIGHT")
+    b.subValue:SetPoint("BOTTOMRIGHT", b.block, "BOTTOMRIGHT", 0, 0)
     -- Key hint, same as a Row's.
     b.key = Style.Text(b, Style.SIZE.tiny, "CENTER")
     b.key:SetPoint("CENTER", b, "LEFT", 6 + Parts.KEY / 2, 0)
@@ -664,7 +774,7 @@ local function makeLine(parent)
     b:SetScript("OnClick", function(self, button)
         local spec = self.lineSpec
         if not spec then return end
-        if spec.link and button ~= "RightButton" and Parts.ItemClick(spec.link) then return end
+        if spec.link and button ~= "RightButton" and Parts.ItemClick(spec.link, spec.location) then return end
         if spec.dim then return end
         local fn = button == "RightButton" and spec.onRightClick or (button ~= "RightButton" and spec.onClick)
         if fn then
@@ -675,9 +785,11 @@ local function makeLine(parent)
     return b
 end
 
--- spec: icon (file or id), text, color, sub, subColor, value, valueColor, dim,
+-- spec: icon (file or id), text, color, sub, subColor, value, valueColor, subValue
+-- and subValueColor (right of the sub, with the value moved up to the name), dim,
 -- picked, key (as for a Row), onClick(b), onRightClick(b), tooltip(b), leave(b),
--- link() for item modifier clicks (Parts.ItemClick), id.
+-- link() for item modifier clicks (Parts.ItemClick), location() for an item the
+-- player owns (its ItemLocation: Ctrl then tries on its own look), id.
 function Stack:Line(spec)
     local b = take(self, "line", makeLine)
     b.lineSpec = spec
@@ -692,36 +804,168 @@ function Stack:Line(spec)
     b.edge:ClearAllPoints()
     b.edge:SetPoint("LEFT", b, "LEFT", spec.key ~= nil and 6 + Parts.KEY + 8 or 4, 0)
     local pair = spec.sub ~= nil and spec.sub ~= ""
+    -- With a sub value the value moves up to the name's row and each text ends at the
+    -- value on its own row, so the name doesn't give up the sub value's width too.
+    local stacked = pair and spec.subValue ~= nil and spec.subValue ~= ""
     b.block:ClearAllPoints()
     b.block:SetPoint("LEFT", b.edge, "RIGHT", 10, 0)
-    b.block:SetPoint("RIGHT", b.value, "LEFT", -10, 0)
+    b.value:ClearAllPoints()
+    if stacked then
+        b.block:SetPoint("RIGHT", b, "RIGHT", -8, 0)
+        b.value:SetPoint("TOPRIGHT", b.block, "TOPRIGHT", 0, 0)
+    else
+        b.value:SetPoint("RIGHT", b, "RIGHT", -8, 0)
+        b.block:SetPoint("RIGHT", b.value, "LEFT", -10, 0)
+    end
     b.block:SetHeight(pair and (Parts.TEXT + Parts.LINE_GAP + Parts.LINE_SUB) or Parts.TEXT)
+    b.name:ClearAllPoints()
+    b.name:SetPoint("TOPLEFT", b.block, "TOPLEFT", 0, 0)
+    if stacked then b.name:SetPoint("TOPRIGHT", b.value, "TOPLEFT", -10, 0)
+    else b.name:SetPoint("TOPRIGHT", b.block, "TOPRIGHT", 0, 0) end
+    local who = lineKey(b)
+    Parts.Count(b.subValue, stacked and spec.subValue or "", who)
+    b.subValue:SetShown(stacked)
+    local svc = spec.subValueColor or Style.INK.LABEL
+    b.subValue:SetTextColor(svc[1], svc[2], svc[3])
     -- A list can narrow the sub (Craft's skill-up chance); a reused frame starts
     -- from the block's full width again.
     b.sub:ClearAllPoints()
     b.sub:SetPoint("BOTTOMLEFT", b.block, "BOTTOMLEFT", 0, 0)
-    b.sub:SetPoint("BOTTOMRIGHT", b.block, "BOTTOMRIGHT", 0, 0)
+    if stacked then b.sub:SetPoint("BOTTOMRIGHT", b.subValue, "BOTTOMLEFT", -10, 0)
+    else b.sub:SetPoint("BOTTOMRIGHT", b.block, "BOTTOMRIGHT", 0, 0) end
     local c = spec.color or (dim and Parts.LATER) or Style.INK.VALUE
     b.name:SetText(spec.text or "")
     b.name:SetTextColor(c[1], c[2], c[3])
-    b.sub:SetText(spec.sub or "")
+    Parts.Count(b.sub, spec.sub, who)   -- a reagent's "2 / 5" rolls, words are written
     local sc = spec.subColor or Style.INK.LABEL
     b.sub:SetTextColor(sc[1], sc[2], sc[3])
-    b.value:SetText(spec.value or "")
+    Parts.Count(b.value, spec.value, who)   -- a count of the same line rolls (recipes you can make, unread)
     local vc = spec.valueColor or (dim and Parts.FAINT) or Style.INK.VALUE
     b.value:SetTextColor(vc[1], vc[2], vc[3])
     Parts.Light(b.hi, not dim and b:IsMouseOver() == true, true)
-    Parts.PickLine(b, spec.picked == true)
     b.shine:Hide()
     b:SetAlpha(1)
-    return put(self, b, Parts.LINE, 2)
+    put(self, b, Parts.LINE, 2)
+    -- After it is placed: a pick that moved here travels from where the old one was.
+    Parts.PickLine(b, spec.picked == true)
+    return b
 end
 
--- Selected line, with the same accent wash as a selected tile.
-function Parts.PickLine(b, on)
+-- Where a frame sits inside its parent, in the parent's units (top, bottom, left,
+-- right off the parent's top left), or nil when the client hasn't laid it out.
+local function rectIn(b, parent)
+    if type(b.GetTop) ~= "function" or type(parent.GetTop) ~= "function" then return end
+    local t, bo, l, r = b:GetTop(), b:GetBottom(), b:GetLeft(), b:GetRight()
+    local pt, pl = parent:GetTop(), parent:GetLeft()
+    for _, v in ipairs({ t or false, bo or false, l or false, r or false, pt or false, pl or false }) do
+        if type(v) ~= "number" or DUI.IsSecret(v) then return end
+    end
+    return t - pt, bo - pt, l - pl, r - pl
+end
+
+-- How soon after the old pick went a new one still travels from its spot:
+-- callers unpick the old row and pick the new one in the same moment, in either order.
+Parts.PICK_CARRY = 0.12
+
+-- The last pick under each parent, kept here rather than on the parent: tabs
+-- restyled on the game's own windows share this, and nothing is written on a
+-- game frame.
+local pickMem = setmetatable({}, { __mode = "k" })
+function Parts.PickMemory(parent) return pickMem[parent] end
+
+-- The one place a picked wash shows or hides. b is the row (or tile), tex its
+-- wash, key who the row is (the same thing picked again after a refill rides its
+-- row instead of traveling). The parent remembers the last pick and where it
+-- was, so a pick of another row stretches the wash there from the old spot
+-- (Motion.Stretch). A hidden list, a first pick or a pick long after the last
+-- one went shows at once. still: shown or hidden in place and not remembered (a
+-- list where several rows are picked at once). home: where tex rests when it
+-- isn't the whole row (a tab's underline), b's parent still says which picks
+-- belong together.
+function Parts.PickWash(b, tex, on, key, still, home)
+    local M = DUI.Motion
+    if still and on then
+        -- Already shown (maybe still traveling here as the list's own pick): leave it be.
+        if not tex:IsShown() then M.StretchLand(tex); tex:Show() end
+        return
+    end
+    local parent = b:GetParent()
+    local mem = parent and pickMem[parent]
+    local now = type(GetTime) == "function" and GetTime() or 0
+    home = home or b
+    if not on then
+        if mem and mem.tex == tex then
+            -- Keep where it is drawn now, so a pick in the same moment carries on from there.
+            local dt, db, dl, dr = M.Stretching(tex)
+            if dt and mem.rect then
+                local r = mem.rect
+                mem.rect = { r[1] + dt, r[2] + db, r[3] + dl, r[4] + dr }
+            end
+            mem.tex, mem.offAt = nil, now
+        end
+        M.StretchLand(tex)
+        tex:Hide()
+        return
+    end
+    if not parent then tex:Show(); return end
+    if not mem then mem = {}; pickMem[parent] = mem end
+    local t, bo, l, r = rectIn(home, parent)
+    local from
+    if t and mem.rect and mem.key ~= nil and mem.key ~= key and parent:IsVisible() then
+        local old = mem.tex
+        if old and old:IsShown() then
+            local dt, db, dl, dr = M.Stretching(old)
+            local o = mem.rect
+            from = dt and { o[1] + dt, o[2] + db, o[3] + dl, o[4] + dr } or o
+        elseif mem.offAt and now - mem.offAt <= Parts.PICK_CARRY then
+            from = mem.rect
+        end
+    elseif mem.key == key and mem.tex == tex and tex:IsShown() then
+        -- Already picked here: keep any stretch going, only note where the row is now.
+        if t then mem.rect = { t, bo, l, r } end
+        return
+    end
+    mem.key, mem.tex, mem.offAt = key, tex, nil
+    mem.rect = t and { t, bo, l, r } or nil
+    tex:Show()
+    if from then
+        M.Stretch(tex, home, from[1] - t, from[2] - bo, from[3] - l, from[4] - r)
+    else
+        M.StretchLand(tex)
+    end
+end
+
+-- Looks like a count: digits with their separators ("4/10", "12 / 28", "45%",
+-- "1,204"), color codes allowed, no words.
+local function countLike(s)
+    if type(s) ~= "string" or DUI.IsSecret(s) then return false end
+    local plain = string.gsub(string.gsub(s, "|c%x%x%x%x%x%x%x%x", ""), "|r", "")
+    return string.find(plain, "%d") ~= nil and string.find(plain, "^[%d%s/%%%.,:%+%-%(%)]+$") ~= nil
+end
+
+-- A count in a list: it rolls to its new number when it was a count of the same
+-- thing before (who), else it is written at once. Words are always written at once.
+function Parts.Count(fs, text, who)
+    local M = DUI.Motion
+    if type(text) == "nil" then text = "" end
+    local old = fs:GetText()
+    if countLike(text) and countLike(old) then return M.Roll(fs, text, nil, who) end
+    M.RollLand(fs)
+    fs.__duiRollWho = who
+    fs:SetText(text)
+    return false
+end
+
+-- Selected line, with the same accent wash as a selected tile and a 2 px accent
+-- edge down its left side. still: one of several picked at once, never traveling.
+function Parts.PickLine(b, on, still)
     if b.lineSpec then b.lineSpec.picked = on end
-    b.pick:SetShown(on)
     if on then Style.PaintAccent(b.pick, 0.16) end
+    if b.pickEdge then
+        if on then Style.PaintAccent(b.pickEdge, 1, "VERTICAL") end
+        b.pickEdge:SetShown(on)
+    end
+    Parts.PickWash(b, b.pick, on, lineKey(b), still)
 end
 
 -- A warm light sweeps across the line once, e.g. after learning or buying.
@@ -822,9 +1066,14 @@ local function makeTile(parent)
     b.mark:SetSize(Parts.ITEM_MARK, Parts.ITEM_MARK)
     b.mark:SetPoint("RIGHT", b, "RIGHT", -8, 0)
     b.mark:Hide()
+    -- The game's "starts a quest" mark over the icon (ItemButton's IconQuestTexture).
+    b.quest = b:CreateTexture(nil, "OVERLAY", nil, 2)
+    b.quest:SetAllPoints(b.well)
+    b.quest:SetTexture(TEXTURE_ITEM_QUEST_BANG or Parts.QUEST_BANG)
+    b.quest:Hide()
     b:SetScript("OnEnter", function(self)
         self.bg:SetVertexColor(1, 1, 1, 0.07)
-        if self.spec and self.spec.tooltip then Parts.ItemTip(self.spec.tooltip)(self) end
+        if self.spec and self.spec.tooltip then Parts.ItemTip(self.spec.tooltip, self.spec.compare == "always")(self) end
     end)
     b:SetScript("OnLeave", function(self)
         self.bg:SetVertexColor(1, 1, 1, 0.03)
@@ -854,15 +1103,17 @@ local function makeTile(parent)
     return b
 end
 
-function Parts.PaintPick(b, on, pop)
+-- A picked tile. still: shown in place, never traveling (the vendor's buy glow).
+function Parts.PaintPick(b, on, pop, still)
     b.picked = on
-    b.pick:SetShown(on)
     if on then Style.PaintAccent(b.pick, 0.16) end
+    Parts.PickWash(b, b.pick, on, b.spec or b, still)
     if on and pop and DUI.Motion then DUI.Motion.Pop(b.edge, 0.9); DUI.Motion.Pop(b.well, 0.9) end
 end
 
 -- Each item: name, texture, count, quality, sub, subColor, nameColor, tint,
--- mark (small texture at the right end), picked, tooltip(b), leave(b), link(),
+-- mark (small texture at the right end), quest (the game's "starts a quest" mark),
+-- picked, tooltip(b), compare ("always": no Shift needed), leave(b), link(),
 -- onClick(b, button), onDouble, onDrag, onReceive.
 function Stack:Items(items)
     local w = self:Width()
@@ -882,6 +1133,7 @@ function Stack:Items(items)
         local t = it.tint
         if t then b.icon:SetVertexColor(t[1], t[2], t[3]) else b.icon:SetVertexColor(1, 1, 1) end
         b.count:SetText((it.count or 0) > 1 and tostring(it.count) or "")
+        b.quest:SetShown(it.quest == true)
         Parts.PaintPick(b, it.picked == true)
         -- Text stops short of the mark. The mark fades in, but hides instantly
         -- when the tile is reused for an item without one.
@@ -958,11 +1210,13 @@ function Stack:Why(text)
     return put(self, c, c:GetHeight(), 4)
 end
 
--- Money and experience rewards on one line.
-function Stack:Money(copper, xp)
+-- Money and experience rewards on one line. opts.short: money you don't have
+-- enough of, in red (a quest's required gold).
+function Stack:Money(copper, xp, opts)
     local bits = {}
     if type(copper) == "number" and copper > 0 and DUI.MoneyString then
-        bits[#bits + 1] = Parts.Hex(Style.INK.MONEY) .. DUI.MoneyString(copper) .. "|r"
+        local ink = opts and opts.short and Style.INK.BAD or Style.INK.MONEY
+        bits[#bits + 1] = Parts.Hex(ink) .. DUI.MoneyString(copper) .. "|r"
     end
     if type(xp) == "number" and xp > 0 then
         bits[#bits + 1] = Parts.Hex(Style.INK.VALUE) .. string.format(L["%d experience"], xp) .. "|r"
@@ -1018,9 +1272,11 @@ local function makeTableRow(t, kind)
         local d = self.data
         if not (d and d.dim) then Parts.Light(self.hi, true) end
         if d and t.opts.onEnter then t.tip(self) end
+        if d and t.opts.link then Parts.TryOnCursor(self) end
     end)
     b:SetScript("OnLeave", function(self)
         Parts.Light(self.hi, false)
+        Parts.TryOnLeave(self)
         self.UpdateTooltip = nil
         if self.data and t.opts.onLeave then t.opts.onLeave(self, self.data) end
     end)
@@ -1236,6 +1492,7 @@ function Table:Draw()
         b:ClearAllPoints()
         b:SetPoint("TOPLEFT", self.view, "TOPLEFT", 0, -(self.tops[i] - at))
         b:SetWidth(w)
+        b:SetHeight(math.max(0.01, h))   -- before the pick below reads where the row is
         if b.gen ~= self.gen or b.index ~= i or b.data ~= d then
             -- The frame under a still mouse now shows a different row. The
             -- client fires no OnLeave/OnEnter for that, so fire them here to
@@ -1249,7 +1506,6 @@ function Table:Draw()
                 b:Set(d.text)
             else
                 Parts.Light(b.hi, not d.dim and b:IsMouseOver() == true, true)
-                b.pick:SetShown(false)
                 b.shine:Hide()
                 Parts.PickLine(b, self.picked == i)
             end
@@ -1257,9 +1513,17 @@ function Table:Draw()
             if fill then fill(b, d, self.cols) end
             if over and self.opts.onEnter then self.tip(b) end
         end
-        b:SetHeight(math.max(0.01, h))
+        b:SetHeight(math.max(0.01, h))   -- again: a why card sizes itself to its words
         b:SetAlpha(self.grow[i] or 1)
         b:Show()
+    end
+    -- The picked row scrolled out of view: its frame went to another row, so note
+    -- where the row is now for the next pick to travel from.
+    local mem, p = pickMem[self.view], self.picked
+    if mem and p and self.rows[p] and mem.key == self.rows[p] and not self.shown[p] then
+        local top = -(self.tops[p] - at)
+        mem.rect = { top, top - self:RowHeight(p), 0, w }
+        mem.tex = nil
     end
 end
 
@@ -1346,6 +1610,10 @@ end
 function Table:Open(index, n) growRows(self, index or 0, n or 1, 0, 1) end
 function Table:Close(index, n, done) growRows(self, index or 0, n or 1, 1, 0, done) end
 
+-- True while rows are gliding open or shut. A caller about to refill the list
+-- can wait for it: SetRows during a glide snaps the rows to their end.
+function Table:Growing() return self.growing ~= nil end
+
 -- ---------------------------------------------------------------------
 -- Footer: buttons along the bottom, main action on the left like the game's
 -- ---------------------------------------------------------------------
@@ -1392,7 +1660,7 @@ function Parts.Tone(b, tone)
     b.main = tone == "main"
     if b.SetGlow then b.SetGlow(b.main) end
     local c = (tone == "main" and Parts.YES) or (tone == "no" and Parts.NO) or DUI.Widgets.BUTTON.text
-    b.text:SetTextColor(c[1], c[2], c[3], 1)
+    DUI.Widgets.ButtonInk(b, c)
 end
 
 local function button(foot, i)
@@ -1400,6 +1668,23 @@ local function button(foot, i)
     if b then return b end
     b = DUI.Widgets.Button(foot.frame, "", 28)
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    -- An off button still hovers, so its tip can say why it's off (the game's
+    -- Create button does).
+    b:SetMotionScriptsWhileDisabled(true)
+    -- spec.tip() adds DUI.Tips rows for a hover (what it does, a second action on
+    -- right-click, why it's off), drawn again on each hover so a cost stays current.
+    b:HookScript("OnEnter", function(self)
+        local spec = self.spec
+        if not (spec and spec.tip and GameTooltip) then return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        DUI.Tips.Clear()
+        spec.tip()
+        DUI.Tips.Flush(GameTooltip)
+        GameTooltip:Show()
+    end)
+    b:HookScript("OnLeave", function(self)
+        if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
     b:SetScript("OnClick", function(self, mouse)
         local spec = self.spec
         if not spec or spec.off then return end
@@ -1413,7 +1698,7 @@ local function button(foot, i)
     return b
 end
 
--- list: { { text, primary, tone, off, onClick, onRightClick, key, beside } }, left to right,
+-- list: { { text, primary, tone, off, onClick, onRightClick, tip, key, beside, sound } }, left to right,
 -- following the game's layout: the primary action in the left corner, the rest
 -- packed to the right with the last (Goodbye, Decline) in the right corner.
 -- beside places a button right after the previous one instead.
@@ -1456,10 +1741,11 @@ function Footer:Set(list)
     for i = 1, #list do
         local spec = list[i]
         local b = button(self, i)
+        b.gameSound = spec.sound
         local label = spec.text or ""
         if spec.key then label = label .. "  " .. Parts.Hex({ Style.Pop() }) .. spec.key .. "|r" end
         b.text:SetWidth(0)
-        b.text:SetText(label)
+        DUI.Motion.Swap(b.text, label)   -- a label that changed ("Click again to train") lifts through
     end
     -- Buttons fit their text (at least FIT). If that overflows the row, e.g.
     -- with a wide font, share the room instead of overlapping.
@@ -1492,6 +1778,24 @@ function Footer:Set(list)
         else b:SetPoint("RIGHT", self.frame, "RIGHT", 0, 0) end
         b:Show()
         if not b.main and not spec.beside then right = b end
+    end
+end
+
+-- The buttons on show, left to right: the main one sits in the left corner,
+-- the rest keep their order (Footer:Set's layout).
+function Footer:Order()
+    local out = {}
+    for _, b in ipairs(self.buttons) do if b:IsShown() and b.main then out[#out + 1] = b end end
+    for _, b in ipairs(self.buttons) do if b:IsShown() and not b.main then out[#out + 1] = b end end
+    return out
+end
+
+-- The button next to b on one side (-1 left, 1 right), or nil at the end of the
+-- row or when b isn't one of this footer's.
+function Footer:Beside(b, dir)
+    local order = self:Order()
+    for i, x in ipairs(order) do
+        if x == b then return order[i + dir] end
     end
 end
 

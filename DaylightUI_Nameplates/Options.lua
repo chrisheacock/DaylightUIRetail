@@ -14,6 +14,11 @@ local function noThreatColors(get)
     return get("threat") ~= true and not (get("threatPct") == true and get("threatPctColor") == "threat")
 end
 local function execOff(get) return get("execute") == "off" end
+-- The health bar's two end menus (Options.EndRows), each end straight or leaning
+-- either way; the cast and power bars under it carry the lines on.
+local healthEnds = DaylightUI.Options.EndRows({ name = "Health bar", since = "2.4.4",
+    note = "The cast and power bars under it follow. Friendly plates stay square.",
+    left = { on = "slantLeft", flip = "slantUnderLeft" }, right = { on = "slant", flip = "slantUnder" } })
 -- Styles with no lit band: just the line, or the spell icon.
 local function noBand(get) local s = get("executeStyle"); return s == "line" or s == "icon" end
 
@@ -44,6 +49,16 @@ local function spotItems(name, k, outside, dis, desc)
         unit = "px", disabled = dis, desc = "Nudges it left or right from its position, in pixels." }
     items[#items + 1] = { type = "slider", key = k.y, label = name .. " up / down", min = -50, max = 50, step = 1,
         unit = "px", disabled = dis, desc = "Nudges it up or down from its position, in pixels." }
+    return items
+end
+
+-- The friendly name's spot only means something around the health bar, but its
+-- nudges also move the name of a plate shown without one.
+local function friendlyNameItems()
+    local items = spotItems("Friendly name", { spot = "friendly.namePos", x = "friendly.nameX", y = "friendly.nameY" },
+        false, off("friendly.enabled"),
+        "Over, under, beside or on a friendly plate's health bar. Without the health bar the name stays centered, and the nudges below still move it.")
+    for i = 2, #items do items[i].disabled = nil end
     return items
 end
 
@@ -87,7 +102,7 @@ ns.OPTIONS = { pages = {
         { label = "Size and look", items = {
             { type = "slider", key = "scale", label = "Nameplate scale", min = 0.5, max = 2, step = 0.05, unit = "x",
               desc = "Size of every plate, friendly and enemy. Plates keep this size at any distance." },
-            { type = "slider", key = "offsetY", label = "Plates up / down", min = -20, max = 40, step = 1, unit = "px",
+            { type = "slider", key = "offsetY", label = "Plates up / down", min = -50, max = 40, step = 1, unit = "px",
               desc = "Moves plates up or down from where the game puts them. Higher plates can end up where the game's damage numbers start, and those always draw behind plates." },
             { type = "slider", key = "range", label = "View distance", min = 20, max = 60, step = 1,
               desc = "How far away plates show, in yards. 60 is the most the game allows." },
@@ -106,7 +121,11 @@ ns.OPTIONS = { pages = {
             { type = "slider", key = "nameSize", label = "Name size", min = 8, max = 22, step = 1,
               desc = "Text size of the names on enemy plates." },
             DaylightUI.Options.FontRow("media.nameFont", "Name font", "Names on the nameplates, and the guild line under them"),
-            { type = "toggle", key = "slant", label = "Health bar angled end", desc = "Cuts the end of the bar at an angle. When off, the end is straight." },
+            healthEnds[1],
+            healthEnds[2],
+            { type = "slider", key = "slantAngle", label = "Slant angle", min = 0.05, max = 1, step = 0.01, unit = "%",
+              desc = "How far the health bar's angled ends lean, as a share of the bar's height. The cast and power bars under it follow. 60% is the usual look.",
+              disabled = function(get) return get("slant") == false and get("slantLeft") ~= true end },
         } },
         { label = "Clicking and stacking", items = {
             { type = "slider", key = "clickPad", label = "Click area", min = 0, max = 20, step = 1, unit = "px",
@@ -229,11 +248,7 @@ ns.OPTIONS = { pages = {
       desc = "What each enemy plate shows on and around its bar, and its colors.",
       groups = {
         { label = "Name", tab = "Text", items = with({
-            { type = "toggle", key = "lastNames.nameplates", label = "First and last names",
-              desc = "Players' last names after their first, on nameplates. Where the game hides names (in combat, in places) only the first name shows.",
-              get = function() return DaylightUI:Get("general", "lastNames.nameplates") == true end,
-              set = function(v) DaylightUI:Set("general", "lastNames.nameplates", v) end,
-              default = function() return true end },
+            DaylightUI.NameStyleOption("nameplates", "on nameplates"),
             { type = "dropdown", key = "nameColor", label = "Name color",
               values = { reaction = "Reaction", class = "Class and reaction", classGradient = "Class gradient", white = "White" },
               order = { "reaction", "class", "classGradient", "white" },
@@ -534,9 +549,12 @@ ns.OPTIONS = { pages = {
               desc = "As a tank: you're about to lose the mob. As damage or healer: you're close to pulling it." },
             { type = "color", key = "threatLost", since = "1.5.2", label = "Threat: not attacking you", disabled = noThreatColors, hidden = isPair,
               desc = "The mob is in the fight, but attacking someone else." },
+            { type = "color", key = "threatOffTank", since = "2.6", label = "Threat: another tank has it", disabled = noThreatColors, hidden = isPair,
+              desc = "As a tank: another tank in your group is holding the mob, so it's fine to leave it." },
             threatPair("THREAT_ON", "Threat: attacking you gradient"),
             threatPair("THREAT_WARN", "Threat: about to switch gradient"),
             threatPair("THREAT_LOST", "Threat: not attacking you gradient"),
+            threatPair("THREAT_OFFTANK", "Threat: another tank has it gradient"),
         } },
       } },
     { id = "cast", label = "Cast Bar",
@@ -600,6 +618,9 @@ ns.OPTIONS = { pages = {
             { type = "slider", key = "maxDebuffs", label = "Max debuffs shown", min = 1, max = 10, step = 1,
               desc = "The most of your debuffs one plate shows.",
               disabled = off("debuffs") },
+            { type = "toggle", key = "debuffSwipe", label = "Debuff cooldown swipe", since = "2.4.4",
+              desc = "Each icon darkens like a clock as its time runs out.",
+              disabled = off("debuffs") },
         }, spotItems("Debuff row", { spot = "debuffSpot", grow = "debuffGrow", x = "debuffX", y = "debuffY" }, true,
             off("debuffs"))) },
         { label = "Crowd control", items = with({
@@ -634,6 +655,8 @@ ns.OPTIONS = { pages = {
         { label = "Friendly plates", items = {
             { type = "toggle", key = "friendly.hideInInstance", since = "1.6.5", label = "Hide friendly plates in instances",
               desc = "No plates over friendly players and NPCs in dungeons, raids, battlegrounds and arenas. They come back as you leave." },
+            { type = "toggle", key = "friendly.groupOnly", since = "2.5.4", label = "Only my group's players",
+              desc = "Friendly players get a plate only when they're in your party or raid. Everyone else shows none, so busy towns stay clear. Friendly NPCs keep theirs." },
             { type = "toggle", key = "friendly.totems", label = "Totems as badges", since = "1.8.0",
               desc = "A friendly totem shows as a small round badge with its picture, ringed in its element's color, instead of its long name." },
             { type = "slider", key = "friendly.totemSize", since = "2.2.4", label = "Totem badge size", min = 0, max = 60, step = 1, unit = "px",
@@ -683,6 +706,16 @@ ns.OPTIONS = { pages = {
               disabled = function(get) return not get("friendly.enabled") or not get("friendly.percent") end },
             { type = "toggle", key = "friendly.level", label = "Friendly level", disabled = off("friendly.enabled"),
               desc = "Their level by the bar." },
+            { type = "dropdown", key = "friendly.levelColor", label = "Friendly level color", since = "2.4.1",
+              values = { class = "Class and reaction", white = "White", accent = "Accent color", custom = "One color" },
+              order = { "class", "white", "accent", "custom" },
+              desc = "Players' levels in their class color and NPCs' in their reaction color, like their names. Or always white, your accent color, or one color you pick.",
+              disabled = function(get) return not get("friendly.enabled") or not get("friendly.level") end },
+            { type = "color", key = "friendly.levelCustom", label = "Custom friendly level color", since = "2.4.1",
+              desc = "The friendly level's color when Friendly level color is One color.",
+              disabled = function(get)
+                  return not get("friendly.enabled") or not get("friendly.level") or get("friendly.levelColor") ~= "custom"
+              end },
             { type = "toggle", key = "friendly.power", label = "Friendly power bar", since = "1.6.6", disabled = off("friendly.enabled"),
               desc = "Their mana, rage or energy as a thin bar under the health bar: see a healer running low. Who gets one, its size and color follow Health & Names > Power bar." },
             { type = "dropdown", key = "friendly.healthColor", label = "Friendly health bar color",
@@ -735,9 +768,7 @@ ns.OPTIONS = { pages = {
             { type = "slider", key = "friendly.classIconScale", label = "Class icon size", min = 0.5, max = 2.5, step = 0.05, unit = "%",
               desc = "How big the class icon is next to the name. It grows and shrinks with the name size.",
               disabled = function(get) return get("friendly.classIcon") == "none" end },
-        }), spotItems("Friendly name", { spot = "friendly.namePos", x = "friendly.nameX", y = "friendly.nameY" }, false,
-            off("friendly.enabled"),
-            "Over, under, beside or on a friendly plate's health bar. Without the health bar the name stays centered.")))) },
+        }), friendlyNameItems()))) },
         { label = "Guild names", items = with({
             { type = "toggle", key = "friendly.guild", label = "Friendly guild names",
               desc = "A friendly player's <guild> under their name, smaller." },

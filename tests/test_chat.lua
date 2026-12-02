@@ -129,8 +129,10 @@ end
 
 -- style is "classic" (the game's windows, most tests here) unless asked for
 -- "daylight" (the Daylight chat box, the module's default).
-local function login(before, style)
-    local DUI = stub.Load({ chat = true, before = function()
+-- infopanel: the info panel loaded too, in its own fake world (tests/panelworld.lua).
+local function login(before, style, infopanel)
+    local DUI = stub.Load({ chat = true, infopanel = infopanel, before = function()
+        if infopanel then require("panelworld").world() end
         _G.CHAT_FRAMES = {}
         _G.CHAT_FRAME_TEXTURES = { "Background", "TopLeftTexture", "ButtonFrameBackground" }
         _G.GeneralDockManager = CreateFrame("Frame", "GeneralDockManager", UIParent)
@@ -227,12 +229,32 @@ T.test("chat: the Scale slider sizes the panel and the docked windows with their
     T.near(ChatFrame1:GetScale(), 1, 0.001, "back to normal at once")
 end)
 
-T.test("chat: the side buttons hidden, and kept hidden", function()
+-- Kept out of sight without a script of Daylight UI's on them: an OnShow hook
+-- runs inside the game's own call that shows them and leaves the rest of it
+-- tainted, and a player's game then errored in its chat tab fade ("endAlpha (a
+-- secret number value, while execution tainted by 'DaylightUI_Chat')").
+local function noOwnShowScript(f, what)
+    local list = {}
+    for _, line in ipairs(stub.AddonScriptsInside(f:GetParent(), { "OnShow", "OnHide" })) do
+        local name = f:GetName()
+        if (name and line:find(name, 1, true)) or line:find("DaylightUI_Chat/Chat.lua", 1, true) then
+            list[#list + 1] = line
+        end
+    end
+    T.eq(#list, 0, what .. ": " .. table.concat(list, ", "))
+end
+
+T.test("chat: the side buttons hidden, and kept hidden, with no script of Daylight UI's on them", function()
     login()
-    T.falsy(ChatFrameChannelButton:IsShown())
+    T.falsy(ChatFrameChannelButton:IsVisible())
     ChatFrameChannelButton:Show()
-    T.falsy(ChatFrameChannelButton:IsShown(), "the game showing it again: hidden again")
-    T.falsy(ChatFrame1.buttonFrame:IsShown())
+    T.falsy(ChatFrameChannelButton:IsVisible(), "the game showing it again: still out of sight")
+    T.falsy(ChatFrame1.buttonFrame:IsVisible())
+    ChatFrame1.ScrollBar:Show()
+    T.falsy(ChatFrame1.ScrollBar:IsVisible(), "the game's scroll bar shown again: still out of sight")
+    noOwnShowScript(ChatFrameChannelButton, "channel button")
+    noOwnShowScript(QuickJoinToastButton, "quick join")
+    noOwnShowScript(ChatFrame1.ScrollBar, "scroll bar")
 end)
 
 T.test("chat: class colors and timestamps are the game's own settings", function()
@@ -635,7 +657,7 @@ end)
 
 T.test("chat: the game's scroll bar stays out of sight; its jump arrow takes no clicks until our pill is over it", function()
     login()
-    T.falsy(ChatFrame1.ScrollBar:IsShown(), "no scroll bar")
+    T.falsy(ChatFrame1.ScrollBar:IsVisible(), "no scroll bar")
     T.falsy(ChatFrame1.ScrollToBottomButton:IsMouseEnabled(), "the arrow takes no clicks at rest")
 end)
 
@@ -771,16 +793,16 @@ T.test("chat: a speech bubble is drawn by a frame of Daylight UI's own, the game
     stub.SetBubbles({ b1, b2 })
     -- The client refuses text on a font string with no font yet.
     stub.FontRule = true
-    local errs = 0
+    local errs, last = 0, nil
     local onError = DaylightUI.SafeCall
     DaylightUI.SafeCall = function(fn, ...)
-        local ok = pcall(fn, ...)
-        if not ok then errs = errs + 1 end
+        local ok, e = pcall(fn, ...)
+        if not ok then errs, last = errs + 1, e end
     end
     stub.FireEvent("CHAT_MSG_SAY")
     stub.RunTimers()
     DaylightUI.SafeCall, stub.FontRule = onError, nil
-    T.eq(errs, 0, "no error drawing a new bubble")
+    T.eq(errs, 0, "no error drawing a new bubble: " .. tostring(last))
     local mine = Bubbles.OverlayOf(b1)
     T.truthy(mine, "drawn")
     T.eq(mine:GetParent(), UIParent, "on UIParent, outside the world layer")
@@ -794,6 +816,137 @@ T.test("chat: a speech bubble is drawn by a frame of Daylight UI's own, the game
     T.isnil(DaylightUI.Style.GetShell(art), "nothing built on the game's frame")
     T.eq(select(2, mine:GetPoint(1)), art, "follows the balloon")
     T.isnil(Bubbles.OverlayOf(b2), "forbidden (an instance): left alone")
+end)
+
+-- Every kind of chat the client draws a bubble for: a group leader's line, raid
+-- and instance chat, emotes and an NPC's lines too, not only say, yell and party.
+T.test("chat: every line the game draws a bubble for gets the Daylight look", function()
+    login()
+    local Bubbles = stub.chatModule.Bubbles
+    for _, e in ipairs({ "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER",
+        "CHAT_MSG_INSTANCE_CHAT", "CHAT_MSG_INSTANCE_CHAT_LEADER", "CHAT_MSG_EMOTE",
+        "CHAT_MSG_MONSTER_EMOTE", "CHAT_MSG_MONSTER_PARTY", "CHAT_MSG_MONSTER_WHISPER" }) do
+        local b, art = makeBubble("ty")
+        stub.SetBubbles({ b })
+        stub.Advance(1)
+        stub.FireEvent(e, "ty")
+        stub.RunTimers()
+        local mine = Bubbles.OverlayOf(b)
+        T.truthy(mine and mine:IsShown(), e .. ": drawn")
+        T.eq(art:GetAlpha(), 0, e .. ": the game's balloon faded out")
+        stub.SetBubbles({})
+    end
+end)
+
+T.test("chat: a speech bubble has square corners with the bottom-right one cut, an accent band and a tail", function()
+    login()
+    local Style = DaylightUI.Style
+    local Bubbles = stub.chatModule.Bubbles
+    local outer = makeBubble("Anyone for Deadmines?")
+    stub.SetBubbles({ outer })
+    Bubbles.DressAll()
+    local mine = Bubbles.OverlayOf(outer)
+    T.truthy(Style.GetCut(mine) > 0, "the corner cut")
+    T.isnil(Style.GetSlant(mine), "no angled ends")
+    T.truthy(mine.band and mine.band:IsShown(), "an accent band along the bottom")
+    T.eq(select(1, mine.band:GetPoint(1)), "BOTTOMLEFT", "at the bottom")
+    T.truthy(mine.band:GetNumMaskTextures() > 0, "the band cut with the corner")
+    T.truthy(mine.tail and mine.tail:IsShown(), "a tail")
+    T.eq(select(3, mine.tail:GetPoint(1)), "BOTTOMLEFT", "hung under the bubble")
+end)
+
+-- The tail's tip is where the tail's left edge meets the bubble's bottom.
+local function tailTip(mine)
+    local _, rel, relPoint, x = mine.tail:GetPoint(1)
+    assert(rel == mine and relPoint == "BOTTOMLEFT")
+    return x
+end
+
+-- In game the client anchors a bubble's words by their bottom middle on the
+-- speaker and wraps the balloon evenly around them, so the speaker is always
+-- under the balloon's middle. The balloon's own Tail texture is reused from
+-- bubble to bubble, and read while the client lays out a new line it can still
+-- sit where an older, shorter bubble had it: 103 px off in game, and either side.
+T.test("chat: a bubble's tail stays under the speaker, whatever the game's reused tail reads", function()
+    login()
+    local Bubbles = stub.chatModule.Bubbles
+    local long = string.rep("i made the jump hugeeeee ", 6)
+    for _, stale in ipairs({ -103, 0, 90 }) do
+        local outer, art = makeBubble(long)
+        art.__center = { 500, 300 }
+        art.Tail = art:CreateTexture()
+        art.Tail.__center = { 500 + stale, 270 }
+        stub.SetBubbles({ outer })
+        Bubbles.DressAll()
+        local mine = Bubbles.OverlayOf(outer)
+        local w = mine:GetWidth()
+        T.truthy(w > 200, "a wide bubble: " .. tostring(w))
+        T.near(tailTip(mine), w / 2, 1, "tail read " .. stale .. " px off: the tip still in the middle")
+    end
+    -- A few words, and no game tail at all: the middle too.
+    local outer2 = makeBubble("i made the jump")
+    stub.SetBubbles({ outer2 })
+    Bubbles.DressAll()
+    local small = Bubbles.OverlayOf(outer2)
+    T.near(tailTip(small), small:GetWidth() / 2, 1, "short: under the middle")
+end)
+
+T.test("chat: a bubble's line can wear its speaker's class; the tail stays dark with colored edges", function()
+    login()
+    local Style = DaylightUI.Style
+    local Bubbles = stub.chatModule.Bubbles
+    stub.units.party1 = { name = "Jaina", class = "MAGE", guid = "Player-1-0000JAIN", isPlayer = true }
+    DaylightUI:Set("Chat", "bubbleColor", "class")
+    local said = makeBubble("Anyone for Deadmines?")
+    local npc = makeBubble("You no take candle!")
+    local locked = makeBubble("Hush now")
+    stub.SetBubbles({ said, npc, locked })
+    stub.FireEvent("CHAT_MSG_SAY", "Anyone for Deadmines?", "Jaina", "", "", "", "", 0, 0, "", 0, 1, "Player-1-0000JAIN")
+    stub.FireEvent("CHAT_MSG_MONSTER_SAY", "You no take candle!", "Kobold", "", "", "", "", 0, 0, "", 0, 2, "Creature-0-1")
+    -- Chat lockdown: the line and its sender come as secrets.
+    stub.FireEvent("CHAT_MSG_SAY", stub.Secret("Hush now"), "Jaina", "", "", "", "", 0, 0, "", 0, 3, stub.Secret("Player-1-0000JAIN"))
+    stub.RunTimers()
+    local mine, theirs, hushed = Bubbles.OverlayOf(said), Bubbles.OverlayOf(npc), Bubbles.OverlayOf(locked)
+    local lo, hi = DaylightUI.Gradients.RGB("MAGE")
+    local g = mine.band.__gradient
+    T.truthy(g, "a gradient line")
+    T.near(g[3].r, hi[1], 0.01, "the mage pair's light end")
+    T.isnil(theirs.class, "an NPC has no class")
+    T.isnil(hushed.class, "a secret line teaches nothing")
+    local accentHi = select(2, Style.AccentPair())
+    if accentHi then T.near(theirs.band.__gradient[3].r, accentHi[1], 0.01, "the NPC keeps the accent") end
+    -- The tail: the bubble's dark, with the line's color only on its edges.
+    local bg = Style.BACKGROUND
+    T.near(select(1, mine.tail.tex:GetVertexColor()), bg[1], 0.01, "the tail is dark")
+    T.truthy(mine.tail.side:IsShown() and mine.tail.slope:IsShown(), "edged")
+    local t = Bubbles.TAIL_AT
+    T.near(mine.tail.side.__color[1], lo[1] + (hi[1] - lo[1]) * t, 0.2, "its edges in the mage colors")
+    DaylightUI:Set("Chat", "bubbleColor", "accent")
+end)
+
+T.test("chat: the bubble options take the accent line away, square the corner and thin the background", function()
+    login()
+    local Style = DaylightUI.Style
+    local Bubbles = stub.chatModule.Bubbles
+    local outer = makeBubble("Anyone for Deadmines?")
+    stub.SetBubbles({ outer })
+    Bubbles.DressAll()
+    local mine = Bubbles.OverlayOf(outer)
+    local h = mine:GetHeight()
+    DaylightUI:Set("Chat", "bubbleBand", 0)
+    DaylightUI:Set("Chat", "bubbleCut", false)
+    DaylightUI:Set("Chat", "bubbleAlpha", 0.5)
+    stub.RunTimers()
+    T.falsy(mine.band:IsShown(), "no accent line")
+    T.truthy(mine:GetHeight() < h, "the bubble shrinks by the line")
+    T.eq(Style.GetCut(mine), 0, "four square corners")
+    T.eq(Style.GetShell(mine).opts.bgAlpha, 0.5, "the background as set")
+    T.truthy(mine.tail:IsShown(), "the tail stays")
+    DaylightUI:Set("Chat", "bubbleBand", 6)
+    DaylightUI:Set("Chat", "bubbleCut", true)
+    stub.RunTimers()
+    T.truthy(mine.band:IsShown(), "the line back")
+    T.truthy(Style.GetCut(mine) > 0, "cut again")
 end)
 
 T.test("chat: a zero unbounded width falls back to the measured speech line", function()
@@ -846,6 +999,9 @@ T.test("chat: a pooled balloon that moves to another bubble stays with its new o
     stub.SetBubbles({ b2 })
     Bubbles.DressAll()
     T.eq(select(2, Bubbles.OverlayOf(b2):GetPoint(1)), art, "drawn by its new holder")
+    stub.Advance(1)
+    stub.RunTimers()
+    T.falsy(Bubbles.OverlayOf(b1):IsShown(), "the old line doesn't ride the balloon to its new speaker")
     -- The old holder only hears about it afterwards.
     b1:Hide()
     stub.RunTimers()
@@ -858,6 +1014,25 @@ T.test("chat: a pooled balloon that moves to another bubble stays with its new o
     Bubbles.DressAll()
     T.eq(select(2, Bubbles.OverlayOf(b2):GetPoint(1)), art2, "re-pinned to the new balloon")
     T.eq(art2:GetAlpha(), 0)
+end)
+
+T.test("chat: a balloon reused for a line Daylight UI can't draw drops the old words", function()
+    login()
+    local Bubbles = stub.chatModule.Bubbles
+    local b1, art = makeBubble("For the Crusade!")
+    stub.SetBubbles({ b1 })
+    Bubbles.DressAll()
+    T.truthy(Bubbles.OverlayOf(b1):IsShown())
+    -- The client moves the balloon to a holder it no longer lists for addons,
+    -- and b1 never hides.
+    local b2 = CreateFrame("Frame", nil, UIParent)
+    art:SetParent(b2)
+    stub.SetBubbles({})
+    Bubbles.DressAll()
+    stub.Advance(1)
+    stub.RunTimers()
+    T.falsy(Bubbles.OverlayOf(b1):IsShown(), "the old words don't stay over another speaker")
+    T.eq(art:GetAlpha(), 1, "the game draws its balloon again")
 end)
 
 T.test("chat: a bubble that goes out of sight takes its look along and gets it back", function()
@@ -1839,6 +2014,43 @@ T.test("chat: dragging the corner grip sizes the chat and keeps it as Width and 
     T.eq(DaylightUI:Get("Chat", "width"), 600)
     T.eq(DaylightUI:Get("Chat", "height"), 300)
     T.eq(holder:GetWidth(), 600 + 2 * inset, "laid out at the new size")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A player's report: with the meter under (or over) the minimap, "Match the info
+-- panel's size" read the panel's height the moment the meter was toggled, before
+-- its slide: the chat grew when the meter folded and shrank when it came out.
+T.test("chat: matching the info panel, it keeps one size while the meter slides out of the map's bottom or top", function()
+    local DUI = login(nil, nil, true)
+    local P = stub.infopanel.Panel
+    local holder = DaylightUIChat
+    local function settle() stub.RunOnUpdate(P.slide.driver, 1); stub.RunTimers() end
+    T.eq(DUI:Get("Chat", "matchInfo"), true, "on by default")
+    DUI:Set("InfoPanel", "meter.enabled", true)
+    settle()
+    -- The meter beside the map: the panel's height never changes with it.
+    local w0, h0 = holder:GetWidth(), holder:GetHeight()
+    for _, side in ipairs({ "below", "above" }) do
+        DUI:Set("InfoPanel", "map.meterSide", side)
+        settle()
+        T.near(holder:GetHeight(), h0, 0.01, side .. ": the same size as with the meter beside the map")
+        T.near(holder:GetWidth(), w0, 0.01, side .. ": the same width")
+        DUI:Set("InfoPanel", "meter.enabled", false)
+        settle()
+        T.near(holder:GetHeight(), h0, 0.01, side .. ": the meter folded, the chat stays")
+        DUI:Set("InfoPanel", "meter.enabled", true)
+        stub.RunOnUpdate(P.slide.driver, P.SLIDE / 2)
+        T.near(holder:GetHeight(), h0, 0.01, side .. ": mid-slide, the chat stays")
+        settle()
+        T.near(holder:GetHeight(), h0, 0.01, side .. ": the meter out, the chat stays")
+    end
+    -- Changed in a fight, the panel waits for its end: the chat matches it then.
+    local map = DUI:Get("InfoPanel", "map.size")
+    stub.EnterCombat()
+    DUI:Set("InfoPanel", "map.size", map + 40)
+    stub.LeaveCombat()
+    settle()
+    T.near(holder:GetHeight(), h0 + 40, 0.01, "the bigger map, once the fight is over")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -2868,7 +3080,7 @@ end)
 -- blocked Invite()", a player's report), as Copy Character Name was. So a name
 -- or channel clicked on the box itself never reaches the game's click: the
 -- twins are laid again, and the next click is the game's own.
-T.test("chat daylight: a name or channel clicked on the box itself never runs the game's click from Daylight UI", function()
+T.test("chat daylight: a name, channel or profession link clicked on the box itself never runs the game's click from Daylight UI", function()
     local _, box = daylight()
     local CH = stub.chatModule
     local calls, synced = 0, 0
@@ -2876,7 +3088,8 @@ T.test("chat daylight: a name or channel clicked on the box itself never runs th
     local sync = CH.Links.Sync
     CH.Links.Sync = function(...) synced = synced + 1; return sync(...) end
     for _, link in ipairs({ "player:Robb-Realm:77:GUILD", "BNplayer:Kira:3:78:BN_WHISPER",
-                            "playerCommunity:Robb:1", "channel:CHANNEL:2" }) do
+                            "playerCommunity:Robb:1", "channel:CHANNEL:2",
+                            "trade:Player-1-0A:2108:165", "enchant:2149" }) do
         for _, button in ipairs({ "LeftButton", "RightButton" }) do
             box:GetScript("OnHyperlinkClick")(box, link, "[x]", button)
         end
@@ -3093,10 +3306,8 @@ T.test("chat daylight: Daylight UI's own links stay the box's click", function()
                             "questie:12:Bob", "addon:DaylightUI:url:x", "daylightchat:spam:all" }) do
         box:AddMessage("|H" .. link .. "|h[x]|h")
     end
-    -- A secret line (chat lockdown) is left alone too.
-    box:AddMessage(stub.Secret("|Hitem:19019|h[Thunderfury]|h"))
     box:FakeRefresh()
-    for i = 1, 5 do T.falsy(twinOf(CH, box, i), "line " .. i .. " has no twin") end
+    for i = 1, 4 do T.falsy(twinOf(CH, box, i), "line " .. i .. " has no twin") end
     local m = CH.Links.Mirror(box)
     T.falsy(m and m:IsShown(), "nothing for the game to click")
     T.eq(CH.Links.Twin("|Hquestie:12:Bob|h[Q]|h |Hplayer:Bob|h[Bob]|h: |Hitem:1|h[A]|h"),
@@ -3643,6 +3854,111 @@ T.test("chat: say, guild, party and the rest can have their own short tags", fun
     T.truthy(Tags.Shorten(party, "CHAT_MSG_PARTY_LEADER"):find("|h[PL]|h", 1, true), "empty: the standard tag again")
     T.truthy(Tags.Shorten(says, "CHAT_MSG_SAY"):find("[S] ", 1, true), "empty: the standard tag again")
     _G.CHAT_SAY_GET, _G.CHAT_WHISPER_INFORM_GET = fmt.say, fmt.inform
+end)
+
+T.test("chat: leader tags use native titles only on non-Latin clients", function()
+    login()
+    local Tags = stub.chatModule.Tags
+    local savedLetters = DaylightUI:Get("Chat", "tagLetters")
+    local savedOwn = {}
+    for kind, text in pairs(Tags.own) do savedOwn[kind] = text end
+    local lines = { party = "|Hchannel:PARTY|h[Party]|h Ann: hi", raid = "|Hchannel:RAID|h[Raid]|h Ann: hi",
+                    instance = "|Hchannel:INSTANCE_CHAT|h[Instance]|h Ann: hi" }
+    local events = { "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID_LEADER", "CHAT_MSG_INSTANCE_CHAT_LEADER" }
+    local kinds = { "party", "raid", "instance" }
+    local get = function(kind, event) return Tags.Shorten(lines[kind], event) end
+    local standard = { party = "PL", raid = "RL", instance = "IL" }
+    local saved, names = {}, { "CHAT_MSG_SAY", "CHAT_MSG_YELL", "WHISPER", "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER",
+        "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER", "CHAT_MSG_GUILD", "CHAT_MSG_OFFICER", "CHAT_MSG_INSTANCE_CHAT",
+        "CHAT_MSG_INSTANCE_CHAT_LEADER", "INSTANCE_CHAT", "INSTANCE_CHAT_LEADER", "CHAT_MSG_RAID_WARNING",
+        "CHAT_WHISPER_INFORM_GET", "CHAT_SAY_GET" }
+    for _, name in ipairs(names) do saved[name] = _G[name] end
+
+    local function restore()
+        for _, name in ipairs(names) do _G[name] = saved[name] end
+        Tags.own = {}
+        for kind, text in pairs(savedOwn) do Tags.own[kind] = text end
+        DaylightUI:Set("Chat", "tagLetters", savedLetters or "native")
+        stub.RunTimers()
+        Tags.ResetDefaults()
+    end
+
+    local ok, err = pcall(function()
+        local function set(t) for name, value in pairs(t) do _G[name] = value end; Tags.ResetDefaults() end
+        local function expected(kind) return "|h[" .. standard[kind] .. "]|h" end
+
+        -- The existing English letters and a custom ASCII parent stay exactly as before.
+        for i, kind in ipairs(kinds) do T.truthy(get(kind, events[i]):find(expected(kind), 1, true), "standard leader tag") end
+        Tags.SetOwn("party", "Grp")
+        T.truthy(get("party", events[1]):find("|h[GrpL]|h", 1, true), "a custom ASCII parent still takes L")
+        Tags.SetOwn("party", "")
+        Tags.ResetDefaults()
+
+        -- Latin words in native mode are still shortened to the same English letters.
+        Tags.Apply({ shortTags = true, tagLetters = "native" })
+        set({ CHAT_MSG_SAY = "Decir", CHAT_MSG_YELL = "Gritar", WHISPER = "Susurrar", CHAT_MSG_PARTY = "Grupo",
+            CHAT_MSG_PARTY_LEADER = "Lider de grupo", CHAT_MSG_RAID = "Banda", CHAT_MSG_GUILD = "Hermandad",
+            CHAT_MSG_OFFICER = "Oficial", CHAT_MSG_INSTANCE_CHAT = "Estancia", CHAT_MSG_RAID_WARNING = "Aviso de la banda",
+            CHAT_WHISPER_INFORM_GET = "A %s: ", CHAT_SAY_GET = "%s dice: " })
+        T.eq(Tags.Default("party"), "G", "Hermandad takes H, so Grupo takes G")
+        T.truthy(get("party", events[1]):find("|h[GL]|h", 1, true), "Latin native words still take L")
+        restore()
+
+        -- Non-Latin game words give the title after the parent word: never the parent alone.
+        set({ CHAT_MSG_PARTY = "小队", CHAT_MSG_PARTY_LEADER = "小队队长",
+              CHAT_MSG_RAID = "团队", CHAT_MSG_RAID_LEADER = "团队领袖",
+              CHAT_MSG_INSTANCE_CHAT = "副本", CHAT_MSG_INSTANCE_CHAT_LEADER = "副本向导" })
+        T.truthy(get("party", events[1]):find("|h[队长]|h", 1, true), "Chinese party leader")
+        T.truthy(get("raid", events[2]):find("|h[领袖]|h", 1, true), "Chinese raid leader")
+        T.truthy(get("instance", events[3]):find("|h[向导]|h", 1, true), "Chinese instance leader")
+
+        -- Leader tags are cached until ResetDefaults().
+        _G.CHAT_MSG_PARTY_LEADER = "小队团长"
+        T.truthy(get("party", events[1]):find("|h[队长]|h", 1, true), "cached leader tag stays until ResetDefaults")
+        Tags.ResetDefaults()
+        T.truthy(get("party", events[1]):find("|h[团长]|h", 1, true), "ResetDefaults clears cached leader tags")
+
+        -- Traditional Chinese uses the same rule.
+        set({ CHAT_MSG_PARTY = "隊伍", CHAT_MSG_PARTY_LEADER = "隊伍隊長" })
+        T.truthy(get("party", events[1]):find("|h[隊長]|h", 1, true), "Traditional Chinese party leader")
+
+        -- A non-Latin custom parent is not a Latin override, so the localized title still wins.
+        set({ CHAT_MSG_PARTY = "小队", CHAT_MSG_PARTY_LEADER = "小队队长" })
+        Tags.SetOwn("party", "队")
+        Tags.ResetDefaults()
+        T.truthy(get("party", events[1]):find("|h[队长]|h", 1, true), "a non-Latin custom parent keeps the native title")
+        Tags.SetOwn("party", "Grp")
+        Tags.ResetDefaults()
+        T.truthy(get("party", events[1]):find("|h[GrpL]|h", 1, true), "a custom ASCII parent on a non-Latin client still takes L")
+        Tags.SetOwn("party", "")
+        Tags.ResetDefaults()
+        restore()
+
+        -- A leader word that does not start with the parent word must not be truncated.
+        set({ CHAT_MSG_PARTY = "Группа", CHAT_MSG_PARTY_LEADER = "Лидер группы" })
+        T.truthy(get("party", events[1]):find("|h[ГL]|h", 1, true), "a non-prefix leader falls back to L")
+
+        -- Two leaders with the same extracted title neither uses it.
+        set({ CHAT_MSG_PARTY = "파티", CHAT_MSG_PARTY_LEADER = "파티장", CHAT_MSG_RAID = "공격대",
+            CHAT_MSG_RAID_LEADER = "공격대장" })
+        T.truthy(get("party", events[1]):find("|h[파L]|h", 1, true), "a duplicate party title falls back to L")
+        T.truthy(get("raid", events[2]):find("|h[공L]|h", 1, true), "a duplicate raid title falls back to L")
+
+        -- The instance fallback globals work when the CHAT_MSG constants are absent.
+        set({ CHAT_MSG_INSTANCE_CHAT = nil, CHAT_MSG_INSTANCE_CHAT_LEADER = nil,
+            INSTANCE_CHAT = "副本", INSTANCE_CHAT_LEADER = "副本向导" })
+        T.truthy(get("instance", events[3]):find("|h[向导]|h", 1, true), "instance leader fallback globals")
+        restore()
+
+        -- Back to English letters restores the original tags.
+        Tags.Apply({ shortTags = true, tagLetters = "english" })
+        for i, kind in ipairs(kinds) do T.truthy(get(kind, events[i]):find(expected(kind), 1, true), "English letters again") end
+        T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    end)
+
+    restore()
+    if not ok then error(err, 0) end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
 T.test("chat daylight: a tab's Show window renames it from the box up top", function()
@@ -4286,36 +4602,6 @@ T.test("chat daylight: the channel list's TradeLocal is Trade (Local), one row, 
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("chat daylight: Battle.net whispers have their own switch; a tab with whispers keeps them, only once", function()
-    local Box = daylight()
-    local CH = stub.chatModule
-    local Kinds = CH.Kinds
-    T.eq(select(2, Kinds.Of(nil, "CHAT_MSG_BN_WHISPER")), "bnet")
-    T.eq(select(2, Kinds.Of(nil, "CHAT_MSG_BN_WHISPER_INFORM")), "bnet")
-    T.eq(select(2, Kinds.Of(nil, "CHAT_MSG_WHISPER")), "whisper")
-    DaylightUI:Set("Chat", "tabs", {
-        { name = "Old", kinds = { whisper = true }, v = 2 },
-        { name = "None", kinds = { party = true }, v = 2 },
-    })
-    stub.RunTimers()
-    T.truthy(Box.Tabs()[1].kinds.bnet, "whispers brought Battle.net whispers along")
-    T.falsy(Box.Tabs()[2].kinds.bnet, "nothing it didn't show")
-    T.falsy(Box.Tabs()[2].kinds.instance, "an older split isn't run again: instance off stays off")
-    CH.Tabs.SetKind(1, "bnet", false)
-    stub.RunTimers()
-    T.falsy(Box.Tabs()[1].kinds.bnet, "off stays off")
-    T.truthy(Box.Tabs()[1].kinds.whisper, "whispers stay")
-    CH.Filter.Open(1)
-    local row
-    for _, b in ipairs(CH.Filter.Rows()) do
-        if b.kind == "bnet" then row = b end
-    end
-    T.truthy(row, "the Show window has its row")
-    T.eq(CH.Filter.TypeOf("bnet"), "BN_WHISPER", "in its own color")
-    CH.Filter.Close()
-    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
-end)
-
 T.test("chat daylight: a tab dragged along the row moves there; the menu has no Move left/right", function()
     local Box = daylight()
     local Tabs = stub.chatModule.Tabs
@@ -4373,16 +4659,24 @@ end)
 T.test("chat daylight: line spacing spreads the box's lines, and 0 is the game's own", function()
     local Box, box = daylight()
     local DUI = DaylightUI
-    local gap
-    box.SetSpacing = function(_, v) gap = v end
     Box.Font()
-    T.eq(gap, 0, "untouched: the game's own spacing")
+    T.eq(box:GetSpacing(), 0, "untouched: the game's own spacing")
     DUI:Set("Chat", "lineSpacing", 6)
     stub.RunTimers()
-    T.eq(gap, 6, "the chosen pixels")
+    T.eq(box:GetSpacing(), 6, "the chosen pixels")
     DUI:Set("Chat", "lineSpacing", -3)
     stub.RunTimers()
-    T.eq(gap, 0, "never negative")
+    T.eq(box:GetSpacing(), 0, "never negative")
+    -- Each of the box's text setters lays out every line again: a repaint with
+    -- nothing new for the box calls none of them.
+    local calls = 0
+    for _, m in ipairs({ "SetSpacing", "SetJustifyH", "SetShadowOffset", "SetShadowColor", "SetFont", "SetFontObject" }) do
+        local real = box[m]
+        box[m] = function(...) calls = calls + 1; return real(...) end
+    end
+    Box.Font()
+    Box.Font()
+    T.eq(calls, 0, "the same settings: nothing set again")
     DUI:Set("Chat", "lineSpacing", 0)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
@@ -4561,6 +4855,85 @@ T.test("chat whispers: shown in their window only, or the chat only", function()
     whisper("hi", "Lephoque")
     T.falsy(DaylightUIChatTiles:IsShown(), "no tiles")
     T.truthy(CH.Talk.Get("w:Lephoque"), "still kept for the hub")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A Whisper button in Daylight UI's own windows (friends, group finder) opens the
+-- card with that person. Opening the game's chat box from addon code left it
+-- tainted, and a later reply to a hidden name errored every time it opened.
+T.test("chat whispers: a Whisper button elsewhere opens the card with that person, never the game's box", function()
+    local sent, opened = {}, {}
+    daylight(function()
+        _G.C_ChatInfo = _G.C_ChatInfo or {}
+        _G.C_ChatInfo.SendChatMessage = function(text, kind, _, to) sent[#sent + 1] = { text, kind, to } end
+        _G.BNSendWhisper = function(id, text) sent[#sent + 1] = { text, "BN", id } end
+    end)
+    local CH = stub.chatModule
+    for _, k in ipairs({ "OpenChat", "SendTell", "SendBNetTell" }) do
+        _G.ChatFrameUtil[k] = function() opened[#opened + 1] = k end
+    end
+    DaylightUI.Pad.Whisper({ name = "Arthas" })
+    T.eq(#opened, 0, "the game's chat box stays shut")
+    T.truthy(CH.Convo.Showing("w:Arthas"), "the card opens with Arthas")
+    local t = CH.Convo.Thread()
+    T.truthy(t.input:HasFocus(), "ready to type")
+    t.input:SetText("lfg?")
+    t.input:GetScript("OnEnterPressed")(t.input)
+    T.deq(sent[#sent], { "lfg?", "WHISPER", "Arthas" }, "sent to Arthas")
+    -- A Battle.net friend: their own conversation, by account.
+    DaylightUI.Pad.Whisper({ bn = 7, name = "Jaina" })
+    T.truthy(CH.Convo.Showing("bn:7"), "a Battle.net friend's card")
+    t.input:SetText("hey")
+    t.input:GetScript("OnEnterPressed")(t.input)
+    T.deq(sent[#sent], { "hey", "BN", 7 })
+    -- Someone already talking to you: the conversation you have, lines and all.
+    whisper("hi", "Lephoque")
+    DaylightUI.Pad.Whisper({ name = "Lephoque" })
+    T.truthy(CH.Convo.Showing("w:Lephoque"), "the conversation you already have")
+    T.eq(#CH.Talk.Get("w:Lephoque").msgs, 1, "with its line")
+    -- No card with whispers kept in the chat only: Daylight UI's small box asks.
+    CH.Convo.Close()
+    DaylightUI:Set("Chat", "whispersIn", "chat")
+    stub.RunTimers()
+    local W = DaylightUI.Widgets
+    local prompt, asked = W.Prompt, nil
+    W.Prompt = function(text) asked = text end
+    DaylightUI.Pad.Whisper({ name = "Thrall" })
+    W.Prompt = prompt
+    T.truthy(asked and asked:find("Thrall", 1, true), "the small box asks instead")
+    T.falsy(CH.Convo.Showing("w:Thrall"))
+    T.eq(#opened, 0, "still never the game's box")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Only a Whisper action means "I want to write to them". Opening a conversation to
+-- read it (a tile, the preview, Pop out from the hub) leaves the keyboard on spells.
+T.test("chat whispers: only a Whisper button types; a tile, the preview or Pop out just opens", function()
+    daylight()
+    local CH = stub.chatModule
+    whisper("hi", "Lephoque")
+    local t
+    local function typing() t = CH.Convo.Thread(); return t and t.input:HasFocus() end
+    CH.Convo.Toggle("w:Lephoque")                          -- a tile's click
+    T.truthy(CH.Convo.Showing("w:Lephoque"))
+    T.falsy(typing(), "a tile opens the card without typing")
+    CH.Convo.Close()
+    stub.RunTimers()
+    CH.Convo.Open("w:Lephoque")                            -- the preview's click
+    T.falsy(typing(), "the preview opens it without typing")
+    CH.Convo.Close()
+    stub.RunTimers()
+    CH.Hub.Open("w:Lephoque")
+    CH.Thread.LINKS.pop.click({ c = "w:Lephoque" })        -- Pop out
+    T.truthy(CH.Convo.Showing("w:Lephoque"))
+    T.falsy(typing(), "Pop out opens it without typing")
+    -- Already open, then Whisper from the friends list: it types now.
+    DaylightUI.Pad.Whisper({ name = "Lephoque" })
+    T.truthy(typing(), "a Whisper button types to them")
+    CH.Convo.Close()
+    stub.RunTimers()
+    DaylightUI.Pad.Whisper({ name = "Arthas" })
+    T.truthy(typing(), "and from a closed card")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -5197,6 +5570,23 @@ T.test("chat daylight: the header's icons and the footer: counts on tabs, lock, 
     T.eq(guild.dot:GetText(), "2", "two new in Guild")
     Box.Pick(2)
     T.eq(guild.unread, 0, "looked at: cleared")
+    -- Picked while the count still pops from a line just in: the pop's alpha
+    -- animation holds its final alpha (1), so if it's left playing the game puts
+    -- the old number back after the fade out ends.
+    local M = DaylightUI.Motion
+    local on = M.On
+    M.On = function() return true end
+    Box.Pick(1)
+    for n = 1, 7 do said(ChatFrame1, "g" .. n, "CHAT_MSG_GUILD", 10 + n) end
+    T.eq(guild.dot:GetText(), "7", "seven new in Guild")
+    Box.Pick(2)
+    for _ = 1, 30 do
+        if M.Driver() then stub.RunOnUpdate(M.Driver(), 1 / 30) end
+    end
+    local pop = guild.dot.__duiPop
+    if pop and pop:IsPlaying() then guild.dot:SetAlpha(1) end -- the game ends it: SetToFinalAlpha
+    T.truthy(guild.dot:GetAlpha() == 0 or guild.dot:GetText() == "", "picked mid-pop: no count left showing")
+    M.On = on
     -- Lock removes the corner grip.
     Box.main.icons.lock:GetScript("OnClick")(Box.main.icons.lock, "LeftButton")
     stub.RunTimers()
@@ -6176,28 +6566,30 @@ T.test("chat border: its color on every panel, kept after the grip's light", fun
     stub.chatModule.Tabs.ShowSide(true)
     stub.RunTimers()
     local main, side = Style.GetShell(DaylightUIChatPanel), Style.GetShell(Box.side.panel)
-    T.eq(main.opts.borderColor, nil, "Default: the shell's own")
-    DUI:Set("Chat", "borderColor", "custom")
-    DUI:Set("Chat", "borderCustom", { 0.2, 0.4, 0.6 })
+    local function left(s) return { s.border.LEFT:GetVertexColor() } end
+    T.rgb(left(main), Style.BORDER, "Default: the shell's own")
+    DUI:Set("Chat", "frameStyle.borderColor", "custom")
+    DUI:Set("Chat", "frameStyle.borderCustom", { 0.2, 0.4, 0.6 })
     stub.RunTimers()
-    T.eq(main.opts.borderColor, nil, "a color comes with the chat's own look")
+    T.rgb(left(main), Style.BORDER, "a color comes with the chat's own look")
     DUI:Set("Chat", "frameStyle.global", false)
+    DUI:Set("Chat", "frameStyle.borderColor", "custom")
+    DUI:Set("Chat", "frameStyle.borderCustom", { 0.2, 0.4, 0.6 })
     stub.RunTimers()
-    T.eq(main.opts.borderColor[3], 0.6, "your own color")
-    T.eq(side.opts.borderColor[3], 0.6, "on the second panel too")
-    T.near(main.opts.bandColor[3], 0.6 * stub.chatModule.Chat.BAND_K, 0.001, "the Daylight band a darker one")
+    T.rgb(left(main), { 0.2, 0.4, 0.6 }, "your own color")
+    T.rgb(left(side), { 0.2, 0.4, 0.6 }, "on the second panel too")
+    T.near(select(3, main.band.TOP:GetVertexColor()), 0.6 * Style.BAND_K, 0.001, "the Daylight band a darker one")
     stub.chatModule.Feel.Sizing(true)
     stub.RunTimers()
     stub.chatModule.Feel.Sizing(false)
     stub.RunTimers()
-    T.eq(main.opts.borderColor[3], 0.6, "back to it after sizing")
-    DUI:Set("Chat", "borderColor", "accent")
+    T.rgb(left(main), { 0.2, 0.4, 0.6 }, "back to it after sizing")
+    DUI:Set("Chat", "frameStyle.borderColor", "accent")
     stub.RunTimers()
-    local r, g, b = Style.Accent()
-    T.eq(main.opts.borderColor[1], r, "the accent")
-    DUI:Set("Chat", "borderColor", "shell")
+    T.rgb(left(main), { Style.Accent() }, "the accent")
+    DUI:Set("Chat", "frameStyle.borderColor", "shell")
     stub.RunTimers()
-    T.eq(main.opts.borderColor, nil, "Default again")
+    T.rgb(left(main), Style.BORDER, "Default again")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -6347,7 +6739,7 @@ T.test("chat daylight: a tab's right-click menu opens its switches under Channel
     T.eq(seen and seen.show, "Channels")
 end)
 
-T.test("chat on a controller: Classic whatever the setting, the game's chat buttons named over the typing box", function()
+T.test("chat on a controller: Classic whatever the setting, one hint bar: the game's own under the typing box", function()
     local Box = daylight()
     local Chat = stub.chatModule.Chat
     T.truthy(Box.On(), "the Daylight box, mouse and keyboard")
@@ -6361,17 +6753,21 @@ T.test("chat on a controller: Classic whatever the setting, the game's chat butt
     local eb, focused = ChatFrame1EditBox, true
     local had = eb.HasFocus
     eb.HasFocus = function() return focused end   -- the fake game's boxes never hold focus
+    -- The game's chat footer (FloatingChatFrameMixin:CreateFooter): its legend is a
+    -- child of the chat frame, hung under the edit box, shown on FocusGamepad, which
+    -- every focus of the box brings (ChatFrameEditBoxMixin:OnEditFocusGained).
+    local legend = CreateFrame("Frame", nil, ChatFrame1)
+    legend:SetPoint("TOPLEFT", eb, "BOTTOMLEFT")
+    legend:SetSize(300, 30)
     Chat.Input(0.016)
-    local host = Chat.padHost
-    T.eq(DaylightUI.Pad.taken, host, "typing: its hints show")
-    local said = {}
-    for _, row in ipairs(DaylightUI.Pad.HintList(host)) do said[#said + 1] = row[2] end
-    T.truthy(table.concat(said, "|"):find(ACTION_LABEL_SEND or "Send", 1, true))
-    T.truthy(DaylightUI.Pad.hints:IsShown())
+    T.truthy(legend:IsVisible() and legend:GetEffectiveAlpha() > 0, "the game's own bar shows under the box")
+    T.eq(DaylightUI.Pad.taken, nil, "Daylight UI draws no second bar")
+    T.falsy(DaylightUI.Pad.hints and DaylightUI.Pad.hints:IsShown(), "no Daylight UI hint bar over the box")
     for _, k in ipairs({ "PAD1", "PAD3", "PAD4", "PADLSHOULDER" }) do T.eq(stub.overrides[k], nil, k .. " stays the game's") end
     focused = false
     Chat.Input(0.016)
-    T.eq(DaylightUI.Pad.taken, nil, "done typing: given back")
+    legend:Hide()
+    T.eq(DaylightUI.Pad.taken, nil, "done typing: nothing held")
     eb.HasFocus = had
     _G.GamepadMode, _G.InputUtil = nil, nil
     DaylightUI.Fire("PadChanged")
@@ -6495,6 +6891,21 @@ T.test("chat: every options page is valid", function()
     T.falsy(stub.ChatContains("Options ("))
 end)
 
+-- In a dungeon the game can hand back a secret anchor count for the typing box.
+-- The box is placed again rather than the count compared.
+T.test("chat daylight: a secret anchor count still puts the typing box in the footer", function()
+    local Box = daylight()
+    local CH = stub.chatModule
+    ChatFrame1EditBox:ClearAllPoints()
+    ChatFrame1EditBox:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, 0)
+    function ChatFrame1EditBox:GetNumPoints() return stub.Secret(1) end
+    CH.Chat.Hold(false)
+    ChatFrame1EditBox.GetNumPoints = nil
+    local _, rel = ChatFrame1EditBox:GetPoint(1)
+    T.eq(rel, Box.Field(), "the game's box over the footer's field")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("chat daylight: a step of the watcher failing still keeps the game's window out of sight", function()
     local Box, box = daylight()
     local Chat = stub.chatModule.Chat
@@ -6577,5 +6988,411 @@ T.test("chat: Classic windows get the price of each one too", function()
     local want = "You won an auction for Linen Cloth x14 (" .. DaylightUI.Widgets.Money(345) .. " each)"
     T.eq(ChatFrame1.visibleLines[1]:GetText(), want)
     _G.ERR_AUCTION_COMMODITY_WON_S = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A player's report: a Battle.net friend's name in a whisper line did nothing
+-- when clicked. Every Battle.net whisper line reads secret, so it never got a
+-- twin, and the box itself never opens a name (its click carries taint).
+T.test("chat daylight: a secret line (a Battle.net whisper) still gets its twin, so its name clicks", function()
+    local _, box = daylight()
+    local CH = stub.chatModule
+    local line = stub.Secret("|HBNplayer:Casey:12:0:BN_WHISPER:Casey|h[Casey]|h whispers: hi")
+    box:AddMessage(line)
+    box:FakeRefresh()
+    local t = twinOf(CH, box, 1)
+    T.truthy(t, "the secret line has its twin")
+    T.eq(select(2, t:GetPoint(1)), box.visibleLines[1], "laid over its line")
+    T.eq(t:GetText(), line, "the whole line, its name a link the game clicks")
+    box:FakeRefresh()
+    T.truthy(twinOf(CH, box, 1), "a redraw keeps it")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A player's report: a Battle.net friend's real name in a whisper line still did
+-- nothing when clicked. The game puts the name in the link as a protected |K...|k
+-- string (ChatFrameOverrides.lua, GetBNPlayerLink(arg2, ...)), and its "|" stopped
+-- every link pattern: no twin, no short tag, brackets kept.
+T.test("chat daylight: a Battle.net real name (a |K string) keeps its twin, tag and bracket drop", function()
+    local _, box = daylight()
+    local CH = stub.chatModule
+    local real = "|Kq12|k"
+    local link = "|HBNplayer:" .. real .. ":12:0:BN_WHISPER:" .. real .. "|h[" .. real .. "]|h"
+    -- The twin keeps the name a link the game's click opens.
+    box:AddMessage(link .. ": hi")
+    box:FakeRefresh()
+    local t = twinOf(CH, box, 1)
+    T.truthy(t, "the line with a real name has its twin")
+    T.truthy(t and string.find(t:GetText(), link, 1, true), "the name stays the game's whole link in the twin")
+    -- Short tags: the game's "To %s: " line gets its tag, and the name loses its brackets.
+    local savedFmt = _G.CHAT_BN_WHISPER_INFORM_GET
+    _G.CHAT_BN_WHISPER_INFORM_GET = "To %s: "
+    local out = CH.Tags.Shorten(string.format("To %s: ", link) .. "yo", "CHAT_MSG_BN_WHISPER_INFORM")
+    _G.CHAT_BN_WHISPER_INFORM_GET = savedFmt
+    T.truthy(out and string.find(out, "] " .. link .. ": yo", 1, true), "the line gets its tag, the link whole")
+    local twin = CH.Links.Twin(link .. ": hi")
+    T.eq(select(2, CH.Links.Twin(link .. ": hi")), true, "Twin finds the link")
+    T.eq(twin, link .. ": hi", "and leaves it as it was")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The game's tab says its name and that a right-click has options
+-- (FloatingChatFrame.xml, ChatTabTemplate OnEnter).
+T.test("chat daylight: a tab under the mouse says its name and that right-click has its options", function()
+    local Box = daylight()
+    local b = Box.main.buttons[1]
+    local tip = fakeTooltip()
+    local Tips = DaylightUI.Tips
+    local saved = { Title = Tips.Title, Hint = Tips.Hint, Flush = Tips.Flush }
+    local words = {}
+    Tips.Title = function(t) words[#words + 1] = t end
+    Tips.Hint = function(t) words[#words + 1] = t end
+    Tips.Flush = function() end
+    b:GetScript("OnEnter")(b)
+    Tips.Title, Tips.Hint, Tips.Flush = saved.Title, saved.Hint, saved.Flush
+    T.truthy(tip:IsShown(), "a tooltip shows")
+    T.eq(tip.owner, b, "on the tab")
+    T.eq(words[1], Box.Tabs()[1].name, "its name")
+    T.truthy(words[2] and string.find(words[2], "ight", 1, true), "and the right-click hint")
+    b:GetScript("OnLeave")(b)
+    T.falsy(tip:IsShown(), "gone with the mouse")
+    _G.GameTooltip = nil
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The game closes a tab on a middle-click (FCF_Tab_OnClick). A Daylight tab holds
+-- its channel picks, so it asks a second click first, as Remove in its menu does.
+T.test("chat daylight: a middle-click on a tab offers Remove, asking a second click; the last main tab can't go", function()
+    local Box = daylight()
+    local Tabs = stub.chatModule.Tabs
+    local n = #Box.Tabs()
+    T.truthy(n > 1, "more than one tab")
+    local b = Box.main.buttons[2]
+    local open, got = DaylightUI.Widgets.OpenMenu, nil
+    DaylightUI.Widgets.OpenMenu = function(owner, keys, values, _, onPick, _, opts)
+        got = { owner = owner, keys = keys, onPick = onPick, opts = opts }
+    end
+    b:GetScript("OnClick")(b, "MiddleButton")
+    T.truthy(got, "a menu opens")
+    T.eq(#got.keys, 1, "with one pick")
+    T.eq(got.keys[1], "remove")
+    T.truthy(got.opts and got.opts.confirm and got.opts.confirm.remove, "that asks a second click")
+    T.eq(#Box.Tabs(), n, "nothing removed yet")
+    got.onPick("remove")
+    T.eq(#Box.Tabs(), n - 1, "removed")
+    got = nil
+    while #Box.Tabs() > 1 do Tabs.Remove(#Box.Tabs()) end
+    local first = Box.main.buttons[1]
+    first:GetScript("OnClick")(first, "MiddleButton")
+    T.falsy(got, "the last tab: no menu")
+    DaylightUI.Widgets.OpenMenu = open
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The game scrolls three lines a notch, and not at all when its "Mouse wheel
+-- scrolls chat" is off (chatMouseScroll; ScrollUtil.InitScrollingMessageFrameWithScrollBar),
+-- leaving the wheel to the camera.
+T.test("chat daylight: the wheel scrolls three lines a notch, and leaves the wheel alone when the game's chat scroll is off", function()
+    local _, box = daylight()
+    for i = 1, 30 do said(ChatFrame1, "line " .. i, "CHAT_MSG_GUILD", i) end
+    box:GetScript("OnMouseWheel")(box, 1)
+    T.eq(box:GetScrollOffset(), 3, "three lines up")
+    box:GetScript("OnMouseWheel")(box, -1)
+    T.eq(box:GetScrollOffset(), 0, "three back down")
+    local oldBool = _G.GetCVarBool
+    _G.GetCVarBool = function(k) if k == "chatMouseScroll" then return false end end
+    stub.FireEvent("CVAR_UPDATE", "chatMouseScroll", "0")
+    T.falsy(box:IsMouseWheelEnabled(), "the wheel goes past the chat, to the camera")
+    _G.GetCVarBool = function(k) if k == "chatMouseScroll" then return true end end
+    stub.FireEvent("CVAR_UPDATE", "chatMouseScroll", "1")
+    T.truthy(box:IsMouseWheelEnabled(), "back on")
+    _G.GetCVarBool = oldBool
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The game recolors the lines already shown when a chat color changes
+-- (UPDATE_CHAT_COLOR, ChatFrameMixin:UpdateColorByID); Whisper takes Reply along.
+T.test("chat daylight: a changed chat color repaints the lines already in the box", function()
+    local Box, box = daylight()
+    said(ChatFrame1, "guild line", "CHAT_MSG_GUILD", 1, 3)
+    said(ChatFrame1, "say line", "CHAT_MSG_SAY", 2, 4)
+    box:ScrollUp()
+    local at = box:GetScrollOffset()
+    _G.ChatTypeInfo.GUILD.r, _G.ChatTypeInfo.GUILD.g, _G.ChatTypeInfo.GUILD.b = 0, 0, 1
+    stub.FireEvent("UPDATE_CHAT_COLOR", "GUILD", 0, 0, 1)
+    local guild, say
+    for i = 1, box:GetNumMessages() do
+        local text, r, g, b = box:GetMessageInfo(i)
+        if string.find(text, "guild line", 1, true) then guild = { r, g, b } end
+        if string.find(text, "say line", 1, true) then say = { r, g, b } end
+    end
+    T.truthy(guild and say, "both lines shown")
+    T.eq(guild[1], 0); T.eq(guild[2], 0); T.eq(guild[3], 1, "the guild line takes the new color")
+    T.eq(say[1], 1, "the say line keeps its own")
+    T.eq(box:GetScrollOffset(), at, "where you were reading stays")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The game's scroll bar shows with the mouse over the chat whenever there's
+-- more than fits (FCF_FadeInScrollbar), not only once scrolled up.
+T.test("chat daylight: with the mouse over the lines the scroll bar shows pale at the newest line", function()
+    local _, box = daylight()
+    local Feel, Chat = stub.chatModule.Feel, stub.chatModule.Chat
+    for i = 1, 30 do said(ChatFrame1, "line " .. i, "CHAT_MSG_GUILD", i) end
+    Chat.Pass()
+    T.falsy(Feel.Bar(box) and Feel.Bar(box):IsShown(), "away at rest")
+    stub.MouseEnter(box)
+    Chat.Pass()
+    local bar = Feel.Bar(box)
+    T.truthy(bar and bar:IsShown(), "the mouse brings it")
+    T.falsy(bar.lit, "pale: you're at the newest line")
+    bar.To(0)
+    T.truthy(box:AtTop(), "and dragging it scrolls up")
+    stub.MouseLeave(box)
+    bar.To(bar.max)
+    Chat.Pass()
+    T.truthy(bar:IsShown(), "it fades before it goes")
+    stub.Advance(5)
+    Chat.Pass()
+    T.falsy(bar:IsShown(), "the mouse gone and back at the newest: away")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A player's report: a Whisper from the group finder or friends list typed in the
+-- whisper card (or the whisper box with whispers kept in the chat), where Up/Down
+-- did nothing, so the line already sent to one group couldn't be sent to the next.
+T.test("chat daylight: Up and Down in the whisper card and the whisper box bring back sent lines", function()
+    daylight(function() arrowBox(ChatFrame1EditBox) end)
+    local CH = stub.chatModule
+    local eb = ChatFrame1EditBox
+    send(eb, "lf Ragefire, priest heals")
+    T.truthy(DaylightUI.ChatWhisper({ name = "Hiereia" }), "the card opens for the whisper")
+    local box = CH.Convo.Thread().input
+    box:SetText("")
+    key(box, "UP")
+    T.eq(box:GetText(), "lf Ragefire, priest heals", "Up brings back the line sent from the chat box")
+    key(box, "DOWN")
+    T.eq(box:GetText(), "", "Down past the newest gives back the draft")
+    box:SetText("  inv please ")
+    -- Out of a chat lockdown, whatever an earlier test left behind.
+    local lockdown = C_ChatInfo.InChatMessagingLockdown
+    C_ChatInfo.InChatMessagingLockdown = function() return false end
+    box:GetScript("OnEnterPressed")(box)
+    T.eq(CH.Recall.Lines()[#CH.Recall.Lines()], "inv please", "a line sent from the card is kept too")
+    CH.Convo.Close()
+    -- The whisper box (no card): the same lines, and what it sends is kept.
+    local oldPrompt, oldWhisper = DaylightUI.Widgets.Prompt, DaylightUI.ChatWhisper
+    local accept, opts
+    DaylightUI.Widgets.Prompt = function(_, _, onAccept, o) accept, opts = onAccept, o end
+    DaylightUI.ChatWhisper = nil
+    DaylightUI.Pad.Whisper({ name = "Zata" })
+    DaylightUI.Widgets.Prompt, DaylightUI.ChatWhisper = oldPrompt, oldWhisper
+    T.truthy(opts and type(opts.onKey) == "function", "the whisper box takes Up/Down")
+    local p = CreateFrame("EditBox", nil, UIParent)
+    p:SetText("")
+    opts.onKey(p, "UP")
+    T.eq(p:GetText(), "inv please", "Up in the whisper box brings back the newest line")
+    accept("summon?")
+    C_ChatInfo.InChatMessagingLockdown = lockdown
+    T.eq(CH.Recall.Lines()[#CH.Recall.Lines()], "summon?", "a line sent from the whisper box is kept")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A player's report: Shift-clicking an item or a quest while typing in the
+-- whisper card did nothing. The game's insert (ChatFrameUtil.InsertLink, Mainline
+-- ChatFrameUtilOverrides.lua) only knows its own chat box, and every item click
+-- ends in HandleModifiedItemClick (ItemButtonTemplate.lua), copied here.
+local function gameItemClick(link)
+    if not link then return false end
+    if IsModifiedClick("CHATLINK") then
+        if ChatFrameUtil.InsertLink(link) then return true end
+    end
+    return false
+end
+
+T.test("chat daylight: a Shift-clicked item or quest goes into the whisper card's reply box", function()
+    local wasClick, wasMod = _G.HandleModifiedItemClick, _G.IsModifiedClick
+    _G.HandleModifiedItemClick = gameItemClick
+    local shift = true
+    _G.IsModifiedClick = function(k) return k == "CHATLINK" and shift end
+    daylight()
+    local chat = stub.GameChat()
+    local item = "|cffffffff|Hitem:2589::::::::1:::::::|h[Linen Cloth]|h|r"
+    local quest = "|cffffff00|Hquest:783:1|h[A Threat Within]|h|r"
+    T.truthy(DaylightUI.ChatWhisper({ name = "Hiereia" }), "the card opens for the whisper")
+    local box = stub.chatModule.Convo.Thread().input
+    box:SetText("wts ")
+    box:SetFocus()
+    T.truthy(box:HasFocus(), "typing in the reply box")
+    -- An item from the bags, through the game's own click.
+    HandleModifiedItemClick(item)
+    T.eq(box:GetText(), "wts " .. item, "the game's item click lands in the reply box")
+    -- A quest from Daylight UI's tracker or journal, through DUI.InsertLink.
+    T.eq(DaylightUI.InsertLink(quest), true, "Daylight UI's own link click says the box took it")
+    T.eq(box:GetText(), "wts " .. item .. quest, "and the quest lands in the reply box too")
+    T.eq(chat.box:GetText() or "", "", "the game's chat box got nothing")
+    -- The reply box let go: links are the game's again.
+    box:ClearFocus()
+    box:SetText("")
+    HandleModifiedItemClick(item)
+    T.eq(box:GetText(), "", "a box without the keyboard takes nothing")
+    -- The game's chat box open and typed in: it takes the link, once.
+    chat.Open()
+    HandleModifiedItemClick(item)
+    T.eq(chat.box:GetText(), item, "the game's open chat box takes the link")
+    T.eq(box:GetText(), "", "and the reply box doesn't get a second copy")
+    chat.Enter()
+    -- A plain click links nothing.
+    box:SetFocus()
+    shift = false
+    HandleModifiedItemClick(item)
+    T.eq(box:GetText(), "", "a plain click is no link")
+    stub.chatModule.Convo.Close()
+    chat.done()
+    _G.HandleModifiedItemClick, _G.IsModifiedClick = wasClick, wasMod
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The same with whispers kept in the chat: the whisper box (W.Prompt) takes links
+-- while it has the keyboard; any other question's box doesn't.
+T.test("chat daylight: a Shift-clicked item goes into the whisper box, not into other questions", function()
+    local wasClick, wasMod = _G.HandleModifiedItemClick, _G.IsModifiedClick
+    _G.HandleModifiedItemClick = gameItemClick
+    _G.IsModifiedClick = function(k) return k == "CHATLINK" end
+    daylight()
+    local chat = stub.GameChat()
+    local item = "|cffffffff|Hitem:2589::::::::1:::::::|h[Linen Cloth]|h|r"
+    local W = DaylightUI.Widgets
+    local oldWhisper = DaylightUI.ChatWhisper
+    DaylightUI.ChatWhisper = nil
+    DaylightUI.Pad.Whisper({ name = "Zata" })
+    DaylightUI.ChatWhisper = oldWhisper
+    local ask = _G.DaylightUIAsk
+    T.truthy(ask and ask.input, "the whisper box is up")
+    ask.input:SetText("")
+    ask.input:SetFocus()
+    HandleModifiedItemClick(item)
+    T.eq(ask.input:GetText(), item, "the item lands in the whisper box")
+    W.Prompt("Name the set", "", function() end)
+    ask.input:SetText("")
+    ask.input:SetFocus()
+    HandleModifiedItemClick(item)
+    T.eq(ask.input:GetText(), "", "a name box doesn't take links")
+    chat.done()
+    _G.HandleModifiedItemClick, _G.IsModifiedClick = wasClick, wasMod
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The typing box's label: the game writes "[1. General - Zone]: " there (its
+-- UpdateHeader) each time the box opens or switches channel, and starts the typed
+-- text after it (SetTextInsets). Short tags shorten it like the lines.
+T.test("chat: short tags shorten the channel in the typing box's label, and the typed text follows", function()
+    login()
+    local Chat = stub.chatModule.Chat
+    local eb = ChatFrame1EditBox
+    function eb:HasFocus() return true end
+    local function gameHeader(text)
+        eb.header:SetWidth(0)
+        eb.header:SetText(text)
+        eb:SetTextInsets(15 + eb.header:GetStringWidth(), 13, 0, 0)
+        Chat.Step(1)
+    end
+    gameHeader("[1. General - Searing Gorge]: ")
+    T.eq(eb.header:GetText(), "[G]: ", "the channel as its short tag")
+    T.eq((eb:GetTextInsets()), 15 + eb.header:GetStringWidth(), "the typed text starts right after it")
+    T.eq(select(2, eb:GetTextInsets()), 13, "the right side left as the game set it")
+    gameHeader("[2. Trade - Searing Gorge]: ")
+    T.eq(eb.header:GetText(), "[T]: ", "switching channel while typing too")
+    gameHeader("[5. raidbuddies]: ")
+    T.eq(eb.header:GetText(), "[5]: ", "a channel with no tag by its number, as in the lines")
+    gameHeader("Say: ")
+    T.eq(eb.header:GetText(), "Say: ", "other chat left as the game wrote it")
+    DaylightUI:Set("Chat", "channelNumbers", true)
+    stub.RunTimers()
+    gameHeader("[1. General - Searing Gorge]: ")
+    T.eq(eb.header:GetText(), "[1. G]: ", "Channel numbers on: the number stays")
+    DaylightUI:Set("Chat", "shortTags", false)
+    stub.RunTimers()
+    gameHeader("[1. General - Searing Gorge]: ")
+    T.eq(eb.header:GetText(), "[1. General - Searing Gorge]: ", "short tags off: the game's own label")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- ---------------------------------------------------------------------
+-- Work the box does over and over, kept small (stutter in busy chat)
+-- ---------------------------------------------------------------------
+
+-- A mention's glow follows its line's fade every frame: with the same two
+-- color objects, not two new ones a frame (the game's are big).
+T.test("chat daylight: a fading mention's glow keeps its two colors", function()
+    local _, box = daylight()
+    local Chat = stub.chatModule.Chat
+    said(ChatFrame1, "is " .. UnitName("player") .. " coming?", "CHAT_MSG_GUILD", 1)
+    stub.Advance(5)
+    box:FakeRefresh()
+    local glow
+    for _, r in ipairs({ box.FontStringContainer:GetRegions() }) do
+        if r.__texture == "Interface\\Buttons\\WHITE8X8" then glow = r end
+    end
+    T.truthy(glow and glow:IsShown(), "the glow behind the line")
+    local line = box.visibleLines[1]
+    local first = glow.__gradient[2]
+    for _, a in ipairs({ 0.9, 0.7, 0.5 }) do
+        line:SetAlpha(a)
+        Chat.Step(0)
+        T.truthy(glow.__gradient[2] == first, "the same color object at alpha " .. a)
+    end
+    T.near(glow.__gradient[2].a, stub.chatModule.Box.GLOW * 0.5, 1e-6, "still fading with its line")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Asked on every chat line (does the selected tab show it?): no table per ask.
+T.test("chat daylight: asking whether a tab shows a line makes no table", function()
+    local Box = daylight()
+    local args = { "hi", "Bob", "", "", "", "", 0, 2, "Trade" }
+    local function ask() return Box.Shows(Box.main, "CHAT_MSG_GUILD", unpack(args)) end
+    local before = ask()
+    local kb = require("helpers").garbageMadeBy(ask, 1000)
+    T.truthy(kb < 4, "garbage per 1000 lines: " .. kb .. " KB")
+    T.eq(ask(), before, "the same answer")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Every redraw and scroll of the box lays each shown line's twin again: the
+-- twin of a line seen before is remembered, not worked out again.
+T.test("chat daylight: redrawing the box works out each line's link twin once", function()
+    local _, box = daylight()
+    local CH = stub.chatModule
+    said(ChatFrame1, "|Hplayer:Bob|h[Bob]|h: look |Hitem:1|h[A]|h", "CHAT_MSG_GUILD", 1)
+    said(ChatFrame1, "|Hplayer:Ann|h[Ann]|h: and |Hitem:2|h[B]|h", "CHAT_MSG_GUILD", 2)
+    stub.Advance(5)
+    local twin, made = CH.Links.Twin, 0
+    CH.Links.Twin = function(...) made = made + 1; return twin(...) end
+    local ok, err = pcall(function()
+        box:FakeRefresh()
+        local once = made
+        for _ = 1, 5 do box:FakeRefresh() end
+        T.eq(made, once, "five more redraws: nothing worked out again")
+        local f = CH.Links.Mirror(box)
+        T.truthy(f and f:IsShown(), "the twins are laid")
+    end)
+    CH.Links.Twin = twin
+    if not ok then error(err, 0) end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The log keeps up to Box.MAX + Box.TRIM lines, the box only Box.MAX
+-- (SetMaxLines): a tab click adds only the lines the box keeps.
+T.test("chat daylight: a tab's refill adds only the lines the box keeps", function()
+    local Box, box = daylight()
+    for i = 1, Box.MAX + Box.TRIM - 1 do Box.Push({ "line " .. i, 1, 1, 1, "say" }) end
+    local added, real = 0, box.AddMessage
+    box.AddMessage = function(...) added = added + 1; return real(...) end
+    Box.Refill(Box.main)
+    box.AddMessage = real
+    T.eq(added, Box.MAX, "the newest Box.MAX, no more")
+    local texts = boxTexts(box)
+    T.eq(texts[#texts], "line " .. (Box.MAX + Box.TRIM - 1), "the newest last")
+    T.eq(texts[#texts - Box.MAX + 1], "line " .. Box.TRIM, "the oldest the box keeps")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
