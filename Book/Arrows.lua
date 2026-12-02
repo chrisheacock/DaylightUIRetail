@@ -16,10 +16,10 @@ local ns = DUI.Book
 local Arrows = {}
 ns.Arrows = Arrows
 
-Arrows.WIDTH = 3
+Arrows.WIDTH = 2
 Arrows.HEAD = 10
 Arrows.GAP = 3        -- room between a tile's edge and the line
-Arrows.OFF = { 0.17, 0.165, 0.185 }
+Arrows.OFF = { 0.38, 0.36, 0.32 }   -- soft warm idle connectors (Blizzard-like weight)
 Arrows.LIT = { 0.95, 0.76, 0.31 }       -- source talent is maxed (gold)
 Arrows.STAGED = { 0.39, 0.82, 0.48 }    -- maxed but not applied yet (green)
 Arrows.CHEVRON = DUI.MEDIA .. "ui-chevron.png"   -- points down

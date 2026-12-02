@@ -116,15 +116,18 @@ T.test("talents: Midnight class and spec boards split on the largest X gap", fun
     }
     local ok, err = pcall(function()
         local d = DUI.Book.TalentData.Read()
-        T.eq(#d.trees, 3, "class, spec, hero")
+        T.eq(#d.trees, 3, "class, hero, spec")
         T.eq(d.trees[1].kind, "class")
         T.eq(#d.trees[1].nodes, 4)
-        T.eq(d.trees[2].kind, "spec")
-        T.eq(d.trees[2].name, "Fury")
-        T.eq(#d.trees[2].nodes, 4)
-        T.eq(d.trees[3].kind, "hero")
-        T.eq(d.trees[3].name, "Slayer")
-        T.eq(#d.trees[3].nodes, 2)
+        T.eq(d.trees[2].kind, "hero")
+        T.eq(d.trees[2].name, "Slayer")
+        T.eq(#d.trees[2].nodes, 2)
+        T.eq(d.trees[3].kind, "spec")
+        T.eq(d.trees[3].name, "Fury")
+        T.eq(#d.trees[3].nodes, 4)
+        local widths = DUI.Book.Talents.ColumnWidths(d.trees, 900)
+        T.eq(#widths, 3)
+        T.truthy(widths[2] < widths[1] and widths[2] < widths[3], "hero column is narrower")
         T.eq(DUI.Book.TalentData.ClassSpecCut({ 0, 1000, 2000, 3000, 10000, 11000, 12000, 13000 }) > 3000, true)
     end)
     _G.C_Traits, _G.C_ClassTalents, _G.C_Spell = nil, nil, nil
@@ -132,12 +135,65 @@ T.test("talents: Midnight class and spec boards split on the largest X gap", fun
     if not ok then error(err, 0) end
 end)
 
-T.test("version: Retail fork is 0.2.4 after the talents rework", function()
+T.test("version: Retail fork is 0.2.5 after the Midnight layout match", function()
     local DUI = stub.Load()
-    T.eq(DUI.Notes.Latest(), "0.2.4")
+    T.eq(DUI.Notes.Latest(), "0.2.5")
     local f = assert(io.open("DaylightUI.toc", "r"))
     local toc = f:read("*a"); f:close()
-    T.eq(string.match(toc, "## Version:%s*(%S+)"), "0.2.4")
+    T.eq(string.match(toc, "## Version:%s*(%S+)"), "0.2.5")
+end)
+
+T.test("talents: entry type drives square / circle / hex shapes", function()
+    local DUI = stub.Load()
+    _G.C_ClassTalents = { GetActiveConfigID = function() return 5 end }
+    _G.C_Spell = { GetSpellName = function(id) return "Talent " .. id end, GetSpellTexture = function() return 1, 1 end }
+    local nodes = {
+        { id = 1, x = 0, y = 0, entryType = 1 },   -- square
+        { id = 2, x = 1000, y = 0, entryType = 2 }, -- circle
+        { id = 3, x = 2000, y = 0, entryType = 0 }, -- hex
+        { id = 4, x = 10000, y = 0, entryType = 1 },
+        { id = 5, x = 11000, y = 0, entryType = 2 },
+        { id = 6, x = 12000, y = 0, entryType = 1 },
+        { id = 7, x = 13000, y = 0, entryType = 1 },
+    }
+    _G.C_Traits = {
+        GetConfigInfo = function() return { treeIDs = { 9 } } end,
+        GetStagedChanges = function() return {}, {}, {} end,
+        GetTreeNodes = function()
+            local ids = {}
+            for _, n in ipairs(nodes) do ids[#ids + 1] = n.id end
+            return ids
+        end,
+        GetNodeInfo = function(_, id)
+            for _, n in ipairs(nodes) do
+                if n.id == id then
+                    return { posX = n.x, posY = n.y, isVisible = true, entryIDs = { 100 + id },
+                        ranksPurchased = 0, maxRanks = 1, activeRank = 0, canPurchaseRank = true,
+                        meetsEdgeRequirements = true, visibleEdges = {}, conditionIDs = {}, groupIDs = {} }
+                end
+            end
+        end,
+        GetEntryInfo = function(_, entryID)
+            for _, n in ipairs(nodes) do
+                if 100 + n.id == entryID then return { definitionID = 1, type = n.entryType } end
+            end
+            return { definitionID = 1, type = 1 }
+        end,
+        GetDefinitionInfo = function() return { spellID = 1 } end,
+        GetTreeCurrencyInfo = function() return { { quantity = 2, traitCurrencyID = 1 } } end,
+    }
+    local ok, err = pcall(function()
+        local d = DUI.Book.TalentData.Read()
+        local by = d.byID
+        T.eq(by[1].shape, "square")
+        T.eq(by[2].shape, "circle")
+        T.eq(by[3].shape, "hex")
+        T.eq(#d.trees, 2, "class and spec with no hero subtree")
+        local widths = DUI.Book.Talents.ColumnWidths(d.trees, 900)
+        T.eq(widths[1], widths[2], "equal shares when neither board is a hero column")
+    end)
+    _G.C_Traits, _G.C_ClassTalents, _G.C_Spell = nil, nil, nil
+    if not ok then error(err, 0) end
 end)
 
 T.test("pet happiness: options stay hidden without the classic happiness API", function()
