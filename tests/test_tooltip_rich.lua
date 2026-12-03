@@ -370,17 +370,17 @@ T.test("rich tooltip: a player's card, banner first", function()
     local head = p.items[1]
     T.eq(head.kind, "header")
     local title = stub.Text(head.title)
-    T.truthy(title:find("^Aelindra ") and title:find("Moonvale"), "first and last name: " .. title)
-    T.truthy(title:find(DaylightUI.Win.Parts.Hex(DaylightUI.Style.INK.LABEL), 1, true), "the last name tan")
-    -- Every name style reaches the title; the part after the first name stays tan.
+    -- On Retail, UnitFullName's second return is the realm (stubbed as lastName),
+    -- never a surname. The banner shows the first name only unless Total RP 3
+    -- supplies a roleplay last name.
+    T.eq(title, "Aelindra", "first name only on Retail: " .. tostring(title))
     local P = stub.tooltip.RichPlayers
-    local tan = DaylightUI.Win.Parts.Hex(DaylightUI.Style.INK.LABEL)
     DaylightUI:Set("general", "lastNames.tooltip", "initialLast")
-    T.eq(P.Title("mouseover"), "A. Moonvale", "F. Last")
+    T.eq(P.Title("mouseover"), "Aelindra", "F. Last still first: no surname")
     DaylightUI:Set("general", "lastNames.tooltip", "firstInitial")
-    T.eq(P.Title("mouseover"), "Aelindra " .. tan .. "M.|r", "First L.")
+    T.eq(P.Title("mouseover"), "Aelindra", "First L. still first")
     DaylightUI:Set("general", "lastNames.tooltip", "last")
-    T.eq(P.Title("mouseover"), "Moonvale", "Last")
+    T.eq(P.Title("mouseover"), "Aelindra", "Last falls back to first")
     DaylightUI:Set("general", "lastNames.tooltip", "first")
     T.eq(P.Title("mouseover"), "Aelindra", "First")
     DaylightUI:Set("general", "lastNames.tooltip", "full")
@@ -2034,6 +2034,58 @@ T.test("rich tooltip: in a fight a world object is the pill too, so it never swa
     T.falsy(pill:IsShown(), "Shift: no pill")
     T.truthy(Panel.Get(GameTooltip):IsShown(), "the card")
     stub.shift = false
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Seen in game in a fight: hovering a mining node or a quest object, the pill
+-- came up as an empty box. The game shows a world tooltip a moment before it
+-- fills its lines, and the pill had copied the first line once, empty.
+T.test("rich tooltip: a world object's pill gets its name when the game fills the lines a moment later", function()
+    login("rich")
+    stub.EnterCombat()
+    GameTooltip_SetDefaultAnchor(GameTooltip, UIParent)
+    GameTooltip.__unit = nil
+    local data = { type = 4 }
+    for _, fn in ipairs(post.ALL or {}) do fn(GameTooltip, data) end
+    for _, fn in ipairs(post[4] or {}) do fn(GameTooltip, data) end
+    GameTooltip:Show()
+    update()
+    local pill = _G.DaylightUITooltipPill
+    T.truthy(pill and pill:IsShown(), "the pill is up already")
+    T.eq(stub.Text(pill.name) or "", "", "with no name yet")
+    -- The lines arrive: looked at again on the next tick, not every frame.
+    GameTooltip:AddLine("Ox Bones")
+    update()
+    T.eq(stub.Text(pill.name) or "", "", "not before the tick")
+    stub.Advance(0.2)
+    update()
+    T.eq(stub.Text(pill.name), "Ox Bones", "the name once the line is there")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The report it started from: a creature's pill with its level, health and bar
+-- but no name, because the name came back empty on the first fill.
+T.test("rich tooltip: a creature's pill gets its name when the unit's name arrives a moment later", function()
+    login("rich")
+    stub.EnterCombat()
+    stub.units.mouseover = { name = "", isPlayer = false, reaction = 2, level = 41,
+        classification = "elite", health = 87, maxHealth = 100 }
+    GameTooltip_SetDefaultAnchor(GameTooltip, UIParent)
+    GameTooltip.__unit = "mouseover"
+    local data = { type = Enum.TooltipDataType.Unit }
+    for _, fn in ipairs(post.ALL or {}) do fn(GameTooltip, data) end
+    for _, fn in ipairs(post[data.type] or {}) do fn(GameTooltip, data) end
+    GameTooltip:Show()
+    update()
+    local pill = _G.DaylightUITooltipPill
+    T.truthy(pill and pill:IsShown(), "the pill is up already")
+    T.truthy(pill.bar:IsShown(), "with its health")
+    T.eq(stub.Text(pill.name) or "", "", "with no name yet")
+    -- The unit's name loads.
+    stub.units.mouseover.name = "Krol'dok Brute"
+    stub.Advance(0.2)
+    update()
+    T.eq(stub.Text(pill.name), "Krol'dok Brute", "the name once the unit has it")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 

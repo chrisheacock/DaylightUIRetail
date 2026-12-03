@@ -1169,17 +1169,20 @@ function Movers.OptionsOf(key)
         elseif bar then o = { "ActionBars.barlayout", "bars." .. bar .. ".visible" } end
     end
     local Options = DUI.Options
-    if o and Options and Options.GetPage(o[1]) then return o[1], o[2] end
+    if o and Options and Options.GetPage(o[1]) then return o[1], o[2], o[3] end
 end
 
 -- Done placing it: unlock mode ends and the options window opens at the
 -- piece's settings.
 function Movers.OpenOptions(key)
-    local page, jump = Movers.OptionsOf(key)
+    local page, jump, also = Movers.OptionsOf(key)
     if not page then return end
     Movers.Lock()
     DUI.OptionsPanel.Show(page)
-    if jump then DUI.OptionsPanel.JumpTo({ jump }) end
+    -- also: the same row by "<scope>:<key>" (a plugin's row on another module's
+    -- page), tried first: there a bare key could be that module's own setting.
+    if also then DUI.OptionsPanel.JumpTo({ also, jump })
+    elseif jump then DUI.OptionsPanel.JumpTo({ jump }) end
 end
 
 Movers.EDITOR_BUTTON = 56 -- width of each nudge button and X/Y box
@@ -1991,8 +1994,8 @@ local function showShade(on)
         shade.re = shade:CreateTexture(nil, "BORDER")
     end
     local c, b = DUI.Style.BACKGROUND, DUI.Style.BAND
-    for _, side in ipairs({ shade.l, shade.r }) do side:SetColorTexture(c[1], c[2], c[3], Movers.SHADE_ALPHA) end
-    for _, edge in ipairs({ shade.le, shade.re }) do edge:SetColorTexture(b[1], b[2], b[3], 0.9) end
+    for _, side in ipairs({ shade.l, shade.r }) do DUI.Palette.Paint(side, "SetColorTexture", c, Movers.SHADE_ALPHA) end
+    for _, edge in ipairs({ shade.le, shade.re }) do DUI.Palette.Paint(edge, "SetColorTexture", b, 0.9) end
     layoutShade()
     shade:Show()
 end

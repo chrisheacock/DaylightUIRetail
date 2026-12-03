@@ -11,7 +11,7 @@
 ## Notes-deDE: Komfort: kleine Helfer für Beute, Quests, Lehrer und mehr.
 ## Author: Daylight
 ## Category: DaylightUI
-## Version: 0.2.5
+## Version: 0.2.6
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## Dependencies: DaylightUI
 
@@ -37,6 +37,7 @@ LevelUp.lua
 ZoneTitle.lua
 RepBanner.lua
 Campfire.lua
+LastLight.lua
 Fishing.lua
 CursorRing.lua
 Options.lua

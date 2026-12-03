@@ -70,10 +70,10 @@ T.test("mogul contract: DB.Character(key).ledger is the mailbox ledger, in the s
     _G.GetRealmName = nil
 end)
 
--- Mogul keys a character "First Last-Realm" as DaylightUI does, so a character
--- with a last name finds its own ledger by that key. A key DaylightUI has no
--- entry for is nil: asking never makes an empty entry for someone it hasn't seen.
-T.test("mogul contract: DB.Character(\"First Last-Realm\").ledger is this character's", function()
+-- On Retail, CharKey stays Name-Realm even when UnitFullName's second return is
+-- set (the stub's lastName). Forever-shaped "First Last-Realm" saved variables
+-- are folded into that key by AdoptOldKeys; a key DaylightUI has never seen is nil.
+T.test("mogul contract: DB.Character Name-Realm ledger; Forever-shaped keys fold in", function()
     local world = MW.world({ money = 100000, letters = {} })
     stub.Load({ before = function()
         world()
@@ -81,8 +81,14 @@ T.test("mogul contract: DB.Character(\"First Last-Realm\").ledger is this charac
         stub.units = stub.units or {}
         stub.units.player = { name = "Tester", lastName = "Hill", isPlayer = true, guid = "Player-1-0000HILL" }
     end })
-    local key = UnitName("player") .. " Hill-Forever"
-    T.eq(DaylightUI.DB.CharKey(), key, "the key is First Last-Realm")
+    local key = UnitName("player") .. "-Forever"
+    T.eq(DaylightUI.DB.CharKey(), key, "the key is Name-Realm on Retail")
+    -- A leftover Forever-shaped entry is adopted into this character's key.
+    DaylightUI.DB.Root().characters["Tester Hill-Forever"] = { ledger = { since = 1, days = {}, items = {}, recent = {}, ids = {} }, mailName = "Tester" }
+    DaylightUI.DB.fullKey, DaylightUI.DB.fullKeyOf = nil, nil
+    DaylightUI.DB.loggedIn = true
+    DaylightUI.DB.AdoptOldKeys()
+    T.isnil(DaylightUI.DB.Root().characters["Tester Hill-Forever"], "Forever-shaped key folded away")
     MW.OpenAH()
     MW.BuyCommodity({ name = "Heavy Leather", itemID = 4234, count = 20, unit = 1000 })
     for _ = 1, 30 do MW.Settle(); stub.RunTimers() end
