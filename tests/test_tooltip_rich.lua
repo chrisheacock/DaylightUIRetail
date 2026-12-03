@@ -370,17 +370,17 @@ T.test("rich tooltip: a player's card, banner first", function()
     local head = p.items[1]
     T.eq(head.kind, "header")
     local title = stub.Text(head.title)
-    T.truthy(title:find("^Aelindra ") and title:find("Moonvale"), "first and last name: " .. title)
-    T.truthy(title:find(DaylightUI.Win.Parts.Hex(DaylightUI.Style.INK.LABEL), 1, true), "the last name tan")
-    -- Every name style reaches the title; the part after the first name stays tan.
+    -- On Retail, UnitFullName's second return is the realm (stubbed as lastName),
+    -- never a surname. The banner shows the first name only unless Total RP 3
+    -- supplies a roleplay last name.
+    T.eq(title, "Aelindra", "first name only on Retail: " .. tostring(title))
     local P = stub.tooltip.RichPlayers
-    local tan = DaylightUI.Win.Parts.Hex(DaylightUI.Style.INK.LABEL)
     DaylightUI:Set("general", "lastNames.tooltip", "initialLast")
-    T.eq(P.Title("mouseover"), "A. Moonvale", "F. Last")
+    T.eq(P.Title("mouseover"), "Aelindra", "F. Last still first: no surname")
     DaylightUI:Set("general", "lastNames.tooltip", "firstInitial")
-    T.eq(P.Title("mouseover"), "Aelindra " .. tan .. "M.|r", "First L.")
+    T.eq(P.Title("mouseover"), "Aelindra", "First L. still first")
     DaylightUI:Set("general", "lastNames.tooltip", "last")
-    T.eq(P.Title("mouseover"), "Moonvale", "Last")
+    T.eq(P.Title("mouseover"), "Aelindra", "Last falls back to first")
     DaylightUI:Set("general", "lastNames.tooltip", "first")
     T.eq(P.Title("mouseover"), "Aelindra", "First")
     DaylightUI:Set("general", "lastNames.tooltip", "full")
