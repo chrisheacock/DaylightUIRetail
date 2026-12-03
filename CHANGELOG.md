@@ -1,3 +1,14 @@
+# DaylightUI 0.2.6
+
+Folds upstream Daylight UI 2.6 into the Retail fork while Forever and Classic still never load it.
+
+## New
+- Upstream: Daylight guild window, Last light death scene, plugin skin switches and quest title marks, saved-bank keybind, meter click-through, and the rest of 2.6 from dayightt/DaylightUI
+- Retail: Keeps the 0.x version line, Midnight Class|Hero|Spec talents layout, bags secure use/hand-over, and Forever-only paths gated off
+
+## Fixed
+- Upstream: Combat and professions craft stutter, loot rolls, CDM ranks/auras, meter breakdown, personal display, tooltip fight pill/buff frames, AH sell/Shift stack, right-click fishing, translations, little touches
+
 # DaylightUI 0.2.5
 
 Retail talents match Blizzard's Class | Hero | Spec layout with node shapes and under-node ranks.

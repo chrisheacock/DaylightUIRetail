@@ -1888,6 +1888,16 @@ function stub.MessageFrame(f)
         while #self.lines > self.maxLines do table.remove(self.lines, 1) end
         if self.scrollOffset ~= 0 then self:ScrollUp() end
     end
+    -- The mixin's BackFillMessage: an older line goes in at the top, the view
+    -- stays where it is. That a full frame takes no more is a guess (its
+    -- CircularBuffer's PushBack wasn't read).
+    function f:BackFillMessage(msg, r, g, b, ...)
+        if #self.lines >= self.maxLines then return end
+        local n = select("#", ...)
+        local extra = n > 0 and { ... } or nil
+        if extra then extra.n = n end
+        table.insert(self.lines, 1, { msg, r, g, b, timestamp = GetTime(), extra = extra })
+    end
     -- The predicate gets each entry unpacked like the mixin's UnpackageEntry:
     -- message, r, g, b, then whatever else AddMessage was given.
     function f:RemoveMessagesByPredicate(pred)
@@ -2171,6 +2181,13 @@ _G.InCombatLockdown = function() return stub.combat end
 _G.IsShiftKeyDown = function() return stub.shift == true end
 _G.IsControlKeyDown = function() return stub.ctrl == true end
 _G.IsAltKeyDown = function() return stub.alt == true end
+-- The game's default modified clicks (Bindings.xml): CHATLINK is Shift, DRESSUP is
+-- Ctrl, as a player who never changed them has.
+_G.IsModifiedClick = _G.IsModifiedClick or function(action)
+    if action == "CHATLINK" then return stub.shift == true end
+    if action == "DRESSUP" then return stub.ctrl == true end
+    return false
+end
 -- What the cursor holds: stub.cursor = { "spell", id } or nil.
 _G.GetCursorInfo = function() local c = stub.cursor; if c then return c[1], c[2] end end
 _G.ClearCursor = function() stub.cursor = nil end
@@ -3775,6 +3792,11 @@ _G.UnitIsGhost = function(u)
     needUnit(u, "UnitIsGhost", "local result = UnitIsGhost(unit)")
     local x = U(u); if x then return x.ghost == true end return false
 end
+-- A hunter's Feign Death: alive, lying down (stub.units.player.feign).
+_G.UnitIsFeignDeath = function(u)
+    needUnit(u, "UnitIsFeignDeath", "local result = UnitIsFeignDeath(unit)")
+    local x = U(u); if x then return x.feign == true end return false
+end
 _G.UnitIsConnected = function(u)
     needUnit(u, "UnitIsConnected", "local isConnected = UnitIsConnected(unit)")
     local x = U(u); if x and x.offline ~= nil then return not x.offline end return true
@@ -4962,7 +4984,7 @@ function stub.WrapSecrets()
     end
 end
 
-stub.CORE_FILES = { "Locales/Locales.lua", "Locales/ruRU.lua", "Locales/zhCN.lua", "Locales/koKR.lua", "Locales/frFR.lua", "Locales/esES.lua", "Locales/deDE.lua", "Client.lua", "Core.lua", "DB.lua", "Pixel.lua", "Style.lua", "Tips.lua", "GameFonts.lua", "DamageText.lua", "Motion.lua", "Sound.lua", "Pad.lua", "Media.lua", "Health.lua", "Weapons.lua", "Threat.lua", "Interrupt.lua", "Dodges.lua", "Spots.lua", "Dots.lua", "DotsDraw.lua", "PrivateAuras.lua", "Taint.lua", "Watchdog.lua", "BugReport.lua", "PlateReport.lua", "WorldWatch.lua", "Gradients.lua", "BarFx.lua", "BarFxStyles.lua", "BarFxSoft.lua", "BarFxDaybreak.lua", "Movers.lua", "Fade.lua", "FadeUpgrade.lua", "EditMode.lua", "EditModeBase.lua", "GameMovers.lua", "PTRButton.lua", "QuestieAside.lua", "PrettyAside.lua", "OpenMap.lua", "CombatText/Kinds.lua", "CombatText/Lines.lua", "CombatText/Feed.lua", "CombatText/Page.lua", "Options/Registry.lua", "Options/Theme.lua",
+stub.CORE_FILES = { "Locales/Locales.lua", "Locales/ruRU.lua", "Locales/zhCN.lua", "Locales/koKR.lua", "Locales/frFR.lua", "Locales/esES.lua", "Locales/deDE.lua", "Client.lua", "Core.lua", "DB.lua", "Pixel.lua", "Style.lua", "Palette.lua", "Tips.lua", "GameFonts.lua", "DamageText.lua", "Motion.lua", "Sound.lua", "Pad.lua", "Media.lua", "Health.lua", "Weapons.lua", "Threat.lua", "Interrupt.lua", "Dodges.lua", "Spots.lua", "Dots.lua", "DotsDraw.lua", "PrivateAuras.lua", "Taint.lua", "Watchdog.lua", "BugReport.lua", "PlateReport.lua", "WorldWatch.lua", "Gradients.lua", "BarFx.lua", "BarFxStyles.lua", "BarFxSoft.lua", "BarFxDaybreak.lua", "Movers.lua", "Fade.lua", "FadeUpgrade.lua", "EditMode.lua", "EditModeBase.lua", "GameMovers.lua", "PTRButton.lua", "QuestieAside.lua", "PrettyAside.lua", "OpenMap.lua", "CombatText/Kinds.lua", "CombatText/Lines.lua", "CombatText/Feed.lua", "CombatText/Page.lua", "Options/Registry.lua", "Options/Theme.lua",
                     "Options/Widgets.lua", "Options/SampleStrip.lua", "Options/Nav.lua", "Options/Results.lua", "Options/Panel.lua", "GameMenu.lua", "Installer.lua", "InstallerDraft.lua", "InstallerPages.lua", "InstallerCards.lua", "InstallerScreen.lua", "InstallerUI.lua", "InstallerChrome.lua", "InstallerSteps.lua", "InstallerPlugins.lua", "InstallerLooks.lua", "InstallerDuel.lua", "Welcome.lua", "Clashes.lua", "Profiles.lua", "Alts.lua", "Plugins.lua", "API.lua", "Donators.lua", "PatchNotes.lua", "PatchNotesUI.lua", "TestBox.lua", "Windows/Feel.lua", "Windows/Frame.lua", "Windows/Room.lua", "Windows/Follow.lua", "Windows/Swap.lua", "Windows/Parts.lua", "Windows/Keys.lua", "Windows/Cast.lua", "Tour.lua" }
 stub.BUFFS_FILES = { "Core.lua", "Categories.lua", "Data.lua", "Classify.lua", "Auras.lua", "Spells.lua", "Layout.lua",
                      "Scan.lua", "Preview.lua", "Widgets.lua", "Bar.lua", "Feel.lua", "DebuffBar.lua", "Private.lua", "PreviewBar.lua", "ReminderData.lua", "ReminderRow.lua", "Reminder.lua", "ReminderSelf.lua", "ReminderItems.lua", "ReminderPicker.lua", "EdgeEditor.lua", "Commands.lua",
@@ -4980,6 +5002,7 @@ stub.CRAFT_FILES = { "Defaults.lua", "SkillUps.lua", "Data.lua", "Profit.lua", "
 stub.LFG_FILES = { "Defaults.lua", "Data.lua", "Rows.lua", "Browse.lua", "Listing.lua", "Who.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.MAIL_FILES = { "Defaults.lua", "Ledger.lua", "Inbox.lua", "Send.lua", "LedgerPage.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.SOCIAL_FILES = { "Defaults.lua", "Data.lua", "Detail.lua", "Friends.lua", "Allies.lua", "Requests.lua", "Raid.lua", "Window.lua", "Options.lua", "Module.lua" }
+stub.GUILD_FILES = { "Defaults.lua", "Data.lua", "Window.lua", "Clubs.lua", "Menus.lua", "Card.lua", "Roster.lua", "Chat.lua", "Info.lua", "News.lua", "Options.lua", "Module.lua" }
 stub.LEGACY_FILES = { "Defaults.lua", "Data.lua", "Progress.lua", "Challenges.lua", "Trees.lua", "Window.lua", "Options.lua", "Module.lua" }
 stub.PROCS_FILES = { "Defaults.lua", "Data.lua", "Alerts.lua", "Flares.lua", "Engine.lua", "Game.lua", "Sample.lua", "Options.lua", "Module.lua" }
 stub.MODULE_DIR = "DaylightUI_UnitFrames/"
@@ -5049,6 +5072,8 @@ function stub.Load(opts)
     stub.mail = DUI.Mail
     loadFiles("Social/", stub.SOCIAL_FILES, "DaylightUI", DUI)   -- the social window, part of the core
     stub.social = DUI.Social
+    loadFiles("Guild/", stub.GUILD_FILES, "DaylightUI", DUI)   -- the guild window, part of the core
+    stub.guild = DUI.Guild
     loadFiles("Legacy/", stub.LEGACY_FILES, "DaylightUI", DUI)   -- the Legacy window, part of the core
     stub.legacy = DUI.Legacy
     stub.FireEvent("ADDON_LOADED", "DaylightUI")
@@ -5105,7 +5130,7 @@ function stub.Load(opts)
     end
     if opts.qol then
         local Q = {}
-        loadFiles("DaylightUI_QoL/", { "Defaults.lua", "Delete.lua", "Loot.lua", "Trainer.lua", "Quests.lua", "Gossip.lua", "Cinematics.lua", "Tutorials.lua", "AfkFacts.lua", "Afk.lua", "Camera.lua", "Sparkles.lua", "Tracking.lua", "Errors.lua", "ErrorText.lua", "FlightPaths.lua", "Flight.lua", "LootFeed.lua", "LevelUp.lua", "ZoneTitle.lua", "RepBanner.lua", "Campfire.lua", "Fishing.lua", "CursorRing.lua", "Options.lua", "Module.lua" }, "DaylightUI_QoL", Q)
+        loadFiles("DaylightUI_QoL/", { "Defaults.lua", "Delete.lua", "Loot.lua", "Trainer.lua", "Quests.lua", "Gossip.lua", "Cinematics.lua", "Tutorials.lua", "AfkFacts.lua", "Afk.lua", "Camera.lua", "Sparkles.lua", "Tracking.lua", "Errors.lua", "ErrorText.lua", "FlightPaths.lua", "Flight.lua", "LootFeed.lua", "LevelUp.lua", "ZoneTitle.lua", "RepBanner.lua", "Campfire.lua", "LastLight.lua", "Fishing.lua", "CursorRing.lua", "Options.lua", "Module.lua" }, "DaylightUI_QoL", Q)
         stub.FireEvent("ADDON_LOADED", "DaylightUI_QoL")
         stub.qol = Q
     end
