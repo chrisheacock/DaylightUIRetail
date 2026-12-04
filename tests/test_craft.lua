@@ -2249,3 +2249,63 @@ T.test("craft speed: with Have materials on, a recipe run out of materials still
     T.isnil(ns.List.lines[102], "none left: gone from the list")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
+
+-- Training a new rank gives the profession a new spell (Apprentice to
+-- Journeyman Blacksmithing). The tabs kept the old one, so the tab cast a spell
+-- no longer known and its profession never opened until a reload.
+T.test("craft: a profession's tab casts its new spell after training a rank", function()
+    local ns = load()
+    local f = open(ns)
+    local cook
+    for _, t in ipairs(f.tabs) do if t.text:GetText() == "Cooking" then cook = t end end
+    T.truthy(cook, "a Cooking tab")
+    PW.Close()
+    frame(5)
+    for _, p in ipairs(PW.state.profs) do if p.name == "Cooking" then p.spellID = 3102 end end
+    f = open(ns)
+    for _, t in ipairs(f.tabs) do if t.text:GetText() == "Cooking" then cook = t end end
+    cook.GetLeft = function() return 400 end
+    cook.GetBottom = function() return 500 end
+    cook:GetScript("OnEnter")(cook)
+    T.eq(_G.DaylightUICraftTab:GetAttribute("spell"), 3102, "the rank just trained")
+    stub.Key(stub.SecureClick, _G.DaylightUICraftTab, "LeftButton", false)
+    frame(20)
+    T.eq(f.title:GetText(), "Cooking", "it opens")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("craft: in the Gamepad profile, Select reaches the tracked recipes; Y gives a recipe's menu", function()
+    local ns = load({ tracked = { 101 } })
+    DaylightUI.questsOwnTracker = true
+    ns.Track.Fill()
+    frame(10)
+    local h, Pad = ns.Track.holder, DaylightUI.Pad
+    local m = { shownFrames = {}, isUIFocused = false }
+    function m:FrameShown(f) self.shownFrames[#self.shownFrames + 1] = f; self.focused = f; if f.FocusGamepad then f:FocusGamepad() end end
+    function m:FrameHidden(f)
+        for i, v in ipairs(self.shownFrames) do if v == f then table.remove(self.shownFrames, i) break end end
+        if self.focused == f then if f.UnfocusGamepad then f:UnfocusGamepad() end; self.focused = nil end
+    end
+    function m:GetActiveFrame() return self.focused end
+    _G.GamepadMode = { FrameControlsManager = m }
+    _G.InputUtil = { IsGamepadUIEnabled = function() return true end }
+    local key = Pad.KeyOf("MENU_LEFT")
+    DaylightUI.DB.General().padFeatures = false
+    Pad.HudChanged()
+    T.isnil(stub.overrides[key], "another profile: Select stays the game's")
+    T.isnil(h.padFirst, "another profile: nothing set up")
+    DaylightUI.DB.General().padFeatures = true
+    ns.Track.SetupPad()   -- the Gamepad profile, as set at login
+    h:SetAlpha(0.4)       -- still easing in
+    Pad.HudChanged()
+    T.eq(stub.overrides[key] and stub.overrides[key].click, Pad.HUD_NEXT, "reachable while it eases in")
+    stub.PressKey(key)
+    T.eq(m:GetActiveFrame(), h, "the recipes have the D-pad")
+    T.eq(h.padFirst(), h.heads[1], "on the first recipe")
+    local y = h.padKeys[1]
+    T.eq(y.key, "Y")
+    T.truthy(y.when(h.heads[1]))
+    DaylightUI.DB.General().padFeatures = false
+    _G.GamepadMode, _G.InputUtil = nil, nil
+    DaylightUI.questsOwnTracker = nil
+end)

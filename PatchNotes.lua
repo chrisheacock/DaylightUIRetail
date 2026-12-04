@@ -12,6 +12,12 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased" },
+    { version = "0.2.8", date = "2026-12-04", summary = "Folds upstream Daylight UI 2.6.1 into the Retail fork while Forever and Classic still never load it.", new = {
+        { "Upstream", "Battleground timers for Alterac Valley and Arathi Basin, a Gamepad setup profile, unlock Alt-click under-handles, and the rest of 2.6.1 from dayightt/DaylightUI" },
+        { "Retail", "Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, and Forever-only paths gated off" },
+    }, fixed = {
+        { "Upstream", "Fewer window-open hitches, quest log redraw in dungeons, Overpower false procs in raids, CDM stack counts under swipe, guild roster in BGs, Communities/guild Lua, tooltip range+CD, group finder roles, action bar macro/keybind hide, AH partial stack sell order, professions tab after train, controller Yes reload, options reset arrow, Spanish guild/themes/Last light/dungeon names, little visual touches" },
+    } },
     { version = "0.2.7", date = "2026-12-04", summary = "Retail talents place like Midnight: continuous Class | Hero | Spec trees, not a Forever grid in three columns.", changed = {
         { "Talents", "Each board places from the game's posX/posY continuously so class branching and the spec diamond keep their shape" },
         { "Talents", "Hero tree normalizes to SubTreeInfo origin (1-4-4-4-1) inside a framed panel; portrait switches hero trees" },

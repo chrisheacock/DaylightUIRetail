@@ -1890,6 +1890,23 @@ T.test("character sets: leaving a slot out of the set you're wearing saves at on
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("character sets: the set button says it can be dragged onto an action bar", function()
+    local _, ns = setsWorld()
+    local panel = openSets(ns)
+    local W = DaylightUI.Widgets
+    local was, tip = W.Tooltip, nil
+    W.Tooltip = function(_, title, desc) tip = { title, desc } end
+    panel.pick:GetScript("OnEnter")(panel.pick)
+    W.Tooltip = was
+    T.truthy(tip, "a tooltip on hover")
+    T.eq(tip[1], (C_EquipmentSet.GetEquipmentSetInfo(1)))
+    T.truthy(tip[2]:find("action bar", 1, true), tip[2])
+    panel.pick:GetScript("OnDragStart")(panel.pick)
+    T.eq(GameTooltip:IsShown(), false, "the hint goes when the set is picked up")
+    T.deq(CW.Calls("PickupEquipmentSet"), { 1 })
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("character sets: Change its icon opens every game icon, the set's own first", function()
     local _, ns = setsWorld()
     local panel = openSets(ns)
@@ -4192,4 +4209,26 @@ T.test("character page: durability that drops rolls its number; a color only cha
     T.truthy(page.foot.dura:GetText():find("|c", 1, true), "colored now")
     T.falsy(r.holder:IsShown(), "only its color changed: nothing rolls")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- Opening the window filled the Character page twice in one frame: once to show
+-- the page and again as the window showed, 18 to 39 ms in game.
+T.test("character: opening the window fills its page once", function()
+    local _, ns = load()
+    local P = ns.CharacterPage
+    local n = 0
+    local refresh = P.Refresh
+    P.Refresh = function(...) n = n + 1; return refresh(...) end
+    ToggleCharacter("PaperDollFrame")
+    ns.Follow.Tick()
+    T.eq(n, 1, "opened")
+    T.truthy(ns.window:IsShown())
+    -- Closed and opened again mid-fade: the window never hid, still filled once.
+    ToggleCharacter("PaperDollFrame")
+    ns.Follow.Tick()
+    n = 0
+    ToggleCharacter("PaperDollFrame")
+    ns.Follow.Tick()
+    T.eq(n, 1, "reopened mid-fade")
+    P.Refresh = refresh
 end)

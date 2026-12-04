@@ -819,6 +819,7 @@ function Profiles.Build(shared, from, keep)
     p.lastLightOff1 = true -- and with Last light on
     p.plateLow1 = true     -- and with nameplates at today's height
     p.questDone1 = true    -- and with the bags' done quest item mark on
+    p.bgTimersOff1 = true  -- and with the battleground timers on, never asked about them
     -- A shared or blank profile picks up this client's font now, like a brand
     -- new profile does (DB.lua). A copy keeps the pick of the one it copies.
     if shared and DB.NonLatinClient() and p.general.localFont == nil then p.general.localFont = true end
@@ -956,6 +957,14 @@ Profiles.PRESETS = {
     ["DPS/Tank"] = {
         UnitFrames = {},
     },
+    -- DPS/Tank's layout made for the game's controller mode: Daylight UI's
+    -- controller additions on (General padFeatures, Pad.Features), and an item's tooltip shows
+    -- what you wear beside it without Shift, which a controller doesn't have,
+    -- on the world's tooltips and on chat links alike.
+    Gamepad = {
+        Tooltip = { compareItems = true },
+        Chat = { linkTooltipCompare = true },
+    },
     -- A starting point for healers, built only from ordinary Party and Raid
     -- settings (anything here can be set by hand on those pages): the group as
     -- square tiles in a row under you, you included, with missing health shown and
@@ -1030,6 +1039,7 @@ Profiles.PRESETS = {
 -- A ready-made profile's General settings (PRESETS holds its modules').
 Profiles.PRESET_GENERAL = {
     ["Immersive Preset"] = { fadeOpenWorldOnly = true },
+    Gamepad = { padFeatures = true },
 }
 -- Where its frames start (unlock mode's center offsets from the middle of the
 -- screen); each can be moved freely after that. The healer layout as set up
@@ -2250,6 +2260,8 @@ local profilesPage = DUI.Options.RegisterPage({
             { "DPS/Tank", "The standard profile, as it comes. Choose it above to use it. "
                   .. "If the profile you're on has moved action bars, it offers to bring them along." },
             { "Healer", "DPS/Tank with your party and raid as square tiles under you (you included, missing health on them, dispels easy to see), and your frame and your target's raised a little. Everything it sets is on the Party and Raid pages; move any of them in unlock mode. Choose it above to use it. "
+                  .. "If the profile you're on has moved action bars, it offers to bring them along." },
+            { "Gamepad", "DPS/Tank for the game's controller mode: frames you haven't moved start above the game's controller bars, and items show what you wear beside them without Shift, which a controller doesn't have (Tooltip and Chat, Compare with what you wear). The setup guide in controller mode makes it this character's profile with the controller and without (the controller parts rest with mouse and keyboard). A copy of it (New profile) keeps all of this. "
                   .. "If the profile you're on has moved action bars, it offers to bring them along." },
             { "Immersive Preset", "DPS/Tank made calm for questing: your action bars and your own frame fade a while after a fight (back under the mouse, in a fight or when you're hurt), the damage meter starts folded (one click on the panel's tab brings it out), the minimap is a little smaller and the XP bar shows its percent. Nothing fades in dungeons, raids, battlegrounds or arenas (General > Fade, Fade only in the open world). Choose it above to use it. "
                   .. "If the profile you're on has moved action bars, it offers to bring them along." },

@@ -119,7 +119,8 @@ function Movers.Register(frame, key, label, default, opts)
                      corner = opts and opts.corner, onCorner = opts and opts.onCorner,
                      bottom = opts and opts.bottom,
                      size = opts and opts.size, onDrag = opts and opts.onDrag,
-                     detach = opts and opts.detach }
+                     detach = opts and opts.detach,
+                     padHidden = opts and opts.padHidden }
     order[#order + 1] = key
     if proxy then
         if type(opts.scale) == "function" then Movers.Apply(key) end
@@ -290,10 +291,18 @@ end
 -- off another frame (it follows that frame anyway). sw, sh: the screen to
 -- work it out on (the play area's width and UIParent's height when not
 -- given), for a profile made on another screen.
-function Movers.DefaultSpot(key, sw, sh)
+local function rawSpot(key, sw, sh)
     local e = entries[key]
     if not e or e.proxy or e.suspended then return nil end
     local fixed = Movers.DEFAULTS[key]
+    if fixed and fixed.at then
+        -- Held by one of its points at an offset from the screen's center.
+        local s = Movers.ANCHOR_SIGN[fixed.at]
+        if not (s and finite(fixed.ax) and finite(fixed.ay)) then return nil end
+        local r = ratio(e.frame)
+        return fixed.at, fixed.ax, fixed.ay, fixed.ax - s[1] * (e.frame:GetWidth() or 0) * r / 2,
+            fixed.ay - s[2] * (e.frame:GetHeight() or 0) * r / 2, 0
+    end
     if fixed then return "CENTER", fixed[1], fixed[2], fixed[1], fixed[2], 0 end
     local d = e.default
     if type(d) == "function" then d = d() end
@@ -310,6 +319,15 @@ function Movers.DefaultSpot(key, sw, sh)
     local x = ax - s[1] * (e.frame:GetWidth() or 0) * r / 2
     local y = ay - s[2] * (e.frame:GetHeight() or 0) * r / 2
     return at, ax, ay, x, y, on[1]
+end
+
+local padLift = {} -- [key] = how far up a piece never moved starts in controller mode (Movers.PadLift)
+
+function Movers.DefaultSpot(key, sw, sh)
+    local at, ax, ay, x, y, side = rawSpot(key, sw, sh)
+    if not at then return nil end
+    local up = padLift[key] or 0
+    return at, ax, ay + up, x, y + up, side
 end
 
 -- A piece's size as drawn now, in UIParent units (a proxy's as its handle
@@ -350,27 +368,124 @@ function Movers.Apply(key)
     DUI.AfterCombat(function()
         local f = e.frame
         applyScale(e)
-        local saved = savedAt(key) or Movers.DEFAULTS[key]
-        local r = ratio(f)
-        f:ClearAllPoints()
+        local saved = savedAt(key)
+        local up = saved and 0 or padLift[key] or 0
+        saved = saved or Movers.DEFAULTS[key]
+        -- Where it goes, in UIParent units; the controller lift (none for a
+        -- spot placed by hand) is added once, below, whichever way it's given.
+        local point, rel, relPoint, x, y
         if saved and saved.at and finite(saved.ax) and finite(saved.ay) then
-            f:SetPoint(saved.at, UIParent, "CENTER", saved.ax / r, saved.ay / r)
+            point, rel, relPoint, x, y = saved.at, UIParent, "CENTER", saved.ax, saved.ay
         elseif saved then
-            f:SetPoint("CENTER", UIParent, "CENTER", saved[1] / r, saved[2] / r)
+            point, rel, relPoint, x, y = "CENTER", UIParent, "CENTER", saved[1], saved[2]
         else
             local d = e.default
             if type(d) == "function" then d = d() end
-            local rel = d[2]
+            rel = d[2]
             if type(rel) == "string" then rel = _G[rel] end
             -- A default hung off the screen counts from the play area's edges.
-            local x = d[4] or 0
+            x = d[4] or 0
             if rel == nil or rel == UIParent then x = Movers.AreaX(d[3], x) end
             -- The default's offsets are in UIParent units too, regardless of size.
-            f:SetPoint(d[1], rel or UIParent, d[3], x / r, (d[5] or 0) / r)
+            point, rel, relPoint, y = d[1], rel or UIParent, d[3], d[5] or 0
         end
+        local r = ratio(f)
+        f:ClearAllPoints()
+        f:SetPoint(point, rel, relPoint, x / r, (y + up) / r)
         DUI.Fire("MoverApplied", key)
     end, "mover:" .. key)
 end
+
+-- Controller mode: the game's controller bars (GamepadMainActionBarFrame)
+-- take the bottom middle of the screen. In the Gamepad profile
+-- (Pad.Features), every piece never moved by hand that would sit on them
+-- starts higher, all by the same amount so what was stacked
+-- stays stacked, and so does anything those then land on. Pieces wider than
+-- the bars run along the screen's edge and stay, and so do pieces that hide
+-- in controller mode (Daylight UI's action bars, registered with padHidden). A piece the player
+-- placed is never moved.
+Movers.PAD_GAP = 8
+
+-- The game's controller bars, in the same units and from the same center as
+-- the defaults, or nil while there are none on screen. Their size is fixed
+-- (656x202 in the game's MainActionBarFrame.xml): a vehicle, a possess or
+-- override bar and the special bar swap the buttons inside the same frame,
+-- so only Edit Mode moves or scales it (EDIT_MODE_LAYOUTS_UPDATED, below).
+local function padBars()
+    local bars = _G.GamepadMainActionBarFrame
+    if not (DUI.Pad and DUI.Pad.Features()) or type(bars) ~= "table" or not bars:IsShown() then return nil end
+    local l, r, t, b = bars:GetLeft(), bars:GetRight(), bars:GetTop(), bars:GetBottom()
+    if not (finite(l) and finite(r) and finite(t) and finite(b)) then return nil end
+    local k = ratio(bars)
+    local cx, cy = UIParent:GetWidth() / 2, UIParent:GetHeight() / 2
+    return { l = l * k - cx, r = r * k - cx, t = t * k - cy, b = b * k - cy }
+end
+
+local function overlaps(a, b)
+    return a.l < b.r and b.l < a.r and a.b < b.t and b.b < a.t
+end
+
+-- Each piece that starts higher in controller mode, and by how much.
+function Movers.PadLift()
+    local bars = padBars()
+    if not bars then return {} end
+    local boxes = {}
+    for _, key in ipairs(order) do
+        local at, _, _, x, y = rawSpot(key)
+        local e = entries[key]
+        if at and not savedAt(key) and not (e and e.padHidden) then
+            local w, h = Movers.SizeOf(key)
+            if w and h and w > 0 and h > 0 and w <= bars.r - bars.l then
+                boxes[key] = { l = x - w / 2, r = x + w / 2, b = y - h / 2, t = y + h / 2 }
+            end
+        end
+    end
+    local low
+    for _, box in pairs(boxes) do
+        if overlaps(box, bars) and (not low or box.b < low) then low = box.b end
+    end
+    if not low then return {} end
+    local up = bars.t + Movers.PAD_GAP - low
+    if up <= 0 then return {} end
+    local lifted, changed = {}, true
+    for key, box in pairs(boxes) do
+        if overlaps(box, bars) then lifted[key] = up end
+    end
+    -- What the lifted pieces now land on goes up with them.
+    while changed do
+        changed = false
+        for key, box in pairs(boxes) do
+            if not lifted[key] then
+                for other in pairs(lifted) do
+                    local o = boxes[other]
+                    if overlaps(box, { l = o.l, r = o.r, b = o.b + up, t = o.t + up }) then
+                        lifted[key], changed = up, true
+                        break
+                    end
+                end
+            end
+        end
+    end
+    return lifted
+end
+
+-- Works the lift out again and moves each piece whose lift changed.
+function Movers.RefreshPadLift()
+    local was = padLift
+    padLift = {}
+    local now = Movers.PadLift()
+    padLift = now
+    for key in pairs(entries) do
+        if (was[key] or 0) ~= (now[key] or 0) then Movers.Apply(key) end
+    end
+end
+
+DUI.On("PadChanged", function() C_Timer.After(0, Movers.RefreshPadLift) end)
+DUI.On("SettingChanged", function(scope, path)
+    if scope == "general" and path == "padFeatures" then Movers.RefreshPadLift() end
+end)
+DUI.RegisterEvent("PLAYER_ENTERING_WORLD", function() C_Timer.After(0, Movers.RefreshPadLift) end)
+DUI.RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED", function() C_Timer.After(0, Movers.RefreshPadLift) end)
 
 -- Sets one piece's own size, rounded to a step and clamped to MIN-MAX (1 is
 -- stored as nil). The piece is redrawn right away.
@@ -865,6 +980,8 @@ function Movers.Reset(key)
     DUI.DB.Positions()[key] = nil
     pieceScales()[key] = nil
     pieceAnchors()[key] = nil
+    -- Back on its default: in controller mode that may be above the controller bars.
+    if DUI.Pad and DUI.Pad.On() then Movers.RefreshPadLift() end
     if e.proxy then
         Movers.Apply(key)
         if e.home then
@@ -1051,7 +1168,10 @@ local function makeHandle(e)
             if not Movers.Locked(e.key) then Movers.Reset(e.key) end
         elseif button == "LeftButton" and not h.dragging then
             local Ctrl = type(IsControlKeyDown) == "function" and IsControlKeyDown() == true
-            if Ctrl and editor and editor.key and editor.key ~= e.key and DUI.Motion.Shown(editor) then
+            local Alt = type(IsAltKeyDown) == "function" and IsAltKeyDown() == true
+            if Alt then
+                Movers.CycleUnder(e.key)
+            elseif Ctrl and editor and editor.key and editor.key ~= e.key and DUI.Motion.Shown(editor) then
                 Movers.ToggleInGroup(editor.key, e.key)
                 Movers.RefreshEditor()
                 if DUI.Sound then DUI.Sound.Play("snap") end
@@ -1262,6 +1382,35 @@ function Movers.Overlapping(key)
     end
     return out
 end
+-- Alt-click on stacked handles: the clicked one goes to the back and the next
+-- one under the mouse comes up with its editor open, so every handle in a pile
+-- can be reached by Alt-clicking again. Only Raise is used: each handle under
+-- the mouse is raised in the new order, bottom first.
+function Movers.CycleUnder(key)
+    local h = handles[key]
+    if not (h and h:IsShown()) then return nil end
+    local pile, rank = {}, {}
+    for i, k in ipairs(order) do
+        local o = handles[k]
+        rank[k] = i
+        if o and o:IsShown() and (k == key or o:IsMouseOver()) then pile[#pile + 1] = k end
+    end
+    if #pile < 2 then return nil end
+    -- Top first. The clicked handle took the click, so it's on top of a tie.
+    table.sort(pile, function(a, b)
+        local la, lb = handles[a]:GetFrameLevel() or 0, handles[b]:GetFrameLevel() or 0
+        if la ~= lb then return la > lb end
+        if a == key or b == key then return a == key end
+        return rank[a] > rank[b]
+    end)
+    handles[key]:Raise()
+    for i = #pile, 2, -1 do handles[pile[i]]:Raise() end
+    local nextKey = pile[2]
+    Movers.OpenEditor(nextKey)
+    if DUI.Sound then DUI.Sound.Play("toggle") end
+    return nextKey
+end
+
 Movers.ARROWS = { UP = { 0, 1 }, DOWN = { 0, -1 }, LEFT = { -1, 0 }, RIGHT = { 1, 0 } }
 
 local function nudgeButton(parent, dx, dy, text)
@@ -1451,6 +1600,15 @@ local function buildEditor()
             Movers.OpenEditor(k)
         end, editor:GetWidth() - 32)
     end)
+    editor.under:HookScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        DUI.Tips.Clear()
+        DUI.Tips.Title(L["Frames under this"])
+        DUI.Tips.Hint(string.format(L["Alt-click: %s"], L["a frame sends it to the back, so the one under it comes up"]))
+        DUI.Tips.Flush(GameTooltip)
+        GameTooltip:Show()
+    end)
+    editor.under:HookScript("OnLeave", W.HideTooltip)
     -- Arrow keys nudge it while this is open (Shift moves a grid step). Every
     -- other key passes through to the game, and a box being typed in keeps them.
     editor:EnableKeyboard(true)
@@ -1874,14 +2032,24 @@ Movers.AREAS = {
     { id = "combattext", label = "Combat Text",   match = "^combattext%." },
     { id = "procs",      label = "Proc alerts",   match = "^procs%." },
     { id = "game",       label = "Game Frames",   match = "^game%." },
+    -- The QoL banners and timers all sit near the top middle, on top of one
+    -- another, so each gets its own box under its own name. They used to be
+    -- under Other, so a piece never ticked by itself follows Other's box.
+    { id = "qol",        match = "^qol%.", each = true, from = "other" },
     { id = "other",      label = "Other",         match = "" },
 }
 
-function Movers.AreaOf(key)
+local function areaFor(key)
     for _, a in ipairs(Movers.AREAS) do
-        if string.find(key, a.match) then return a.id end
+        if string.find(key, a.match) then return a end
     end
-    return "other"
+end
+
+-- An area with `each` gives every handle its own box, named by its key.
+function Movers.AreaOf(key)
+    local a = areaFor(key)
+    if not a then return "other" end
+    return a.each and key or a.id
 end
 
 -- Account-wide, like the test box's choices.
@@ -1891,7 +2059,15 @@ local function hiddenAreas()
     return root.unlockHidden
 end
 
-function Movers.AreaShown(id) return hiddenAreas()[id] ~= true end
+function Movers.AreaShown(id)
+    local hidden = hiddenAreas()
+    local v = hidden[id]
+    if v == nil then
+        local a = entries[id] and areaFor(id)
+        if a and a.each and a.from then v = hidden[a.from] end
+    end
+    return v ~= true
+end
 
 -- A frame in use whose handle would show while unlocked, whatever the box says.
 function Movers.InUse(key)
@@ -1906,7 +2082,14 @@ function Movers.Areas()
         if Movers.InUse(key) then used[Movers.AreaOf(key)] = true end
     end
     for _, a in ipairs(Movers.AREAS) do
-        if a.label and used[a.id] and not seen[a.id] then
+        if a.each then
+            local own = {}
+            for _, key in ipairs(order) do
+                if used[key] and areaFor(key) == a then own[#own + 1] = { key = key, label = entries[key].label } end
+            end
+            table.sort(own, function(x, y) return L[x.label] < L[y.label] end)
+            for _, row in ipairs(own) do out[#out + 1] = row end
+        elseif a.label and used[a.id] and not seen[a.id] then
             seen[a.id] = true
             out[#out + 1] = { key = a.id, label = a.label }
         end
@@ -1936,7 +2119,11 @@ end
 function Movers.SetAreaShown(id, on)
     on = on and true or false
     if Movers.AreaShown(id) == on then return end
-    hiddenAreas()[id] = (not on) or nil
+    -- A box that follows another keeps an explicit "shown", or it would fall
+    -- back to the other box again.
+    local a = entries[id] and areaFor(id)
+    if a and a.each and a.from then hiddenAreas()[id] = not on
+    else hiddenAreas()[id] = (not on) or nil end
     if Movers.unlocked then
         local list = {}
         for _, key in ipairs(order) do
