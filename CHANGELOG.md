@@ -1,3 +1,12 @@
+# DaylightUI 0.2.7
+
+Retail talents place like Midnight: continuous Class | Hero | Spec trees, not a Forever grid in three columns.
+
+## Changed
+- Talents: Each board places from the game's posX/posY continuously so class branching and the spec diamond keep their shape
+- Talents: Hero tree normalizes to SubTreeInfo origin (1-4-4-4-1) inside a framed panel; portrait switches hero trees
+- Talents: Choice nodes use octagon masks; capstone nodes draw larger; SubTreeSelection picks stay off the hero grid
+
 # DaylightUI 0.2.6
 
 Folds upstream Daylight UI 2.6 into the Retail fork while Forever and Classic still never load it.

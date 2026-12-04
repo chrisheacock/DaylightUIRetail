@@ -116,16 +116,19 @@ local function halo(t, parent, x1, y1, x2, y2)
     end
 end
 
--- from, to: { col, row }. pitch is the tile spacing (px overrides it
--- horizontally), size is one tile.
+-- from, to: { col, row } (may be fractional on Retail). pitch is the tile
+-- spacing (px overrides it horizontally), size is one tile.
+Arrows.ALIGN = 0.2   -- treat cols/rows this close as a straight line
 function Arrows.Place(a, from, to, pitch, size, px)
     local p = a.parent
     px = px or pitch
     local half, gap, head = size / 2, Arrows.GAP, Arrows.HEAD
     local fx, fy = from.col * px, from.row * pitch
     local tx, ty = to.col * px, to.row * pitch
+    local sameCol = math.abs((from.col or 0) - (to.col or 0)) < Arrows.ALIGN
+    local sameRow = math.abs((from.row or 0) - (to.row or 0)) < Arrows.ALIGN
     local hx, hy, rot
-    if from.col == to.col then
+    if sameCol then
         -- straight down (or up)
         local x = fx + half
         local down = to.row > from.row
@@ -135,7 +138,7 @@ function Arrows.Place(a, from, to, pitch, size, px)
         a.segs[2]:Hide()
         a.path = { { x, y1, x, y2 } }
         hx, hy, rot = x, down and (ty - gap - head / 2) or (ty + size + gap + head / 2), down and 0 or math.pi
-    elseif from.row == to.row then
+    elseif sameRow then
         local y = fy + half
         local right = to.col > from.col
         local x1 = right and (fx + size + gap) or (fx - gap)
