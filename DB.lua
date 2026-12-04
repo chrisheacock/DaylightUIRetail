@@ -66,6 +66,10 @@ DB.GENERAL_DEFAULTS = {
     cornerPx = 6,
     shadowPx = 4,
     gridSnap = true,
+    -- Daylight UI's additions for the game's controller mode (Pad.Features). Set
+    -- by the Gamepad profile (and kept in copies of it); no switch of its own, so
+    -- a profile's controller additions come with the profile.
+    padFeatures = false,
     magnet = true, -- unlock mode: frames snap to other frames' edges and centers (Movers.Magnet)
     hidePTRButton = false, -- beta/PTR only: hide Blizzard's Issue Reporter bug button
     smoothBars = true,
@@ -747,6 +751,18 @@ function DB.LastLightOff(p)
     if p.modules.QoL.lastLight == nil then p.modules.QoL.lastLight = false end
 end
 
+-- Battleground timers came after these profiles were made: they start off,
+-- and the first visit to Alterac Valley or Arathi Basin asks the player once
+-- (QoL's Battleground.lua). One already switched on stays on.
+function DB.BgTimersOff(p)
+    if type(p.modules) ~= "table" then p.modules = {} end
+    if type(p.modules.QoL) ~= "table" then p.modules.QoL = {} end
+    if p.modules.QoL.bgTimers == nil then
+        p.modules.QoL.bgTimers = false
+        p.modules.QoL.bgTimersAsk = true
+    end
+end
+
 -- Nameplates used to sit 14 px above the game's spot, which left names floating
 -- well over heads. New profiles start lower; one from before keeps the height
 -- it had, so nobody's plates move under them.
@@ -855,6 +871,10 @@ local function migrate(sv)
             p.questDone1 = true
             DB.KeepQuestItems(p)
         end
+        if type(p) == "table" and not p.bgTimersOff1 then
+            p.bgTimersOff1 = true
+            DB.BgTimersOff(p)
+        end
         if type(p) == "table" and not p.barEnds1 then
             p.barEnds1 = true
             DB.SplitBarEnds(p)
@@ -954,7 +974,7 @@ local function point()
     if type(pd[DB.activeName]) ~= "table" then DB.activeName = DB.Fallback() end
     if type(pd[DB.activeName]) ~= "table" then
         -- The account's first profile. Whatever the setup guide saves comes from this.
-        pd[DB.activeName] = { gradients1 = true, localFont1 = true, hiddenBars1 = true, backs1 = true, tagLetters1 = true, tipStyle1 = true, procsOff1 = true, lastLightOff1 = true, plateLow1 = true, questDone1 = true, unsaved = true,
+        pd[DB.activeName] = { gradients1 = true, localFont1 = true, hiddenBars1 = true, backs1 = true, tagLetters1 = true, tipStyle1 = true, procsOff1 = true, lastLightOff1 = true, plateLow1 = true, questDone1 = true, bgTimersOff1 = true, unsaved = true,
                               general = {},
                               modules = DB.StandardStart() }
         pd[DB.activeName].general.localFont = DB.NonLatinClient() or nil

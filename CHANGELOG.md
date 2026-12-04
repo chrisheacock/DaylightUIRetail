@@ -1,3 +1,14 @@
+# DaylightUI 0.2.8
+
+Folds upstream Daylight UI 2.6.1 into the Retail fork while Forever and Classic still never load it.
+
+## New
+- Upstream: Battleground timers for Alterac Valley and Arathi Basin, a Gamepad setup profile, unlock Alt-click under-handles, and the rest of 2.6.1 from dayightt/DaylightUI
+- Retail: Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, and Forever-only paths gated off
+
+## Fixed
+- Upstream: Fewer window-open hitches, quest log redraw in dungeons, Overpower false procs in raids, CDM stack counts under swipe, guild roster in BGs, Communities/guild Lua, tooltip range+CD, group finder roles, action bar macro/keybind hide, AH partial stack sell order, professions tab after train, controller Yes reload, options reset arrow, Spanish guild/themes/Last light/dungeon names, little visual touches
+
 # DaylightUI 0.2.7
 
 Retail talents place like Midnight: continuous Class | Hero | Spec trees, not a Forever grid in three columns.
