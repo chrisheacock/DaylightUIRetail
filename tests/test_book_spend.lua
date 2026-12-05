@@ -458,3 +458,20 @@ T.test("book spend: loading a named loadout stages through C_ClassTalents.LoadCo
     T.eq(selected, 77)
     T.eq(ns.Loadouts.CurrentName(), "Mythic")
 end)
+
+-- Seen in game: looking at the other set and back left Apply squeezed to
+-- "Apply..." because the strip had shrunk to fit Activate alone.
+T.test("book spend: Apply keeps its full width after looking at the other set and back", function()
+    local ns = load({ tree = { left = 3 }, dual = true, tree2 = { left = 4, blank = true } })
+    local page = openTalents(ns)
+    local w = apply(page):GetWidth()
+    local stripW = page.actions.frame:GetWidth()
+    page.sets[2]:Click()
+    frame(2)
+    page.sets[1]:Click()
+    frame(2)
+    T.eq(apply(page).spec.text, TALENT_FRAME_APPLY_BUTTON_TEXT or "Apply")
+    T.near(apply(page):GetWidth(), w, 0.5, "Apply as wide as before")
+    T.near(page.actions.frame:GetWidth(), stripW, 0.5, "the strip as wide as before")
+    T.truthy(undo(page):IsShown(), "Undo back beside it")
+end)

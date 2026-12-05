@@ -28,7 +28,7 @@ DB.GENERAL_DEFAULTS = {
     windowBack = "general", -- their empty part; "general" = barBack
     accent = "classGradient",
     lastNames = { -- how players' names are written, one style per element (DUI.NAME_STYLES)
-        player = "full", target = "full", targettarget = "full", focus = "full", focustarget = "full", pet = "full",
+        player = "full", target = "full", targettarget = "full", focus = "full", focustarget = "full", pet = "full", pettarget = "full",
         partyTarget = "full", party = "full", raid = "full", nameplates = "full", tooltip = "full", character = "full",
         inspect = "full",
         threat = "first", -- the threat meter's rows are narrow
@@ -84,7 +84,9 @@ DB.GENERAL_DEFAULTS = {
     },
     fadeIn = true, -- the UI fades in on login and /reload
     fadeOpenWorldOnly = false, -- nothing fades in dungeons, raids, battlegrounds and arenas (Fade.Aside)
+    fadeOpenWorldParts = {}, -- a Fade page card's own pick (options section id -> true/false); unset follows fadeOpenWorldOnly
     fadeOnFlight = false, -- the whole UI fades while on a flight path (Fade.CheckFlight)
+    fadeGroups = {}, -- Fade groups: { id, name, members = { ["scope:path"] = true }, fade = an area's fade settings } (Fade.Settings)
     fadeAllWas = {}, -- each part's Visible pick from before the Fade page's "only when something changes" switch went on
     textOutline = "OUTLINE", -- text outline: "OUTLINE", "THICKOUTLINE" or "" (none)
     textShadow = true, -- a small soft drop shadow under text

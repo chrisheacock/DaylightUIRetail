@@ -1,3 +1,14 @@
+# DaylightUI 0.2.9
+
+Folds upstream Daylight UI 2.6.2 into the Retail fork while Forever and Classic still never load it.
+
+## New
+- Upstream: Fade groups and per-part open-world fade, Pet Target frame, movable resting Zzz, XP orbs that burst from the kill, plugin redraw stand-ins and /dui plugintime, and the rest of 2.6.2 from dayightt/DaylightUI
+- Retail: Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, and Forever-only paths gated off
+
+## Fixed
+- Upstream: Guild invite/promote/demote/remove, unlock-mode frame vanishing, action-bar talent-set spells and spell trays, bags Shift sell price/recipe red/full-bag swap/long cooldowns, chat Combat tab/spam note, meters extra swings, cast bars swing timer/Wrack/cast timer, loot roll flash, flight timer, Personal Display mana, controller setup D-pad, plugin setting restore, little visual touches
+
 # DaylightUI 0.2.8
 
 Folds upstream Daylight UI 2.6.1 into the Retail fork while Forever and Classic still never load it.

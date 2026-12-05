@@ -1198,18 +1198,22 @@ local function skillPattern()
 end
 
 -- A recipe the game calls usable can still need more profession skill: its
--- own red "Requires <profession> (<skill>)" line says so. Other red lines
--- belong to the item it makes (its level), so they don't count.
+-- own red "Requires <profession> (<skill>)" line says so. It can also be
+-- learned already: the game calls it usable then too, and only its "Already
+-- known" line (ITEM_SPELL_KNOWN, in the client's language) tells. Other red
+-- lines belong to the item it makes (its level), so they don't count.
 local function recipeSkillTooLow(bag, slot)
     local pattern = skillPattern()
-    if not (pattern and C_TooltipInfo and C_TooltipInfo.GetBagItem) then return false end
+    local learned = type(ITEM_SPELL_KNOWN) == "string" and ITEM_SPELL_KNOWN ~= "" and ITEM_SPELL_KNOWN or nil
+    if not ((pattern or learned) and C_TooltipInfo and C_TooltipInfo.GetBagItem) then return false end
     local ok, tip = pcall(C_TooltipInfo.GetBagItem, bag, slot)
     if not ok or type(tip) ~= "table" or isSecret(tip.lines) or type(tip.lines) ~= "table" then return nil end
     for _, line in ipairs(tip.lines) do
         if type(line) == "table" then
             local text = line.leftText
             if isSecret(text) then return nil end
-            if type(text) == "string" and text:find(pattern) then
+            if learned and text == learned then return true end
+            if pattern and type(text) == "string" and text:find(pattern) then
                 local r = red(line.leftColor)
                 if r == nil then return nil end
                 if r then return true end
@@ -1728,7 +1732,15 @@ function Items.Cooldown(btn, bag, slot, has)
     if type(start) ~= "number" or type(duration) ~= "number" or isSecret(start) or isSecret(duration) or isSecret(enable) then
         return
     end
-    set(cd, start, duration, enable)
+    -- A long cooldown begun before the computer restarted starts before zero once
+    -- read right (DUI.CooldownStart), which CooldownFrame_Set takes for none.
+    local real = DUI.CooldownStart(start)
+    if real ~= start and enable ~= 0 and duration > 0 then
+        cd:SetDrawEdge(false)
+        cd:SetCooldown(real, duration)
+    else
+        set(cd, start, duration, enable)
+    end
     local icon = btn.icon or btn.Icon
     if type(icon) == "table" and icon.SetVertexColor then
         local v = (duration > 0 and enable == 0) and 0.4 or 1
