@@ -741,6 +741,30 @@ function Widget:GetLeft() local l = edgeRect(self); return l end
 function Widget:GetTop() local _, t = edgeRect(self); return t end
 function Widget:GetRight() local _, _, r = edgeRect(self); return r end
 function Widget:GetBottom() local _, _, _, b = edgeRect(self); return b end
+-- A nameplate is a restricted region: the client refuses to say where it is
+-- ("Can't measure restricted regions", seen in game), and the same goes for
+-- any frame anchored to one, however far down the chain. Anchoring to it is
+-- allowed. A test marks the game's plate with stub.RestrictRegion.
+function stub.RestrictRegion(w) w.__restrictedRegion = true end
+local function measureRestricted(w, depth)
+    if rawget(w, "__restrictedRegion") then return true end
+    if depth > 20 then return false end
+    for _, p in ipairs(rawget(w, "__points") or {}) do
+        local rel = p[2]
+        if type(rel) == "table" and measureRestricted(rel, depth + 1) then return true end
+    end
+    return false
+end
+function Widget:IsAnchoringRestricted() return measureRestricted(self, 0) end
+for _, name in ipairs({ "GetCenter", "GetLeft", "GetRight", "GetTop", "GetBottom", "GetRect", "GetScaledRect" }) do
+    local own = rawget(Widget, name)
+    Widget[name] = function(self, ...)
+        if measureRestricted(self, 0) then
+            error("Frame:" .. name .. "(): Action[FrameMeasurement] failed because[Can't measure restricted regions]", 2)
+        end
+        if own then return own(self, ...) end
+    end
+end
 function Widget:SetScale(s) guard(self, "SetScale"); self.__scale = s end
 function Widget:GetScale() return self.__scale end
 -- A frame set to ignore its parent's scale has only its own, as in the client.
@@ -1217,6 +1241,18 @@ end
 function stub.HardwareOnly(what)
     if (stub.hardware or 0) > 0 or (stub.inSecure or 0) > 0 then return true end
     stub.errors[#stub.errors + 1] = "ADDON_ACTION_BLOCKED: " .. what .. " (no hardware event)"
+    return false
+end
+
+-- A call only the game's own code may make: refused from addon code even inside a
+-- click, with ADDON_ACTION_FORBIDDEN "UNKNOWN()" and the game's "blocked from an
+-- action only available to the Blizzard UI" box. Seen in game with the guild's
+-- Invite and Promote run from a click on an addon's menu. The game's secure slash
+-- commands (/ginvite, /gpromote...) run inside a secure macro click are allowed.
+-- Returns true when the call may run.
+function stub.SecureOnly(what)
+    if (stub.inSecure or 0) > 0 then return true end
+    stub.errors[#stub.errors + 1] = "ADDON_ACTION_FORBIDDEN: " .. what
     return false
 end
 -- A button's font objects, one per state. Like the client, each change of
@@ -2813,7 +2849,10 @@ function stub.SecureClick(b, button, down)
             local useItem = type(text) == "string" and string.match(text, "^/use%s+(%d+%s+%d+)$")
             if text == "/reload" then ReloadUI()
             elseif useItem then useBagItem(useItem)
-            elseif type(text) == "string" then slashLine(text) end
+            elseif type(text) == "string" then
+                -- A macro runs its lines one after another.
+                for line in string.gmatch(text, "[^\n]+") do slashLine(line) end
+            end
         end
         -- SECURE_ACTIONS.item (SecureTemplates.lua): an item that can be worn and
         -- isn't is equipped by name, whatever else it does; anything else is used.
