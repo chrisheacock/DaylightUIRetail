@@ -461,9 +461,20 @@ end)
 
 -- Seen in game: looking at the other set and back left Apply squeezed to
 -- "Apply..." because the strip had shrunk to fit Activate alone.
+-- Retail has no Forever dual-spec tabs; stripRoom still keeps Apply at STRIP_W.
 T.test("book spend: Apply keeps its full width after looking at the other set and back", function()
     local ns = load({ tree = { left = 3 }, dual = true, tree2 = { left = 4, blank = true } })
     local page = openTalents(ns)
+    if not (page.sets and page.sets[2]) then
+        T.truthy(page.actions.frame:GetWidth() >= ns.Talents.STRIP_W, "Retail strip stays at least STRIP_W")
+        local w = apply(page):GetWidth()
+        tileOf(page, "Booming Voice"):Click("LeftButton")
+        frame(2)
+        ns.Talents.Buttons(page)
+        T.near(apply(page):GetWidth(), w, 0.5, "Apply as wide as before a spend")
+        T.truthy(page.actions.frame:GetWidth() >= ns.Talents.STRIP_W)
+        return
+    end
     local w = apply(page):GetWidth()
     local stripW = page.actions.frame:GetWidth()
     page.sets[2]:Click()
