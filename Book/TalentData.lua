@@ -11,8 +11,9 @@
 --
 -- On Retail (Midnight) a config is one TraitTree with class talents on the
 -- left, specialization talents on the right (largest X gap), and hero
--- talents as SubTrees. There are no classic display groups. Talent data is
--- never secret.
+-- talents as SubTrees in the middle board (Class | Hero | Spec). There are
+-- no classic display groups. Entry type drives node shape (square / circle /
+-- hex). Talent data is never secret.
 
 local _, DUI = ...
 DUI.Book = DUI.Book or {}   -- the book window's own namespace
@@ -100,6 +101,30 @@ local function isSubTreePick(n)
     return T and n.type == T.SubTreeSelection or (not T and n.type == 3)
 end
 
+-- Enum.TraitNodeEntryType → Daylight shape key used by Talents.ShapeTile.
+-- Numbers match the live client when Enum is missing in tests.
+local ENTRY_SHAPE = {
+    [0] = "hex",     -- SpendHex (choice)
+    [1] = "square",  -- SpendSquare
+    [2] = "circle",  -- SpendCircle
+    [3] = "circle",  -- SpendSmallCircle
+    [6] = "hex",     -- SpendDiamond → hex mask is close enough
+    [13] = "circle", -- SpendCapstoneCircle
+    [14] = "square", -- SpendCapstoneSquare
+}
+
+local function entryShape(entry)
+    if type(entry) ~= "table" then return "square" end
+    local t = entry.type
+    local E = Enum and Enum.TraitNodeEntryType
+    if E then
+        if t == E.SpendHex or t == E.SpendDiamond then return "hex" end
+        if t == E.SpendCircle or t == E.SpendSmallCircle or t == E.SpendCapstoneCircle then return "circle" end
+        if t == E.SpendSquare or t == E.SpendCapstoneSquare then return "square" end
+    end
+    return ENTRY_SHAPE[t] or "square"
+end
+
 local function readNode(C, configID, id, n)
     local entryID = type(n.activeEntry) == "table" and n.activeEntry.entryID or (type(n.entryIDs) == "table" and n.entryIDs[1]) or nil
     local entry = entryID and call(C.GetEntryInfo, configID, entryID)
@@ -114,6 +139,9 @@ local function readNode(C, configID, id, n)
             edges[#edges + 1] = { to = e.targetNode, active = e.isActive == true }
         end
     end
+    -- Choice nodes use the hex/octagon look even before an entry type is known.
+    local shape = entryShape(entry)
+    if choicesOf(n) and shape == "square" then shape = "hex" end
     return {
         id = id, x = n.posX, y = n.posY, rank = rank, active = active, max = type(n.maxRanks) == "number" and n.maxRanks or 1,
         staged = rank > active, entryID = entryID, spellID = spellID, name = name, icon = icon,
@@ -123,7 +151,7 @@ local function readNode(C, configID, id, n)
         choices = choicesOf(n), chosen = type(n.activeEntry) == "table" and n.activeEntry.entryID ~= nil,
         subTreeID = type(n.subTreeID) == "number" and n.subTreeID or nil,
         subTreeActive = n.subTreeActive == true, heroPick = isSubTreePick(n) or nil,
-        type = n.type,
+        type = n.type, shape = shape,
     }
 end
 
@@ -167,7 +195,7 @@ local function heroInfo(C, configID, subTreeID)
     return { name = info.name or (L["Hero talents"] or "Hero talents"), icon = info.iconElementID, currency = info.traitCurrencyID, active = info.isActive == true }
 end
 
--- Split a flat Retail node list into Class | Spec | Hero boards.
+-- Split a flat Retail node list into Class | Hero | Spec boards (Blizzard order).
 local function retailBoards(C, configID, nodes)
     local main, heroes, picks = {}, {}, {}
     for _, node in ipairs(nodes) do
@@ -194,7 +222,7 @@ local function retailBoards(C, configID, nodes)
     local classT = { kind = "class", name = className(), spent = 0, nodes = {} }
     local specName, specIcon = specLook()
     local specT = { kind = "spec", name = specName or (L["Specialization"] or "Specialization"), icon = specIcon, spent = 0, nodes = {} }
-    local boards = {}
+    local classBoard, specBoard, soloBoard
     if cut then
         for _, n in ipairs(main) do
             local t = n.x < cut and classT or specT
@@ -202,12 +230,12 @@ local function retailBoards(C, configID, nodes)
             t.spent = t.spent + n.rank
             n.tree = t
         end
-        if #classT.nodes > 0 then boards[#boards + 1] = classT end
-        if #specT.nodes > 0 then boards[#boards + 1] = specT end
+        if #classT.nodes > 0 then classBoard = classT end
+        if #specT.nodes > 0 then specBoard = specT end
     else
         local one = { kind = "talents", name = specName or className(), icon = specIcon, spent = 0, nodes = main }
         for _, n in ipairs(main) do n.tree = one; one.spent = one.spent + n.rank end
-        if #one.nodes > 0 then boards[#boards + 1] = one end
+        if #one.nodes > 0 then soloBoard = one end
     end
     -- Prefer the active hero tree; otherwise the first available. Picker nodes
     -- sit on that board so choosing a hero tree stays next to its talents.
@@ -225,11 +253,19 @@ local function retailBoards(C, configID, nodes)
         end
         for _, n in ipairs(hero.nodes) do n.tree = hero end
         hero.kind = "hero"
-        boards[#boards + 1] = hero
     elseif #picks > 0 then
-        local pickBoard = { kind = "hero", name = L["Hero talents"] or "Hero talents", spent = 0, nodes = picks }
-        for _, p in ipairs(picks) do p.tree = pickBoard end
-        boards[#boards + 1] = pickBoard
+        hero = { kind = "hero", name = L["Hero talents"] or "Hero talents", spent = 0, nodes = picks }
+        for _, p in ipairs(picks) do p.tree = hero end
+    end
+    -- Blizzard order: Class | Hero | Spec.
+    local boards = {}
+    if soloBoard then
+        boards[#boards + 1] = soloBoard
+        if hero then boards[#boards + 1] = hero end
+    else
+        if classBoard then boards[#boards + 1] = classBoard end
+        if hero then boards[#boards + 1] = hero end
+        if specBoard then boards[#boards + 1] = specBoard end
     end
     return boards
 end

@@ -121,7 +121,8 @@ T.test("book talents: tile states: full gold, part accent, available, locked gra
     T.eq(T2.StateOf(tileOf(page, "Booming Voice").node), "avail")
     T.eq(T2.StateOf(tileOf(page, "Mortal Strike").node), "locked")
     T.eq(tileOf(page, "Mortal Strike").icon.__desaturated, true)
-    T.eq(tileOf(page, "Mortal Strike").badge:IsShown(), false, "no rank on a locked talent")
+    T.eq(tileOf(page, "Mortal Strike").badge:IsShown(), true, "0/N still under a locked talent")
+    T.eq(tileOf(page, "Mortal Strike").rank:GetText(), "0/1")
     BW.Node(105939).rank = 5
     stub.FireEvent("TRAIT_NODE_CHANGED", 105939)
     frame(2)
@@ -579,7 +580,7 @@ T.test("book talents: a read-only box draws a tree and its clicks buy nothing", 
     local data = ns.TalentData.Read()
     local box = T2.MakeTree(UIParent)
     box.readOnly, box.token = true, "WARRIOR"
-    local pitch, size, px = T2.Fit(data, 220, 400)
+    local pitch, size, px = T2.Fit(data.trees[2], 220, 400)
     T2.FillTree(box, data.trees[2], pitch, size, data, px)
     T.eq(box.data, data)
     local b
