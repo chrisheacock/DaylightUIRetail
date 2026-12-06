@@ -387,7 +387,7 @@ end
 -- draw every one piece for piece, at the same spots.
 local BEFORE = {
     ["player"] = {
-        "header 14 Aelindra Moonvale",
+        "header 14 Aelindra",
         "gap 58 ",
         "row 74 Guild",
         "row 95 Targeting",
@@ -399,7 +399,7 @@ local BEFORE = {
         "icons 149 ",
     },
     ["loner"] = {
-        "header 14 Aelindra Moonvale",
+        "header 14 Aelindra",
         "gap 58 ",
         "gap 74 ",
         "bar 86 ",
@@ -409,7 +409,7 @@ local BEFORE = {
         "icons 112 ",
     },
     ["player addons"] = {
-        "header 14 Aelindra Moonvale",
+        "header 14 Aelindra",
         "gap 58 ",
         "row 74 Guild",
         "row 95 Targeting",
