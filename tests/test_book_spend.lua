@@ -218,7 +218,7 @@ T.test("book spend: a refused click shakes and calls nothing", function()
     T.eq(#BW.Calls("PurchaseRank"), 0, "no points: nothing bought")
 end)
 
-T.test("book spend: right-click takes back a green point; an applied one stays", function()
+T.test("book spend: right-click takes back a green point; Retail refunds applied ones too", function()
     local ns = load({ tree = { left = 3 } })
     local page = openTalents(ns)
     tileOf(page, "Booming Voice"):Click("LeftButton")
@@ -228,10 +228,11 @@ T.test("book spend: right-click takes back a green point; an applied one stays",
     frame(2)
     T.eq(tileOf(page, "Booming Voice").rank:GetText(), "0/5")
     T.eq(page.foot.left:GetText(), "3")
-    -- Cruelty's 2 points are applied, and Forever refuses taking them back.
+    -- Cruelty's 2 points are applied; Midnight lets you take them back.
     tileOf(page, "Cruelty"):Click("RightButton")
-    T.eq(#BW.Calls("RefundRank"), 1, "the game isn't asked")
-    T.eq(tileOf(page, "Cruelty").rank:GetText(), "2/5")
+    T.eq(#BW.Calls("RefundRank"), 2, "applied ranks refund on Retail")
+    frame(2)
+    T.eq(tileOf(page, "Cruelty").rank:GetText(), "1/5")
 end)
 
 T.test("book spend: Undo is the game's RollbackConfig", function()
@@ -416,106 +417,44 @@ T.test("book spend: the tooltip says what a click does, in the game's words", fu
     tileOf(page, "Booming Voice"):Click("LeftButton")
     frame(2)
     T.truthy(says("Booming Voice", "Right-click to unlearn"))
-    T.falsy(says("Cruelty", "Right-click"), "applied points: no take-back on Forever")
+    T.truthy(says("Cruelty", "Right-click"), "Retail refunds applied ranks")
     _G.TALENT_BUTTON_TOOLTIP_PURCHASE_INSTRUCTIONS, _G.TALENT_BUTTON_TOOLTIP_REFUND_INSTRUCTIONS = nil, nil
 end)
 
-T.test("book spend: one talent set: Secondary is there but locked", function()
+T.test("book spend: Retail shows loadouts instead of Forever dual-spec tabs", function()
     local ns = load({ tree = { left = 3 } })
     local page = openTalents(ns)
-    T.truthy(page.sets[2].off)
-    page.sets[2]:Click()
-    T.isnil(ns.Talents.group, "nothing to look at")
-    T.truthy(page.sets[1].line:IsShown(), "Primary shown")
-end)
-
-T.test("book spend: dual spec: the other set shows locked with Activate, the switch is the game's", function()
-    local tree2 = { left = 4, blank = true }
-    local ns = load({ tree = { left = 3 }, dual = true, tree2 = tree2 })
-    local page = openTalents(ns)
-    T.falsy(page.sets[2].off)
-    page.sets[2]:Click()
-    frame(2)
-    T.eq(ns.Talents.data.configID, BW.CONFIG2)
-    T.eq(tileOf(page, "Cruelty").rank:GetText(), "0/5", "the second set's own tree")
-    T.eq(page.foot.left:GetText(), "4")
+    T.eq(#page.sets, 0, "no Primary/Secondary tabs")
+    T.truthy(page.loadouts:IsShown())
+    T.truthy(page.actions.buttons[1]:IsShown(), "Apply")
+    T.truthy(page.actions.buttons[2]:IsShown(), "Undo")
     tileOf(page, "Booming Voice"):Click("LeftButton")
-    T.eq(#BW.Calls("PurchaseRank"), 0, "a set not in use is locked (the game's IsLocked)")
-    T.falsy(page.actions.buttons[2]:IsShown(), "only Activate")
-    local heard = {}
-    _G.PlaySoundFile = function(file) heard[#heard + 1] = file end
-    page.actions.buttons[1]:Click()
-    T.deq(BW.Calls("SetActiveSpecGroup")[1], { 2 })
-    stub.Advance(BW.SWITCH_DELAY)
     frame(2)
-    local n = 0
-    for _, f in ipairs(heard) do if f == DaylightUI.Sound.FILES.apply then n = n + 1 end end
-    _G.PlaySoundFile = nil
-    T.eq(n, 1, "the switch's chime")
-    T.isnil(ns.Talents.group, "the shown set is now the one in use")
-    T.eq(ns.Talents.data.configID, BW.CONFIG2)
-    T.truthy(page.sets[2].dot:IsShown(), "the dot marks the set in use")
+    T.eq(#BW.Calls("PurchaseRank"), 1, "spending is never locked behind Activate")
 end)
 
-T.test("book spend: a second set never used: a calm note and Activate", function()
-    local ns = load({ tree = { left = 3 }, dual = "new" })
-    local page = openTalents(ns)
-    page.sets[2]:Click()
-    frame(2)
-    T.truthy(page.note:IsShown())
-    T.truthy(page.actions.frame:IsShown())
-    page.actions.buttons[1]:Click()
-    T.deq(BW.Calls("SetActiveSpecGroup")[1], { 2 })
-end)
-
-T.test("book spend: the window opens on the set in use again", function()
-    local ns = load({ tree = { left = 3 }, dual = true })
-    local page = openTalents(ns)
-    page.sets[2]:Click()
-    frame(2)
-    BW.Escape()
-    frame(20)
-    BW.Open(BW.TALENTS)
-    frame(30)
-    T.isnil(ns.Talents.group)
-    T.eq(ns.Talents.data.configID, BW.CONFIG)
-end)
-
--- The game's own Activate button is never disabled. Moving cuts the switch's cast
--- short with no event, so Activate must be ready again at once, not after a wait.
-T.test("book spend: Activate stays clickable after a switch that got cut short", function()
-    local ns = load({ tree = { left = 3 }, dual = true })
-    local page = openTalents(ns)
-    page.sets[2]:Click()
-    frame(2)
-    BW.state.interrupt = true
-    page.actions.buttons[1]:Click()
-    T.truthy(ns.Spend.activating, "the switch is casting")
-    T.falsy(page.actions.buttons[1].off, "Activate is not grayed out while the cast runs")
-    BW.state.interrupt = nil
-    page.actions.buttons[1]:Click()
-    T.eq(#BW.Calls("SetActiveSpecGroup"), 2, "the second click goes to the game")
-    stub.Advance(BW.SWITCH_DELAY)
-    frame(2)
-    T.isnil(ns.Talents.group, "the switch went through")
-end)
-
--- The game's switch refusing the call must reach the error log, and Activate must
--- stay ready to try again, never a click that silently does nothing.
-T.test("book spend: a switch the game refuses is reported, and Activate stays ready", function()
-    local ns = load({ tree = { left = 3 }, dual = "new" })
-    local page = openTalents(ns)
-    page.sets[2]:Click()
-    frame(2)
-    local real = C_SpecializationInfo.SetActiveSpecGroup
-    C_SpecializationInfo.SetActiveSpecGroup = function() error("SetActiveSpecGroup refused") end
-    local before = #stub.errors
-    page.actions.buttons[1]:Click()
-    C_SpecializationInfo.SetActiveSpecGroup = real
-    T.eq(#stub.errors, before + 1, "the refusal is in the error log")
-    T.truthy(tostring(stub.errors[#stub.errors]):find("refused"), tostring(stub.errors[#stub.errors]))
-    T.isnil(ns.Spend.activating, "no switch waiting")
-    T.falsy(page.actions.buttons[1].off, "Activate still works")
-    page.actions.buttons[1]:Click()
-    T.deq(BW.Calls("SetActiveSpecGroup")[1], { 2 }, "the next click goes through")
+T.test("book spend: loading a named loadout stages through C_ClassTalents.LoadConfig", function()
+    local ns = load({ tree = { left = 3 } })
+    openTalents(ns)
+    local loaded, selected
+    C_ClassTalents.GetConfigIDsBySpecID = function() return { 77 } end
+    C_ClassTalents.GetLastSelectedSavedConfigID = function() return selected end
+    C_ClassTalents.UpdateLastSelectedSavedConfigID = function(_, id) selected = id end
+    C_ClassTalents.GetHasStarterBuild = function() return false end
+    C_ClassTalents.GetStarterBuildActive = function() return false end
+    C_ClassTalents.LoadConfig = function(id, auto)
+        loaded = { id, auto }
+        return 3 -- Enum.LoadConfigResult.Ready
+    end
+    C_Traits.GetConfigInfo = function(id)
+        if id == 77 then return { ID = 77, name = "Mythic", treeIDs = { BW.TREE } } end
+        return { ID = id, name = "Warrior", treeIDs = { BW.TREE }, type = 4 }
+    end
+    _G.GetSpecialization = function() return 1 end
+    _G.GetSpecializationInfo = function() return 71, "Arms", "", 132355 end
+    local ok = ns.Loadouts.Load(77)
+    T.truthy(ok)
+    T.deq(loaded, { 77, false }, "stage only; Apply still commits")
+    T.eq(selected, 77)
+    T.eq(ns.Loadouts.CurrentName(), "Mythic")
 end)

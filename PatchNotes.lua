@@ -12,6 +12,13 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased" },
+    { version = "0.2.4", date = "2026-12-02", summary = "Retail talents window rebuilt for Midnight class, specialization and hero trees with loadouts.", new = {
+        { "Talents", "Class, specialization and hero talent boards instead of Forever's three specialization trees" },
+        { "Talents", "Named loadouts for the current spec (load, save, new, rename, delete) plus talent-string copy and paste" },
+        { "Talents", "Choice and hero-tree picks open a menu the way the game's talent frame does" },
+    }, changed = {
+        { "Talents", "Wider talents window for Midnight trees; Forever dual-spec tabs stay gated off on Retail" },
+    } },
     { version = "0.2.3", date = "2026-12-02", summary = "Bag right-clicks at vendors, banks, mail and trade stay on the secure path on Retail Midnight.", fixed = {
         { "Bags", "Selling, depositing and attaching from a bag right-click no longer falls back to the tainted slot click Midnight blocks; Retail keeps the secure /use overlay for those hand-overs too" },
     } },

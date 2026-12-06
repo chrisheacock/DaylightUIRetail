@@ -69,13 +69,15 @@ function Builds.Delete(i)
 end
 
 -- Returns why the build can't be loaded, or nil. data is an optional
--- TalentData read to reuse.
+-- TalentData read to reuse. Retail can refund freely, so learned talents
+-- that the build doesn't want are cleared in Builds.Load instead of refused.
 function Builds.Conflict(build, data)
     if InCombatLockdown() then return ERR_NOT_IN_COMBAT or L["Not in combat."] end
     if ns.Spend.committing then return L["Wait for the talents being applied."] end
     if ns.Spend.Locked() then return L["Activate this set first."] end
     data = data or read()
     if not data then return L["Talents aren't available yet."] end
+    if DUI.Client.Retail() then return nil end
     local ranks = type(build) == "table" and type(build.ranks) == "table" and build.ranks or {}
     for id, node in pairs(data.byID) do
         if node.active > (ranks[id] or 0) then
@@ -109,6 +111,22 @@ local function missing(data, ranks)
     return n
 end
 
+-- On Retail, refund ranks the build doesn't want (free respecs).
+local function clearExtra(data, ranks)
+    if not DUI.Client.Retail() then return end
+    for _ = 1, Builds.STEPS do
+        local worst
+        for id, node in pairs(data.byID) do
+            local want = ranks[id] or 0
+            if node.rank > want and ns.Spend.CanRefund(node) then
+                if not worst or node.row > worst.row then worst = node end
+            end
+        end
+        if not (worst and ns.Spend.Refund(worst)) then break end
+        ns.TalentData.Refresh(data, { [worst.id] = true })
+    end
+end
+
 -- Stage a build, given as a list index or a build table. Returns the number
 -- staged and a reason: why it failed, or how many points are left over.
 function Builds.Load(build)
@@ -117,9 +135,11 @@ function Builds.Load(build)
     local data = read()
     local why = Builds.Conflict(build, data)
     if why then return 0, why end
-    -- Clear any staged ranks first. Learned ones stay (Conflict checked them).
+    -- Clear any staged ranks first. Learned ones stay on Forever (Conflict
+    -- checked them); Retail refunds extras below.
     if ns.Spend.HasChanges() then ns.Spend.Undo(); data = read() end
-    local ranks, staged = build.ranks, 0
+    local ranks, staged = build.ranks or {}, 0
+    clearExtra(data, ranks)
     -- After each rank, refresh only the build's nodes and the point pool
     -- instead of re-reading the whole tree.
     for _ = 1, Builds.STEPS do
@@ -302,6 +322,15 @@ end
 
 function Builds.Build(page)
     Builds.page = page
+    -- Retail loadouts own the top bar (copy/paste live in that menu). Forever
+    -- still gets the Builds button beside search.
+    if DUI.Client.Retail() then
+        page.builds = page.builds or CreateFrame("Button", nil, page)
+        page.builds:Hide()
+        page.buildSay = page.loadoutSay
+        page:HookScript("OnHide", function() Builds.CloseBox() end)
+        return
+    end
     local W = DUI.Widgets
     local b = W.Button(page, L["Builds"], 24)
     b:SetWidth(72)
