@@ -12,8 +12,10 @@
 -- On Retail (Midnight) a config is one TraitTree with class talents on the
 -- left, specialization talents on the right (largest X gap), and hero
 -- talents as SubTrees in the middle board (Class | Hero | Spec). There are
--- no classic display groups. Entry type drives node shape (square / circle /
--- hex). Talent data is never secret.
+-- no classic display groups. Each Retail board places continuously from the
+-- game's posX/posY (hero nodes normalized to SubTreeInfo origin) instead of
+-- Forever's integer 4x7 grid. Entry type drives node shape (square / circle /
+-- octagon) and capstone size. Talent data is never secret.
 
 local _, DUI = ...
 DUI.Book = DUI.Book or {}   -- the book window's own namespace
@@ -104,25 +106,31 @@ end
 -- Enum.TraitNodeEntryType → Daylight shape key used by Talents.ShapeTile.
 -- Numbers match the live client when Enum is missing in tests.
 local ENTRY_SHAPE = {
-    [0] = "hex",     -- SpendHex (choice)
+    [0] = "octagon", -- SpendHex (choice)
     [1] = "square",  -- SpendSquare
     [2] = "circle",  -- SpendCircle
     [3] = "circle",  -- SpendSmallCircle
-    [6] = "hex",     -- SpendDiamond → hex mask is close enough
+    [6] = "octagon", -- SpendDiamond
     [13] = "circle", -- SpendCapstoneCircle
     [14] = "square", -- SpendCapstoneSquare
 }
 
-local function entryShape(entry)
-    if type(entry) ~= "table" then return "square" end
+local function entryLook(entry)
+    if type(entry) ~= "table" then return "square", false end
     local t = entry.type
     local E = Enum and Enum.TraitNodeEntryType
+    local shape, big = ENTRY_SHAPE[t] or "square", false
     if E then
-        if t == E.SpendHex or t == E.SpendDiamond then return "hex" end
-        if t == E.SpendCircle or t == E.SpendSmallCircle or t == E.SpendCapstoneCircle then return "circle" end
-        if t == E.SpendSquare or t == E.SpendCapstoneSquare then return "square" end
+        if t == E.SpendHex or t == E.SpendDiamond then shape = "octagon"
+        elseif t == E.SpendCircle or t == E.SpendSmallCircle then shape = "circle"
+        elseif t == E.SpendCapstoneCircle then shape, big = "circle", true
+        elseif t == E.SpendSquare then shape = "square"
+        elseif t == E.SpendCapstoneSquare then shape, big = "square", true
+        end
+    else
+        big = t == 13 or t == 14
     end
-    return ENTRY_SHAPE[t] or "square"
+    return shape, big
 end
 
 local function readNode(C, configID, id, n)
@@ -139,9 +147,9 @@ local function readNode(C, configID, id, n)
             edges[#edges + 1] = { to = e.targetNode, active = e.isActive == true }
         end
     end
-    -- Choice nodes use the hex/octagon look even before an entry type is known.
-    local shape = entryShape(entry)
-    if choicesOf(n) and shape == "square" then shape = "hex" end
+    -- Choice nodes use the octagon look even before an entry type is known.
+    local shape, big = entryLook(entry)
+    if choicesOf(n) and shape == "square" then shape = "octagon" end
     return {
         id = id, x = n.posX, y = n.posY, rank = rank, active = active, max = type(n.maxRanks) == "number" and n.maxRanks or 1,
         staged = rank > active, entryID = entryID, spellID = spellID, name = name, icon = icon,
@@ -151,7 +159,7 @@ local function readNode(C, configID, id, n)
         choices = choicesOf(n), chosen = type(n.activeEntry) == "table" and n.activeEntry.entryID ~= nil,
         subTreeID = type(n.subTreeID) == "number" and n.subTreeID or nil,
         subTreeActive = n.subTreeActive == true, heroPick = isSubTreePick(n) or nil,
-        type = n.type, shape = shape,
+        type = n.type, shape = shape, big = big or nil,
     }
 end
 
@@ -191,11 +199,21 @@ end
 
 local function heroInfo(C, configID, subTreeID)
     local info = call(C.GetSubTreeInfo, configID, subTreeID)
-    if type(info) ~= "table" then return { name = L["Hero talents"] or "Hero talents", icon = nil, currency = nil } end
-    return { name = info.name or (L["Hero talents"] or "Hero talents"), icon = info.iconElementID, currency = info.traitCurrencyID, active = info.isActive == true }
+    if type(info) ~= "table" then
+        return { name = L["Hero talents"] or "Hero talents", icon = nil, currency = nil }
+    end
+    return {
+        name = info.name or (L["Hero talents"] or "Hero talents"),
+        icon = info.iconElementID, currency = info.traitCurrencyID,
+        active = info.isActive == true,
+        -- Blizzard normalizes hero nodes against this origin (center X, top Y).
+        originX = type(info.posX) == "number" and info.posX or nil,
+        originY = type(info.posY) == "number" and info.posY or nil,
+    }
 end
 
 -- Split a flat Retail node list into Class | Hero | Spec boards (Blizzard order).
+-- Hero SubTreeSelection picks stay off the 1-4-4-4-1 grid (header switches them).
 local function retailBoards(C, configID, nodes)
     local main, heroes, picks = {}, {}, {}
     for _, node in ipairs(nodes) do
@@ -206,7 +224,8 @@ local function retailBoards(C, configID, nodes)
             if not bucket then
                 local look = heroInfo(C, configID, node.subTreeID)
                 bucket = { subTreeID = node.subTreeID, name = look.name, icon = look.icon,
-                    currency = look.currency, active = look.active or node.subTreeActive, spent = 0, nodes = {} }
+                    currency = look.currency, active = look.active or node.subTreeActive,
+                    originX = look.originX, originY = look.originY, spent = 0, nodes = {} }
                 heroes[node.subTreeID] = bucket
             end
             if node.subTreeActive then bucket.active = true end
@@ -237,8 +256,6 @@ local function retailBoards(C, configID, nodes)
         for _, n in ipairs(main) do n.tree = one; one.spent = one.spent + n.rank end
         if #one.nodes > 0 then soloBoard = one end
     end
-    -- Prefer the active hero tree; otherwise the first available. Picker nodes
-    -- sit on that board so choosing a hero tree stays next to its talents.
     local heroOrder = {}
     for _, t in pairs(heroes) do heroOrder[#heroOrder + 1] = t end
     table.sort(heroOrder, function(a, b)
@@ -247,17 +264,15 @@ local function retailBoards(C, configID, nodes)
     end)
     local hero = heroOrder[1]
     if hero then
-        for _, p in ipairs(picks) do
-            hero.nodes[#hero.nodes + 1] = p
-            p.tree = hero
-        end
         for _, n in ipairs(hero.nodes) do n.tree = hero end
         hero.kind = "hero"
+        hero.picks = picks
+        hero.heroes = heroOrder
     elseif #picks > 0 then
-        hero = { kind = "hero", name = L["Hero talents"] or "Hero talents", spent = 0, nodes = picks }
+        -- No active subtree yet: show the picker alone so the player can choose.
+        hero = { kind = "hero", name = L["Hero talents"] or "Hero talents", spent = 0, nodes = picks, picks = picks }
         for _, p in ipairs(picks) do p.tree = hero end
     end
-    -- Blizzard order: Class | Hero | Spec.
     local boards = {}
     if soloBoard then
         boards[#boards + 1] = soloBoard
@@ -307,9 +322,9 @@ function TD.Step(values)
     return best or TD.STEP
 end
 
--- Rows count from the top of the whole config so tiers line up across
--- trees; columns from each tree's left edge. Off-board nodes are dropped
--- from the tree and byID, though any points in them still count.
+-- Forever: rows count from the top of the whole config so tiers line up
+-- across trees; columns from each tree's left edge. Off-board nodes are
+-- dropped from the tree and byID, though any points in them still count.
 local function grid(trees, byID, o)
     local ys = {}
     for _, t in ipairs(trees) do
@@ -334,6 +349,75 @@ local function grid(trees, byID, o)
         end
         t.nodes = kept
         table.sort(t.nodes, function(a, b) if a.row ~= b.row then return a.row < b.row end return a.col < b.col end)
+    end
+end
+
+local function minMax(values)
+    local lo, hi = values[1], values[1]
+    for i = 2, #values do
+        local v = values[i]
+        if v < lo then lo = v end
+        if v > hi then hi = v end
+    end
+    return lo, hi
+end
+
+-- Retail Midnight: each board places continuously from the game's posX/posY
+-- (no integer snap). Hero nodes are shifted by SubTreeInfo origin first, so
+-- the 1-4-4-4-1 grid sits in its own column. Class and Spec each normalize
+-- independently so the diamond / branching silhouette survives.
+TD.RETAIL_SPAN = 28
+function TD.PlaceRetail(trees, byID)
+    for _, t in ipairs(trees) do
+        local ox = (t.kind == "hero" and type(t.originX) == "number") and t.originX or 0
+        local oy = (t.kind == "hero" and type(t.originY) == "number") and t.originY or 0
+        -- If the game didn't give an origin, use the board's own center/top.
+        if t.kind == "hero" and (not t.originX or not t.originY) and #t.nodes > 0 then
+            local sx, sy, n = 0, nil, 0
+            for _, node in ipairs(t.nodes) do
+                sx, n = sx + node.x, n + 1
+                if not sy or node.y < sy then sy = node.y end
+            end
+            if not t.originX then ox = sx / math.max(n, 1) end
+            if not t.originY then oy = sy or 0 end
+        end
+        local xs, ys = {}, {}
+        for _, node in ipairs(t.nodes) do
+            node.lx = node.x - ox
+            node.ly = node.y - oy
+            xs[#xs + 1] = node.lx
+            ys[#ys + 1] = node.ly
+        end
+        if #xs == 0 then
+            t.cols, t.rows = 1, 1
+        else
+            local minX = minMax(xs)
+            local minY = minMax(ys)
+            local step = math.min(TD.Step(xs), TD.Step(ys))
+            if step < 1 then step = TD.STEP end
+            local kept, maxCol, maxRow = {}, 0, 0
+            for _, node in ipairs(t.nodes) do
+                -- Continuous cell units (floats): preserves diamond / keystone spacing.
+                local col = (node.lx - minX) / step
+                local row = (node.ly - minY) / step
+                if col >= -0.01 and row >= -0.01 and col < TD.RETAIL_SPAN and row < TD.RETAIL_SPAN then
+                    node.col, node.row = col, row
+                    kept[#kept + 1] = node
+                    if col > maxCol then maxCol = col end
+                    if row > maxRow then maxRow = row end
+                else
+                    byID[node.id] = nil
+                end
+            end
+            t.nodes = kept
+            t.cols = math.max(maxCol + 1, 1)
+            t.rows = math.max(maxRow + 1, 1)
+            t.step = step
+            table.sort(t.nodes, function(a, b)
+                if a.row ~= b.row then return a.row < b.row end
+                return a.col < b.col
+            end)
+        end
     end
 end
 
@@ -406,21 +490,25 @@ function TD.Read(configID, opts)
             end
         end
     end
-    -- Classic display groups (Forever) sit on a 600-unit 4x7 grid. Retail class,
-    -- spec and hero boards measure their own spacing and grow with the tree.
+    -- Classic display groups (Forever) sit on a 600-unit 4x7 integer grid.
+    -- Retail Midnight boards place continuously per column (Class | Hero | Spec).
     local classic = false
     for _, t in ipairs(out.trees) do
         if t.groupID then classic = true break end
     end
-    local o = { step = opts.step or (classic and TD.STEP or "auto"),
-        span = opts.span or (classic and TD.SPAN or 24),
-        cols = opts.cols or (classic and 4 or 1), rows = opts.rows or (classic and 7 or 1) }
-    if o.step == "auto" then
-        local xs, ys = {}, {}
-        for _, node in pairs(out.byID) do xs[#xs + 1] = node.x; ys[#ys + 1] = node.y end
-        o.step = math.min(TD.Step(xs), TD.Step(ys))
+    if classic or opts.step or opts.span or opts.cols or opts.rows then
+        local o = { step = opts.step or TD.STEP,
+            span = opts.span or TD.SPAN,
+            cols = opts.cols or 4, rows = opts.rows or 7 }
+        if o.step == "auto" then
+            local xs, ys = {}, {}
+            for _, node in pairs(out.byID) do xs[#xs + 1] = node.x; ys[#ys + 1] = node.y end
+            o.step = math.min(TD.Step(xs), TD.Step(ys))
+        end
+        grid(out.trees, out.byID, o)
+    else
+        TD.PlaceRetail(out.trees, out.byID)
     end
-    grid(out.trees, out.byID, o)
     return out
 end
 

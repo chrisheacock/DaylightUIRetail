@@ -122,12 +122,14 @@ T.test("talents: Midnight class and spec boards split on the largest X gap", fun
         T.eq(d.trees[2].kind, "hero")
         T.eq(d.trees[2].name, "Slayer")
         T.eq(#d.trees[2].nodes, 2)
+        T.eq(d.trees[2].originX, 2500, "hero board keeps SubTree origin for normalize")
         T.eq(d.trees[3].kind, "spec")
         T.eq(d.trees[3].name, "Fury")
         T.eq(#d.trees[3].nodes, 4)
         local widths = DUI.Book.Talents.ColumnWidths(d.trees, 900)
         T.eq(#widths, 3)
         T.truthy(widths[2] < widths[1] and widths[2] < widths[3], "hero column is narrower")
+        T.truthy(widths[3] >= widths[1], "spec column at least as wide as class")
         T.eq(DUI.Book.TalentData.ClassSpecCut({ 0, 1000, 2000, 3000, 10000, 11000, 12000, 13000 }) > 3000, true)
     end)
     _G.C_Traits, _G.C_ClassTalents, _G.C_Spell = nil, nil, nil
@@ -135,26 +137,26 @@ T.test("talents: Midnight class and spec boards split on the largest X gap", fun
     if not ok then error(err, 0) end
 end)
 
-T.test("version: Retail fork is 0.2.6 after the Forever 2.6 fold", function()
+T.test("version: Retail fork is 0.2.7 after the continuous Midnight layout", function()
     local DUI = stub.Load()
-    T.eq(DUI.Notes.Latest(), "0.2.6")
+    T.eq(DUI.Notes.Latest(), "0.2.7")
     local f = assert(io.open("DaylightUI.toc", "r"))
     local toc = f:read("*a"); f:close()
-    T.eq(string.match(toc, "## Version:%s*(%S+)"), "0.2.6")
+    T.eq(string.match(toc, "## Version:%s*(%S+)"), "0.2.7")
 end)
 
-T.test("talents: entry type drives square / circle / hex shapes", function()
+T.test("talents: entry type drives square / circle / octagon shapes", function()
     local DUI = stub.Load()
     _G.C_ClassTalents = { GetActiveConfigID = function() return 5 end }
     _G.C_Spell = { GetSpellName = function(id) return "Talent " .. id end, GetSpellTexture = function() return 1, 1 end }
     local nodes = {
         { id = 1, x = 0, y = 0, entryType = 1 },   -- square
         { id = 2, x = 1000, y = 0, entryType = 2 }, -- circle
-        { id = 3, x = 2000, y = 0, entryType = 0 }, -- hex
+        { id = 3, x = 2000, y = 0, entryType = 0 }, -- octagon (SpendHex)
         { id = 4, x = 10000, y = 0, entryType = 1 },
         { id = 5, x = 11000, y = 0, entryType = 2 },
         { id = 6, x = 12000, y = 0, entryType = 1 },
-        { id = 7, x = 13000, y = 0, entryType = 1 },
+        { id = 7, x = 13000, y = 0, entryType = 13 }, -- capstone circle
     }
     _G.C_Traits = {
         GetConfigInfo = function() return { treeIDs = { 9 } } end,
@@ -187,12 +189,80 @@ T.test("talents: entry type drives square / circle / hex shapes", function()
         local by = d.byID
         T.eq(by[1].shape, "square")
         T.eq(by[2].shape, "circle")
-        T.eq(by[3].shape, "hex")
+        T.eq(by[3].shape, "octagon")
+        T.eq(by[7].shape, "circle")
+        T.eq(by[7].big, true, "capstone entries grow")
         T.eq(#d.trees, 2, "class and spec with no hero subtree")
         local widths = DUI.Book.Talents.ColumnWidths(d.trees, 900)
         T.eq(widths[1], widths[2], "equal shares when neither board is a hero column")
     end)
     _G.C_Traits, _G.C_ClassTalents, _G.C_Spell = nil, nil, nil
+    if not ok then error(err, 0) end
+end)
+
+T.test("talents: Retail places continuously so a diamond silhouette survives", function()
+    local DUI = stub.Load()
+    _G.GetSpecialization = function() return 1 end
+    _G.GetSpecializationInfo = function() return 250, "Blood", "", 1 end
+    _G.C_ClassTalents = { GetActiveConfigID = function() return 5 end }
+    _G.C_Spell = { GetSpellName = function(id) return "T" .. id end, GetSpellTexture = function() return 1, 1 end }
+    -- Spec diamond on the right: single top, wider mid (half-steps), single bottom.
+    -- Class on the left with its own columns. Hero 1-4-1 keystone around origin.
+    local nodes = {
+        { id = 1, x = 0, y = 0 }, { id = 2, x = 1000, y = 0 }, { id = 3, x = 2000, y = 1000 },
+        { id = 4, x = 0, y = 1000 }, { id = 5, x = 1000, y = 2000 },
+        { id = 10, x = 10000, y = 0 },                          -- spec top
+        { id = 11, x = 9500, y = 1000 }, { id = 12, x = 10500, y = 1000 },  -- mid (half offset)
+        { id = 13, x = 10000, y = 2000 },                       -- bottom
+        { id = 20, x = 2500, y = 5000, subTreeID = 7, subTreeActive = true },           -- hero keystone
+        { id = 21, x = 1000, y = 6000, subTreeID = 7, subTreeActive = true },
+        { id = 22, x = 2000, y = 6000, subTreeID = 7, subTreeActive = true },
+        { id = 23, x = 3000, y = 6000, subTreeID = 7, subTreeActive = true },
+        { id = 24, x = 4000, y = 6000, subTreeID = 7, subTreeActive = true },
+        { id = 25, x = 2500, y = 7000, subTreeID = 7, subTreeActive = true },           -- capstone
+        { id = 30, x = 5000, y = 0, heroPick = true, type = 3 }, -- picker stays off the hero grid
+    }
+    _G.C_Traits = {
+        GetConfigInfo = function() return { treeIDs = { 9 } } end,
+        GetStagedChanges = function() return {}, {}, {} end,
+        GetTreeNodes = function()
+            local ids = {}
+            for _, n in ipairs(nodes) do ids[#ids + 1] = n.id end
+            return ids
+        end,
+        GetNodeInfo = function(_, id)
+            for _, n in ipairs(nodes) do
+                if n.id == id then
+                    return { posX = n.x, posY = n.y, isVisible = true, entryIDs = { 100 + id },
+                        ranksPurchased = 0, maxRanks = 1, activeRank = 0, canPurchaseRank = true,
+                        meetsEdgeRequirements = true, visibleEdges = {}, conditionIDs = {}, groupIDs = {},
+                        subTreeID = n.subTreeID, subTreeActive = n.subTreeActive,
+                        type = n.type }
+                end
+            end
+        end,
+        GetEntryInfo = function() return { definitionID = 1, type = 1 } end,
+        GetDefinitionInfo = function() return { spellID = 1 } end,
+        GetSubTreeInfo = function(_, id) return { ID = id, name = "Deathbringer", isActive = true, subTreeSelectionNodeIDs = { 30 }, posX = 2500, posY = 5000 } end,
+        GetTreeCurrencyInfo = function() return { { quantity = 2, traitCurrencyID = 1 } } end,
+    }
+    local ok, err = pcall(function()
+        local d = DUI.Book.TalentData.Read()
+        T.eq(#d.trees, 3)
+        local spec = d.trees[3]
+        T.eq(spec.kind, "spec")
+        -- Half-step mid nodes must not snap onto the same column as the tip.
+        local midL, midR = d.byID[11], d.byID[12]
+        T.truthy(math.abs(midL.col - midR.col) > 0.5, "diamond mid nodes keep separate columns")
+        T.near(d.byID[10].col, (midL.col + midR.col) / 2, 0.05, "spec tip centered on the diamond")
+        local hero = d.trees[2]
+        T.eq(#hero.nodes, 6, "hero grid without the SubTreeSelection pick")
+        T.eq(#(hero.picks or {}), 1, "picker kept for the portrait menu")
+        T.near(d.byID[20].col, (d.byID[21].col + d.byID[24].col) / 2, 0.05, "hero keystone centered")
+        T.near(d.byID[25].col, d.byID[20].col, 0.05, "hero capstone under the keystone")
+    end)
+    _G.C_Traits, _G.C_ClassTalents, _G.C_Spell = nil, nil, nil
+    _G.GetSpecialization, _G.GetSpecializationInfo = nil, nil
     if not ok then error(err, 0) end
 end)
 

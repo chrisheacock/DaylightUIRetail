@@ -12,6 +12,11 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased" },
+    { version = "0.2.7", date = "2026-12-04", summary = "Retail talents place like Midnight: continuous Class | Hero | Spec trees, not a Forever grid in three columns.", changed = {
+        { "Talents", "Each board places from the game's posX/posY continuously so class branching and the spec diamond keep their shape" },
+        { "Talents", "Hero tree normalizes to SubTreeInfo origin (1-4-4-4-1) inside a framed panel; portrait switches hero trees" },
+        { "Talents", "Choice nodes use octagon masks; capstone nodes draw larger; SubTreeSelection picks stay off the hero grid" },
+    } },
     { version = "0.2.6", date = "2026-12-03", summary = "Folds upstream Daylight UI 2.6 into the Retail fork while Forever and Classic still never load it.", new = {
         { "Upstream", "Daylight guild window, Last light death scene, plugin skin switches and quest title marks, saved-bank keybind, meter click-through, and the rest of 2.6 from dayightt/DaylightUI" },
         { "Retail", "Keeps the 0.x version line, Midnight Class|Hero|Spec talents layout, bags secure use/hand-over, and Forever-only paths gated off" },

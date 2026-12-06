@@ -1,9 +1,10 @@
 -- Talents page: trees side by side from TalentData, with the game's arrows,
 -- ranks and rules. Each tree has a header (icon, name, points spent) over its
--- grid. On Retail (Midnight) the boards are Class | Hero | Spec (Blizzard
--- order): hero sits narrower in the middle with a taller portrait header,
--- nodes use square / circle / hex masks from TraitNodeEntryType, and rank
--- counters sit under each tile as 0/N. The top row is loadouts + search.
+-- grid. On Retail (Midnight) boards are Class | Hero | Spec with continuous
+-- placement from the game's posX/posY (not Forever's integer grid): class
+-- branching, hero 1-4-4-4-1 in a framed panel with gold portrait header, and
+-- a spec diamond with square / circle / octagon nodes and larger capstones.
+-- Rank counters sit under each tile as 0/N. The top row is loadouts + search.
 -- Forever still uses three display-group trees and dual-spec tabs. The
 -- footer shows points left, the per-tree split, and Apply/Undo (or Activate
 -- for an inactive Forever set).
@@ -40,14 +41,17 @@ Talents.PAD = 8          -- padding around each grid
 Talents.TILE = 0.74      -- tile size as a fraction of the pitch
 Talents.WIDE = 1.2       -- column spacing relative to rows, when there's room
 Talents.MAX_PITCH = 52
-Talents.HERO_WEIGHT = 0.62  -- hero column width vs class/spec
+Talents.HERO_WEIGHT = 0.58   -- hero column vs class/spec
+Talents.SPEC_WEIGHT = 1.08   -- spec diamond a touch wider than class
+Talents.CAPSTONE = 1.35      -- SpendCapstone* tile scale
 Talents.DIM = 0.28       -- alpha for tiles the search doesn't match
 Talents.WAKE_STEP = 0.06 -- delay between tiles when a row wakes
 Talents.RING = 3         -- ring width around a tile
 Talents.TIP = 11         -- glowing tip on a sweeping ring, px
 Talents.WAVE = 0.8       -- seconds for the Apply wave to cross a tree
 Talents.WAVE_H = 70      -- wave band height
-Talents.HEX_MASK = DUI.MEDIA .. "mask-hex.png"
+Talents.OCTAGON_MASK = DUI.MEDIA .. "mask-octagon.png"
+Talents.HEX_MASK = DUI.MEDIA .. "mask-hex.png"   -- kept for older shape keys
 Talents.CIRCLE_MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 -- Gold for hero board titles (matches Blizzard's hero tree header).
 Talents.HERO_GOLD = { 0.95, 0.82, 0.42 }
@@ -118,9 +122,10 @@ end
 -- Tiles
 -- ---------------------------------------------------------------------
 
--- Apply square / circle / hex icon mask from TraitNodeEntryType.
+-- Apply square / circle / octagon icon mask from TraitNodeEntryType.
 function Talents.ShapeTile(b, shape)
     shape = shape or "square"
+    if shape == "hex" then shape = "octagon" end
     if b.shape == shape then return end
     if b.mask and b.icon:GetNumMaskTextures() > 0 then
         b.icon:RemoveMaskTexture(b.mask)
@@ -131,7 +136,9 @@ function Talents.ShapeTile(b, shape)
         b.mask = b:CreateMaskTexture()
         b.mask:SetAllPoints(b.icon)
     end
-    local path = shape == "hex" and Talents.HEX_MASK or Talents.CIRCLE_MASK
+    local path = shape == "octagon" and Talents.OCTAGON_MASK
+        or shape == "hex" and Talents.HEX_MASK
+        or Talents.CIRCLE_MASK
     b.mask:SetTexture(path, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
     b.icon:AddMaskTexture(b.mask)
 end
@@ -618,12 +625,30 @@ function Talents.MakeTree(page)
     box.mask:SetTexture(Win.MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
     box.mask:SetAllPoints(box.icon)
     box.icon:AddMaskTexture(box.mask)
+    -- Clickable hero portrait: switch SubTree when more than one hero is offered.
+    box.heroBtn = CreateFrame("Button", nil, box)
+    box.heroBtn:SetAllPoints(box.icon)
+    box.heroBtn:Hide()
+    box.heroBtn:SetScript("OnClick", function() Talents.HeroMenu(box) end)
+    box.heroBtn:SetScript("OnEnter", function(self)
+        local t = box.tree
+        if t and t.kind == "hero" then
+            DUI.Widgets.Tooltip(self, t.name, L["Choose a hero talent tree."])
+        end
+    end)
+    box.heroBtn:SetScript("OnLeave", function() DUI.Widgets.HideTooltip() end)
     box.name = Style.Text(box, Style.SIZE.head, "LEFT")
     box.name:SetPoint("LEFT", box.icon, "RIGHT", 7, 0)
     box.pts = Style.Text(box, Style.SIZE.body, "RIGHT")
     box.pts:SetPoint("RIGHT", box, "TOPRIGHT", -Talents.PAD - 2, -Talents.HEAD / 2)
     box.name:SetPoint("RIGHT", box.pts, "LEFT", -6, 0)
     box.name:SetWordWrap(false)
+    -- Hero tree sits in a semi-transparent inset frame (Blizzard Midnight).
+    box.panel = CreateFrame("Frame", nil, box)
+    box.panel.bg = tex(box.panel, "BACKGROUND")
+    box.panel.bg:SetAllPoints(box.panel)
+    box.panel.bg:SetVertexColor(0.08, 0.08, 0.1, 0.55)
+    box.panel:Hide()
     box.grid = CreateFrame("Frame", nil, box)
     box.tiles, box.arrows = {}, {}
     -- Apply wave layer above the tiles, clipped to the tree.
@@ -639,28 +664,47 @@ function Talents.MakeTree(page)
     return box
 end
 
+-- Open the hero SubTreeSelection menu from the portrait (picks stay off the grid).
+function Talents.HeroMenu(box)
+    local t = box and box.tree
+    local pick = t and t.picks and t.picks[1]
+    if not (pick and pick.choices and ns.Spend) then return end
+    -- Allow switching even when a hero is already selected / canBuy is false.
+    local wasBuy, wasChosen = pick.canBuy, pick.chosen
+    pick.canBuy, pick.chosen = true, false
+    local took = ns.Spend.Buy(pick, Talents.data, box.heroBtn or box)
+    pick.canBuy, pick.chosen = wasBuy, wasChosen
+    if took ~= "asked" and took then Talents.Soon() end
+end
+
 -- Class/spec: icon + name left, points right. Hero: gold centered name over
--- a large circular portrait (Blizzard Midnight hero column).
+-- a large circular portrait, grid inside a framed panel.
 function Talents.PaintHeader(box, t)
     local hero = t.kind == "hero"
     local head = hero and Talents.HERO_HEAD or Talents.HEAD
     box.headH = head
     box.glow:SetHeight(head + 30)
     if hero then
-        box.icon:SetSize(36, 36)
+        box.icon:SetSize(40, 40)
         box.icon:ClearAllPoints()
         box.icon:SetPoint("TOP", box, "TOP", 0, -22)
+        box.heroBtn:ClearAllPoints()
+        box.heroBtn:SetAllPoints(box.icon)
+        box.heroBtn:SetShown(t.picks and #t.picks > 0)
         box.name:ClearAllPoints()
         box.name:SetJustifyH("CENTER")
-        box.name:SetPoint("TOP", box, "TOP", 0, -6)
+        box.name:SetPoint("TOP", box, "TOP", 0, -4)
         box.name:SetPoint("LEFT", box, "LEFT", Talents.PAD, 0)
         box.name:SetPoint("RIGHT", box, "RIGHT", -Talents.PAD, 0)
         box.pts:ClearAllPoints()
-        box.pts:SetPoint("TOPRIGHT", box, "TOPRIGHT", -Talents.PAD - 2, -6)
+        box.pts:SetPoint("TOPRIGHT", box, "TOPRIGHT", -Talents.PAD - 2, -4)
         local g = Talents.HERO_GOLD
         box.name:SetTextColor(g[1], g[2], g[3], 1)
-        box.bg:SetVertexColor(0.05, 0.05, 0.06, 0.95)
+        box.bg:SetVertexColor(0.04, 0.04, 0.05, 0.55)
+        box.panel:Show()
     else
+        box.heroBtn:Hide()
+        box.panel:Hide()
         box.icon:SetSize(22, 22)
         box.icon:ClearAllPoints()
         box.icon:SetPoint("LEFT", box, "TOPLEFT", Talents.PAD + 2, -Talents.HEAD / 2)
@@ -715,11 +759,30 @@ function Talents.FillTree(box, t, pitch, size, data, px)
     local ar, ag, ab = Style.Accent()
     box.glow:SetGradient("VERTICAL", CreateColor(ar, ag, ab, 0), CreateColor(ar, ag, ab, 0.1))
     local head = box.headH or Talents.HEAD
-    -- Leave room under each tile for the 0/N counter.
+    -- Leave room under each tile for the 0/N counter. Capstones grow from the
+    -- cell center and need a little pad so they don't clip the grid edge.
     local rankGap = 14
-    local gw, gh = (t.cols - 1) * px + size, (t.rows - 1) * pitch + size + rankGap
+    local capPad = 0
+    for _, n in ipairs(t.nodes) do
+        if n.big then
+            capPad = math.floor(size * (Talents.CAPSTONE - 1) * 0.5)
+            break
+        end
+    end
+    local gw = (t.cols - 1) * px + size + capPad * 2
+    local gh = (t.rows - 1) * pitch + size + rankGap + capPad * 2
     box.grid:ClearAllPoints()
-    box.grid:SetPoint("TOP", box, "TOP", 0, -head)
+    if t.kind == "hero" then
+        local inset = 10
+        box.panel:ClearAllPoints()
+        box.panel:SetPoint("TOPLEFT", box, "TOPLEFT", inset, -(head - 4))
+        box.panel:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -inset, inset)
+        box.grid:SetParent(box.panel)
+        box.grid:SetPoint("TOP", box.panel, "TOP", 0, -10)
+    else
+        box.grid:SetParent(box)
+        box.grid:SetPoint("TOP", box, "TOP", 0, -head)
+    end
     box.grid:SetSize(gw, gh)
     local byID = {}
     box.byNode = {}
@@ -729,11 +792,14 @@ function Talents.FillTree(box, t, pitch, size, data, px)
         b.node = node
         b.icon:SetTexture(node.icon)
         Talents.ShapeTile(b, node.shape or "square")
-        b.at = { node.col * px, -node.row * pitch }
+        local side = node.big and math.floor(size * Talents.CAPSTONE) or size
+        local ox = (size - side) / 2 + capPad
+        local oy = (size - side) / 2 + capPad
+        b.at = { node.col * px + ox, -(node.row * pitch + oy) }
         b:ClearAllPoints()
         b:SetPoint("TOPLEFT", box.grid, "TOPLEFT", b.at[1], b.at[2])
-        b:SetSize(size, size)
-        b.side = size
+        b:SetSize(side, side)
+        b.side = side
         b:Show()
         byID[node.id] = node
         box.byNode[node.id] = b
@@ -1071,13 +1137,21 @@ function Talents.Fit(t, w, h)
     return pitch, size, pitchAcross(pitch, size, cols, w)
 end
 
--- Column widths: Class and Spec share equally; Hero is narrower in the middle.
+-- Column widths: with a hero board, Class | Hero (narrow) | Spec (slightly
+-- wide). Without one, boards share evenly.
 function Talents.ColumnWidths(trees, avail)
     local n = #trees
     if n == 0 then return {} end
+    local hasHero = false
+    for _, t in ipairs(trees) do
+        if t.kind == "hero" then hasHero = true break end
+    end
     local weights, total = {}, 0
     for i, t in ipairs(trees) do
-        local w = (t.kind == "hero") and Talents.HERO_WEIGHT or 1
+        local w = 1
+        if t.kind == "hero" then w = Talents.HERO_WEIGHT
+        elseif hasHero and t.kind == "spec" then w = Talents.SPEC_WEIGHT
+        end
         weights[i] = w
         total = total + w
     end
