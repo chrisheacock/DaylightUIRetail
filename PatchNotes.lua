@@ -12,6 +12,12 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased" },
+    { version = "0.2.9", date = "2026-12-05", summary = "Folds upstream Daylight UI 2.6.2 into the Retail fork while Forever and Classic still never load it.", new = {
+        { "Upstream", "Fade groups and per-part open-world fade, Pet Target frame, movable resting Zzz, XP orbs that burst from the kill, plugin redraw stand-ins and /dui plugintime, and the rest of 2.6.2 from dayightt/DaylightUI" },
+        { "Retail", "Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, and Forever-only paths gated off" },
+    }, fixed = {
+        { "Upstream", "Guild invite/promote/demote/remove, unlock-mode frame vanishing, action-bar talent-set spells and spell trays, bags Shift sell price/recipe red/full-bag swap/long cooldowns, chat Combat tab/spam note, meters extra swings, cast bars swing timer/Wrack/cast timer, loot roll flash, flight timer, Personal Display mana, controller setup D-pad, plugin setting restore, little visual touches" },
+    } },
     { version = "0.2.8", date = "2026-12-04", summary = "Folds upstream Daylight UI 2.6.1 into the Retail fork while Forever and Classic still never load it.", new = {
         { "Upstream", "Battleground timers for Alterac Valley and Arathi Basin, a Gamepad setup profile, unlock Alt-click under-handles, and the rest of 2.6.1 from dayightt/DaylightUI" },
         { "Retail", "Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, and Forever-only paths gated off" },
