@@ -12,6 +12,31 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased" },
+    { version = "0.2.1", date = "2026-12-02", summary = "Folds upstream Daylight UI 2.5.6 into the Retail fork while Forever and Classic still never load it.", new = {
+        { "Upstream", "Plugin themes, Shift vendor unit price, nameplate pure-red enemy names and right-to-left health fill, and the rest of 2.5.6 from dayightt/DaylightUI" },
+        { "Retail", "Keeps the 0.x version line, Zygor/AutoBar skins, Name-Realm keys, and Forever-only paths gated off" },
+    }, fixed = {
+        { "Upstream", "CDM glow/Ring leftover, Improved Stormstrike timer, raid HoT sizes in BGs, recipe tooltip flicker, classic chat BugSack fade, controller bar press steal, missing raid buffs at pull, combat invite/map blocked warnings, nameplate empty-space click, bag padlock/slot marks, swing timer hide, accent on pop-ups" },
+    } },
+    { version = "2.5.6", date = "2026-12-01", summary = "Plugins can now restyle Daylight UI, Shift shows one item's vendor price, two new nameplate options, and lots of fixes.", new = {
+        { "Tooltip", "Hold Shift over a stack to see what one of them sells for at a vendor" },
+        { "Nameplates", "Enemy players' names can show in the game's pure red, and health bars can fill from the right (thanks tr1age)" },
+        { "Plugins", "Plugins can now restyle Daylight UI and add themes, borders, animations, accents and sounds: daylightui.com/plugins" },
+    }, fixed = {
+        { "Cooldown Manager", "Switching a lit glow to Ring no longer leaves the old glow shape drawn next to it (thanks Pinno)" },
+        { "Cooldown Manager", "Improved Stormstrike placed in the Cooldown Manager shows its buff and the time left on it" },
+        { "Raid frames", "Buff and HoT icons on raid tiles no longer come in two sizes during a battleground" },
+        { "Proc alerts", "The hunter melee proc from Deadly Aspects (Quick Strikes) now lights up" },
+        { "Tooltip", "Recipe tooltips no longer flicker while you hover them" },
+        { "Chat", "With the classic chat style, BugSack no longer fills with chat tab fade errors blamed on Daylight UI" },
+        { "Action bars", "With a controller, an addon that restyles the action bars can no longer stop your button presses" },
+        { "Buffs", "Missing raid buffs set to fights only now show at the pull, and one you cast mid-fight goes away at once" },
+        { "Info panel", "Invites in a fight no longer bring up \"game blocked\" warnings, and the damage meter comes out right afterwards" },
+        { "Quests", "Opening the world map in a fight, or clicking a map pin shared in chat, no longer brings up a \"game blocked\" warning" },
+        { "Nameplates", "Clicking empty space above or below an enemy's nameplate no longer targets it" },
+        { "Bags", "The padlock on locked items is easier to see, and bag slot marks are no longer tiny on 1440p and 4K screens" },
+        { "Little touches", "The swing timer stays hidden after you hide and show the whole UI, and pop-ups like the question box and icon picker take a new accent color at once" },
+    } },
     { version = "0.2.0", date = "2026-12-01", summary = "Folds upstream Daylight UI 2.5.5 into the Retail fork while Forever and Classic still never load it.", new = {
         { "Upstream", "Proc Alerts, Dodges, Watchdog, plugin API expansions, and the 2.3–2.5.5 fixes from dayightt/DaylightUI" },
         { "Retail", "Keeps Retail-only load, Name-Realm keys, StableFrame, and Forever-only map/CDM paths gated off" },

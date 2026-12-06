@@ -1711,6 +1711,26 @@ T.test("cdm glow: each shape is a Style a spell can pick, on icons and bars", fu
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- In game, a clock hidden during a frame can still run its update once that
+-- frame: picking Ring hid Brackets' clock, and the late update drew them back.
+T.test("cdm glow: a shape switched to Ring stays gone after its clock's late update", function()
+    local DUI, AB, set, ess, bars, pick = shapeWorld()
+    local Fx = AB.CdmEffects
+    for _, key in ipairs(DUI.Widgets.SIGNAL_ORDER) do
+        pick(key)
+        local g = Fx.GlowFrame(ess[1])
+        local d = g.glowDriver
+        d.__scripts.OnUpdate(d, 0.05)
+        T.truthy(#sigPieces(g) > 0, key .. " drawn")
+        pick("ring")
+        T.eq(shapeOf(Fx, ess[1]), nil, "no shape lit")
+        d.__scripts.OnUpdate(d, 0.05)
+        T.eq(#sigPieces(g), 0, key .. " gone after the late update")
+        T.truthy(g.parts.mid.clip:IsShown(), "the ring shows")
+    end
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("cdm glow: every shape sits outside the item and inside the game glow's reach", function()
     local DUI, AB, set, ess, bars, pick = shapeWorld()
     local Fx = AB.CdmEffects
@@ -2422,8 +2442,18 @@ T.test("cdm effects: Forever Overpower dodge window stays off on Retail", functi
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+-- Your own swing, and the target dodging it the moment its result lands
+-- (DUI.Dodges tells your dodged attacks from a teammate's). Used to renew an
+-- Overpower window already opened by the game's usable answer on Retail.
+local function myDodge()
+    stub.FireEvent("PLAYER_SWING", 2.6, Enum.PlayerSwingType.MainHand)
+    stub.Advance(0.45)
+    stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1)
+end
+
 -- Overpower and the other strikes the game opens for 5 s showed no time left,
--- so a player couldn't tell whether a stance swap was still worth it.
+-- so a player couldn't tell whether a stance swap was still worth it. On Retail
+-- the window opens from the game's usable answer, not Forever's dodge invent.
 T.test("cdm window: a lit Overpower counts its 5 s down round the icon, renews, ends", function()
     local DUI, AB, set, ess = fxWorld()
     local cds = withCooldowns(ess)
@@ -2439,11 +2469,13 @@ T.test("cdm window: a lit Overpower counts its 5 s down round the icon, renews, 
     ess[2].cooldownInfo.overrideSpellID = 6572
     local Fx, CW = AB.CdmEffects, AB.CdmWindow
     pass(AB)
+    DUI.Dodges.Watch()
     stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
     local function frame(dt) stub.Advance(dt); stub.RunOnUpdate(CW.driver, dt) end
-    T.isnil(CW.Left(ess[1]), "nothing to count before a dodge")
-    myDodge(); stub.RunTimers()
-    T.eq(CW.Left(ess[1]), 5, "the dodge: 5 s")
+    T.isnil(CW.Left(ess[1]), "nothing to count before the game says yes")
+    says[7384] = true
+    stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
+    T.eq(CW.Left(ess[1]), 5, "the game's yes: 5 s")
     local p = CW.Parts(ess[1])
     T.truthy(p and p.frame:IsShown(), "drawn on the icon")
     T.eq(p.text:GetText(), "5")
@@ -2482,10 +2514,11 @@ T.test("cdm window: a lit Overpower counts its 5 s down round the icon, renews, 
     T.isnil(CW.Left(ess[2]), "spent: it doesn't start over by itself")
     stub.FireEvent("UNIT_COMBAT", "player", "PARRY", "", 0, 1); stub.RunTimers()
     T.eq(CW.Left(ess[2]), 5, "a parry starts it again")
-    -- Cast it: gone at once.
+    -- Cast it: gone at once. The game stops saying yes after the cast.
     says[6572] = false
     myDodge(); stub.RunTimers()
     T.eq(CW.Left(ess[1]), 5)
+    says[7384] = false
     stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 7384); stub.RunTimers()
     stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
     T.isnil(CW.Left(ess[1]), "used: no time left shown")
@@ -2505,7 +2538,8 @@ end)
 
 -- Swapping stances with Overpower lit put its count back to 5: on the swap the
 -- game says "not usable" for a moment, which closed the count, and the yes
--- after it started a new one.
+-- after it started a new one. On Retail the window follows the game's usable
+-- answer (no Forever invent while out of Battle Stance).
 T.test("cdm window: a stance swap keeps Overpower's time left", function()
     local DUI, AB, set, ess = fxWorld()
     local cds = withCooldowns(ess)
@@ -2520,24 +2554,27 @@ T.test("cdm window: a stance swap keeps Overpower's time left", function()
     ess[1].cooldownInfo.overrideSpellID = 7384
     local CW = AB.CdmWindow
     pass(AB)
+    DUI.Dodges.Watch()
     stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
     local function frame(dt) stub.Advance(dt); stub.RunOnUpdate(CW.driver, dt) end
-    -- Dodged in Berserker Stance, then 2 s later into Battle Stance: the game
-    -- says no on the swap, then yes.
-    myDodge(); stub.RunTimers()
+    -- Lit, then 2 s later a stance swap flickers the game's usable answer.
+    says[7384] = true
+    stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
     frame(2)
     stance = 1
+    says[7384] = false
+    stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
     stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
     says[7384] = true
     stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
     T.near(CW.Left(ess[1]), 3, 0.001, "into Battle Stance: still 3 s left")
-    -- And back out, the game saying no for a moment again.
+    -- And another flicker a second later: still the same window.
     frame(1)
     says[7384] = false
     stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
-    stance = 3
-    stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
-    T.near(CW.Left(ess[1]), 2, 0.001, "back to Berserker Stance: 2 s left")
+    says[7384] = true
+    stub.FireEvent("SPELL_UPDATE_USABLE"); stub.RunTimers()
+    T.near(CW.Left(ess[1]), 2, 0.001, "after another usable flicker: 2 s left")
     -- A new dodge still gives the full time back.
     myDodge(); stub.RunTimers()
     T.eq(CW.Left(ess[1]), 5, "a new dodge: 5 s")
