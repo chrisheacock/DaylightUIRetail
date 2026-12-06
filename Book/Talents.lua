@@ -1105,7 +1105,12 @@ function Talents.Build(page)
     page.note:Hide()
     page:HookScript("OnHide", function(self) self.shownBefore = nil end)
     for _, e in ipairs(Talents.EVENTS) do
-        DUI.RegisterEvent(e, function() Talents.Soon() end)
+        -- A fight only changes the buttons, which every open paints anyway.
+        local fight = e == "PLAYER_REGEN_ENABLED" or e == "PLAYER_REGEN_DISABLED"
+        DUI.RegisterEvent(e, function()
+            if not fight then Talents.stale = true end
+            Talents.Soon()
+        end)
     end
 end
 
@@ -1165,16 +1170,43 @@ function Talents.ColumnWidths(trees, avail)
     return widths
 end
 
+-- Reset if the viewed Forever set no longer exists or became the active one.
+local function checkGroup()
+    if DUI.Client.Retail() then return end
+    local TD = ns.TalentData
+    if Talents.group and (Talents.group > TD.NumGroups() or Talents.group == TD.ActiveGroup()) then Talents.group = nil end
+end
+
+local function currentConfigID()
+    return DUI.Client.Retail() and ns.Spend.Config() or ns.TalentData.ConfigID(Talents.group)
+end
+
+-- Opening the page. Reading every talent and laying out the trees took about
+-- 10 ms, so when nothing changed while it was shut (no talent event, the same
+-- set, size and look) the trees stay as drawn and only the buttons, the set
+-- chips and the search are painted again.
+function Talents.Show(page)
+    checkGroup()
+    local w, h = ns.Window.PageSize("talents")
+    local shown = Talents.shown
+    if Talents.stale or not (Talents.data and shown) or shown.configID ~= currentConfigID()
+        or shown.w ~= w or shown.h ~= h or shown.unit ~= DUI.Pixel.Px(page, 1) then
+        return Talents.Fill(page)
+    end
+    paintSets(page)
+    Talents.Buttons(page)
+    Talents.Search(page.search:GetText() or "")
+    page.shownBefore = true
+end
+
 function Talents.Fill(page)
     local TD = ns.TalentData
-    -- Reset if the viewed Forever set no longer exists or became the active one.
-    if not DUI.Client.Retail() and Talents.group and (Talents.group > TD.NumGroups() or Talents.group == TD.ActiveGroup()) then
-        Talents.group = nil
-    end
+    checkGroup()
     paintSets(page)
     local configID = DUI.Client.Retail() and ns.Spend.Config() or TD.ConfigID(Talents.group)
     local data = configID and TD.Read(configID) or nil
     Talents.data = data
+    Talents.stale, Talents.shown = nil, nil
     local foot = page.foot
     Talents.Buttons(page)
     if not data or #data.trees == 0 then
@@ -1196,7 +1228,9 @@ function Talents.Fill(page)
     if page.loadouts then page.loadouts:Show() end
     if page.builds and not DUI.Client.Retail() then page.builds:Show() end
     page.actions.frame:Show()
-    Talents.Layout(page, data, ns.Window.PageSize("talents"))
+    local w, h = ns.Window.PageSize("talents")
+    Talents.Layout(page, data, w, h)
+    Talents.shown = { configID = configID, w = w, h = h, unit = DUI.Pixel.Px(page, 1) }
     -- Count to the new value, with a bump when points go up (level up, reset).
     local was = foot.leftShown
     foot.leftShown = data.left

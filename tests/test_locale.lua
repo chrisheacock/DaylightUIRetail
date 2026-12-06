@@ -30,6 +30,15 @@ T.test("the client's locale is read before Core.lua", function()
     end)
 end)
 
+-- Forever's own dungeon names stay translated for the shared locale table, but
+-- Retail empties Pins.ENTRANCES so those pins never draw. Only check the strings.
+T.test("Forever dungeon names stay translated even though Retail draws none", function()
+    local es = K.LoadLanguage(K.LanguageFiles().esES, "esES")
+    for _, english in ipairs({ "Alcaz Prison", "Blackmaw Hold", "Shaper's Terrace", "Krol'dok Stronghold", "Drowned City" }) do
+        T.truthy(es[english] and es[english] ~= "" and es[english] ~= english, english .. " is translated")
+    end
+end)
+
 -- The language picked on Home, saved account-wide, is put on as the saved
 -- settings load: before any module file runs, so their text reads it too.
 T.test("a picked language shows on Daylight UI's text, the client keeps its own", function()
