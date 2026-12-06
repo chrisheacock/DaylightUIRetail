@@ -1,6 +1,13 @@
+# DaylightUI 0.2.2
+
+Bag items can be used again on Retail Midnight without a Blizzard UI block.
+
+## Fixed
+- Bags: Right-clicking a bag item no longer pops "blocked from an action available only to the Blizzard UI"; uses go through a secure /use overlay on Retail
+
 # DaylightUI 0.2.1
 
-Folds upstream Daylight UI 2.5.6 into the Retail fork. Forever clients still never load it.
+Folds upstream Daylight UI 2.5.6 into the Retail fork while Forever and Classic still never load it.
 
 ## New
 - Upstream: Plugin themes, Shift vendor unit price, nameplate pure-red enemy names and right-to-left health fill, and the rest of 2.5.6 from dayightt/DaylightUI
@@ -35,19 +42,14 @@ Plugins can now restyle Daylight UI, Shift shows one item's vendor price, two ne
 
 # DaylightUI 0.2.0
 
-Folds upstream Daylight UI 2.5.5 into the Retail fork. Forever clients still never load it.
+Folds upstream Daylight UI 2.5.5 into the Retail fork while Forever and Classic still never load it.
 
 ## New
-- Upstream: Proc Alerts module, Dodges helper, Watchdog, performance work, plugin API expansions, and the rest of 2.3–2.5.5 from dayightt/DaylightUI
-- Retail: Keeps Name-Realm keys, StableFrame, map level API, and Forever-only data gated off
+- Upstream: Proc Alerts, Dodges, Watchdog, plugin API expansions, and the 2.3–2.5.5 fixes from dayightt/DaylightUI
+- Retail: Keeps Retail-only load, Name-Realm keys, StableFrame, and Forever-only map/CDM paths gated off
 - Skins: Zygor Guides window chrome and AutoBar bar holders, behind Other addons switches
 - Map: Forever-only Hyjal and Riverglades flight masters left out of the pin data
 - Character: Stats sheet drops Forever hit/expertise/Spirit and shows Mastery, Versatility, Leech, Avoidance
-
-## Fixed
-- Merge: Retail load gates and happiness/map/CDM Forever paths preserved through the upstream fold
-- Tests: stub gains screen-edge helpers and Client.lua load; map pin tests no longer expect Forever ENTRANCES
-
 
 # DaylightUI 2.5.5
 

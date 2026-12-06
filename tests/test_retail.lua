@@ -159,12 +159,12 @@ T.test("info panel: Soul Shards prefer the warlock power type", function()
     _G.Enum.PowerType = nil
 end)
 
-T.test("version: Retail fork is 0.2.1 after the upstream fold", function()
+T.test("version: Retail fork is 0.2.2 after the bags use fix", function()
     local DUI = stub.Load()
-    T.eq(DUI.Notes.Latest(), "0.2.1")
+    T.eq(DUI.Notes.Latest(), "0.2.2")
     local f = assert(io.open("DaylightUI.toc", "r"))
     local toc = f:read("*a"); f:close()
-    T.eq(string.match(toc, "## Version:%s*(%S+)"), "0.2.1")
+    T.eq(string.match(toc, "## Version:%s*(%S+)"), "0.2.2")
 end)
 
 T.test("skins: Zygor Guides and AutoBar switches are registered", function()
