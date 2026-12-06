@@ -1592,6 +1592,7 @@ local function statRow(page, group, id)
 end
 
 -- A battleground hides the stats for the whole match, out of combat too.
+-- Forever's hit row is gated off on Retail; crit is on both sheets.
 T.test("character page: in a battleground, out of combat, the tip says after the match", function()
     local P, ns = charPage()
     stub.SetInstance("pvp")
@@ -1600,7 +1601,7 @@ T.test("character page: in a battleground, out of combat, the tip says after the
     local page = openChar(ns)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
     _G.PaperDollStatTooltip = function() end
-    P.StatTip(statRow(page, "attack", "hit"))
+    P.StatTip(statRow(page, "attack", "crit"))
     _G.PaperDollStatTooltip = nil
     T.eq(CW.Calls("tipLine")[1], "More after the match.")
 end)
@@ -1613,7 +1614,7 @@ T.test("character page: first opened in a battleground, the sums show their last
     CW.state.secret = true
     local page = openChar(ns)
     T.eq(statRow(page, "attack", "ap").value:GetText(), "950")
-    T.truthy(statRow(page, "attack", "hit").value:GetText() ~= "--", "hit too")
+    T.truthy(statRow(page, "attack", "crit").value:GetText() ~= "--", "crit too")
 end)
 
 T.test("character page: after a /reload in a battleground the sums keep their last plain value", function()
