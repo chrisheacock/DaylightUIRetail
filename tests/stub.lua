@@ -797,7 +797,22 @@ function Widget:Raise()
             top = math.max(top, w.__level)
         end
     end
-    self.__level = math.min(10000, math.max(self.__level or 0, top + 1))
+    local was = self.__level or 0
+    self.__level = math.min(10000, math.max(was, top + 1))
+    -- The client moves the children with it, and one set below its parent (a
+    -- shell's background) comes up to just above it: seen in game, the card's
+    -- background then drew over its own buttons.
+    local delta = self.__level - was
+    if delta == 0 then return end
+    local function lift(f)
+        for _, child in ipairs({ f:GetChildren() }) do
+            if type(child.__level) == "number" then
+                child.__level = math.max(child.__level + delta, f.__level + 1)
+            end
+            lift(child)
+        end
+    end
+    lift(self)
 end
 -- In secure mode an attribute change runs what the client would run: the frame's
 -- _onstate-<name> snippet for a "state-<name>" attribute, and its OnAttributeChanged.
@@ -1250,6 +1265,16 @@ end
 -- Invite and Promote run from a click on an addon's menu. The game's secure slash
 -- commands (/ginvite, /gpromote...) run inside a secure macro click are allowed.
 -- Returns true when the call may run.
+-- A call the client refuses from any macro, even a secure one with no addon
+-- taint: the game's "A macro script has been blocked from an action only
+-- available to the Blizzard UI" box. Seen in game with the guild's Invite run
+-- by a secure /ginvite macro button. Returns true when the call may run.
+function stub.NotFromMacro(what)
+    if (stub.inMacro or 0) == 0 then return true end
+    stub.errors[#stub.errors + 1] = "MACRO_ACTION_FORBIDDEN: " .. what
+    return false
+end
+
 function stub.SecureOnly(what)
     if (stub.inSecure or 0) > 0 then return true end
     stub.errors[#stub.errors + 1] = "ADDON_ACTION_FORBIDDEN: " .. what
@@ -2406,7 +2431,23 @@ end
 _G.UnitPower = function(u, kind)
     local x = U(u)
     if kind == 0 then return x and x.mana or 0 end
+    -- A warrior's combo point (power 4) is the Overpower window on Forever.
+    if kind == 4 and x and (x.comboPoints ~= nil or x.class == "WARRIOR") then return x.comboPoints or 0 end
     return x and x.power or 0
+end
+-- Your attack dodged, as the game tells it on Forever: the target's DODGE and,
+-- a moment later, a warrior's combo point (the Overpower window).
+function stub.MyDodge(before)
+    stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1)
+    if before then stub.Advance(before) end
+    local me = stub.units.player
+    me.comboPoints = (me.comboPoints or 0) + 1
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "COMBO_POINTS")
+end
+-- The combo point gone: Overpower spent or its window over.
+function stub.ComboGone()
+    stub.units.player.comboPoints = 0
+    stub.FireEvent("UNIT_POWER_FREQUENT", "player", "COMBO_POINTS")
 end
 _G.UnitPowerMax = function(u, kind)
     local x = U(u)
@@ -2850,9 +2891,21 @@ function stub.SecureClick(b, button, down)
             if text == "/reload" then ReloadUI()
             elseif useItem then useBagItem(useItem)
             elseif type(text) == "string" then
-                -- A macro runs its lines one after another.
-                for line in string.gmatch(text, "[^\n]+") do slashLine(line) end
+                -- A macro runs its lines one after another. stub.inMacro says a
+                -- call runs from a macro: some calls refuse that (stub.NotFromMacro).
+                stub.inMacro = (stub.inMacro or 0) + 1
+                local okm, errm = pcall(function()
+                    for line in string.gmatch(text, "[^\n]+") do slashLine(line) end
+                end)
+                stub.inMacro = stub.inMacro - 1
+                if not okm then error(errm, 0) end
             end
+        end
+        -- SECURE_ACTIONS.click: clicks the "clickbutton" frame. A disabled
+        -- button's Click does nothing.
+        if acts and attr("type") == "click" then
+            local d = attr("clickbutton")
+            if type(d) == "table" and d.Click and not (d.IsEnabled and not d:IsEnabled()) then d:Click(button) end
         end
         -- SECURE_ACTIONS.item (SecureTemplates.lua): an item that can be worn and
         -- isn't is equipped by name, whatever else it does; anything else is used.

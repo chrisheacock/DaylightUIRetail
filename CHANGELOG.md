@@ -1,3 +1,17 @@
+# DaylightUI 0.2.10
+
+Folds upstream Daylight UI 2.6.3 into the Retail fork while Forever and Classic still never load it.
+
+## New
+- Upstream: Plugin meters/click-cast/aura lists, Shift on mailbox Collect all for gold only, distances in meters, swing timer green for queued Cleave, and the rest of 2.6.3 from dayightt/DaylightUI
+- Retail: Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, and Forever-only paths gated off
+
+## Changed
+- Upstream: Loot roll cards are smaller, show who picked Need/Greed/Pass with their rolls, and no longer jump around
+
+## Fixed
+- Upstream: BG capture shift-click time, BG countdown burst/logo, long Requires tooltip line, controller options D-pad, Overpower dodge procs (Forever-gated), character stats in BG / PvP rank, Aspect of Cheetah mounted, CDM form-specific buff/debuff, action bar talent-set spells, guild invite macro blocked box, little visual touches
+
 # DaylightUI 0.2.9
 
 Folds upstream Daylight UI 2.6.2 into the Retail fork while Forever and Classic still never load it.
