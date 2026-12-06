@@ -1,3 +1,10 @@
+# DaylightUI 0.2.3
+
+Vendor sell, bank deposit, mail and trade right-clicks on bag items use the same secure path as plain use on Retail Midnight.
+
+## Fixed
+- Bags: Right-click sell / deposit / attach (vendor, bank, mail, trade, AH) no longer falls back to the tainted slot click that Midnight blocks; Retail keeps the secure /use overlay for those hand-overs too
+
 # DaylightUI 0.2.2
 
 Bag items can be used again on Retail Midnight without a Blizzard UI block.

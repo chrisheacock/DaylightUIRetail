@@ -253,13 +253,14 @@ end
 -- clicks, drags and hovering go through to the slot. It takes the pointer too
 -- (a frame that ignores the pointer gets no clicks), so it shows the slot's
 -- tooltip and highlight while on it.
--- On Retail it covers every mouse right-click. Forever still only needs it with
--- the game's controller UI on (with that off, Forever keeps the slot's own
--- click). Also off (the slot's own click instead) in a fight, with a modifier
--- key down, with an item on the cursor, while a spell is targeting (Disenchant
--- goes through the slot, so a locked slot can refuse it, see Guard.lua), on a
--- locked slot, and where a right-click hands the item over (Window.HandsOver:
--- vendor, bank, mail, trade, auction house...).
+-- On Retail it covers every mouse right-click, including hand-over (vendor sell,
+-- bank/mail/trade/AH): /use bag slot is still UseContainerItem, which sells or
+-- deposits when those windows are open. Forever still only needs the overlay
+-- with the game's controller UI on, and Forever still leaves hand-over to the
+-- slot's own click. Also off (the slot's own click instead) in a fight, with a
+-- modifier key down, with an item on the cursor, while a spell is targeting
+-- (Disenchant goes through the slot, so a locked slot can refuse it, see
+-- Guard.lua), and on a locked slot.
 local useButton    -- the secure use button, made on the first hover
 local useSlot      -- the slot under the pointer, kept through a fight
 local enteringFromUseButton = false
@@ -291,6 +292,14 @@ end
 local function needSecureUse()
     if DUI.Client and DUI.Client.Retail and DUI.Client.Retail() then return true end
     return controllerUIOn()
+end
+
+-- Forever leaves vendor/bank/mail/trade/AH right-clicks on the slot (hand-over).
+-- Retail must not: that click is the same blocked UseContainerItem path, and
+-- /use bag slot still sells or deposits through SecureCmdUseItem.
+local function handOverKeepsOwnClick(info)
+    if DUI.Client and DUI.Client.Retail and DUI.Client.Retail() then return false end
+    return ns.Window and ns.Window.HandsOver(info)
 end
 
 local function spellTargeting()
@@ -429,7 +438,7 @@ function Items.UseOver(slotButton, fromEvent)
     if not ours or not needSecureUse() or type(bag) ~= "number" or type(slot) ~= "number"
         or slotButton.dluiGuarded or spellTargeting()
         or (IsModifierKeyDown and IsModifierKeyDown()) or Items.CursorBusy()
-        or (ns.Window and ns.Window.HandsOver(Items.InfoAt(bag, slot)))
+        or handOverKeepsOwnClick(Items.InfoAt(bag, slot))
         or (fromEvent and not stillUnderPointer(slotButton)) then
         return Items.UseOff(true)
     end
