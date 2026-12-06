@@ -2442,14 +2442,10 @@ T.test("cdm effects: Forever Overpower dodge window stays off on Retail", functi
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
--- Your own swing, and the target dodging it the moment its result lands
--- (DUI.Dodges tells your dodged attacks from a teammate's). Used to renew an
--- Overpower window already opened by the game's usable answer on Retail.
-local function myDodge()
-    stub.FireEvent("PLAYER_SWING", 2.6, Enum.PlayerSwingType.MainHand)
-    stub.Advance(0.45)
-    stub.FireEvent("UNIT_COMBAT", "target", "DODGE", "", 0, 1)
-end
+-- Your attack dodged: the target's DODGE, then the combo point it gives you
+-- (DUI.Dodges reads the window from that point). Used to renew an Overpower
+-- window already opened by the game's usable answer on Retail.
+local function myDodge() stub.MyDodge(0.05) end
 
 -- Overpower and the other strikes the game opens for 5 s showed no time left,
 -- so a player couldn't tell whether a stance swap was still worth it. On Retail
@@ -2498,7 +2494,7 @@ T.test("cdm window: a lit Overpower counts its 5 s down round the icon, renews, 
     T.near(CW.Left(ess[1]), 3, 0.001, "someone else's dodge doesn't renew it")
     -- Dodged again while lit: full time back. The target's dodge is Overpower's
     -- trigger, not Revenge's.
-    frame(0.55)
+    frame(0.95)
     myDodge(); stub.RunTimers()
     T.eq(CW.Left(ess[1]), 5, "a new dodge: 5 s again")
     T.near(CW.Left(ess[2]), 4, 0.001, "Revenge isn't renewed by the target's dodge")
@@ -3369,6 +3365,35 @@ local function auraWorld(selfAura, buffIcons)
     place(D, set, 41, 1, 1)
     return DUI, AB, E, D, set, ess, bars, icons
 end
+
+-- A bleed tracked by Daylight UI's own aura icon (no game item for it) never asked
+-- its form: set to Cat Form only, Rake and Rip still showed in Bear Form.
+T.test("cdm auras: an aura icon left out of the form you're in goes away, back in its form", function()
+    local DUI, AB, E, D, set = auraWorld(false)
+    DUI.DB.General().motion = false
+    stub.units.player = stub.units.player or { name = "Tester" }
+    stub.units.player.class = "DRUID"
+    local form = 2
+    local spells = { 5487, 768 }
+    _G.GetNumShapeshiftForms = function() return #spells end
+    _G.GetShapeshiftFormInfo = function(i) return 136000 + i, form == i, true, spells[i] end
+    T.truthy(D.SetSpellValue(set, 41, "hideInBear", true))
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM")
+    AB.CdmRows.Refresh(); stub.RunTimers()
+    local h = AB.CdmAuras.Frame(41)
+    T.truthy(h and h:IsShown() and h:GetAlpha() > 0, "Cat Form: shown")
+    form = 1
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
+    AB.CdmRows.Refresh(); stub.RunTimers()
+    T.truthy(not frameOf(41):IsShown() or h:GetAlpha() == 0, "Bear Form: out of sight")
+    stub.FireEvent("PLAYER_TARGET_CHANGED"); stub.RunTimers()
+    T.truthy(not frameOf(41):IsShown() or h:GetAlpha() == 0, "a new target doesn't bring it back")
+    form = 2
+    stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers()
+    AB.CdmRows.Refresh(); stub.RunTimers()
+    T.truthy(frameOf(41):IsShown() and h:GetAlpha() > 0, "back in Cat Form: back")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
 
 -- selfAura false doesn't mean "on the target": Battle Shout says false because
 -- it reaches the party. The game looks on you, then your target, whatever it says

@@ -12,6 +12,14 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased" },
+    { version = "0.2.10", date = "2026-12-06", summary = "Folds upstream Daylight UI 2.6.3 into the Retail fork while Forever and Classic still never load it.", new = {
+        { "Upstream", "Plugin meters/click-cast/aura lists, Shift on mailbox Collect all for gold only, distances in meters, swing timer green for queued Cleave, and the rest of 2.6.3 from dayightt/DaylightUI" },
+        { "Retail", "Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, and Forever-only paths gated off" },
+    }, changed = {
+        { "Upstream", "Loot roll cards are smaller, show who picked Need/Greed/Pass with their rolls, and no longer jump around" },
+    }, fixed = {
+        { "Upstream", "BG capture shift-click time, BG countdown burst/logo, long Requires tooltip line, controller options D-pad, Overpower dodge procs (Forever-gated), character stats in BG / PvP rank, Aspect of Cheetah mounted, CDM form-specific buff/debuff, action bar talent-set spells, guild invite macro blocked box, little visual touches" },
+    } },
     { version = "0.2.9", date = "2026-12-05", summary = "Folds upstream Daylight UI 2.6.2 into the Retail fork while Forever and Classic still never load it.", new = {
         { "Upstream", "Fade groups and per-part open-world fade, Pet Target frame, movable resting Zzz, XP orbs that burst from the kill, plugin redraw stand-ins and /dui plugintime, and the rest of 2.6.2 from dayightt/DaylightUI" },
         { "Retail", "Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, and Forever-only paths gated off" },
