@@ -44,7 +44,8 @@ DB.GENERAL_DEFAULTS = {
     fontScale = 1,
     scale = 1, -- every DaylightUI frame and window (Movers.Scale, Win.Scale)
     frameScales = {}, -- [mover key] = one piece's own size, set with the wheel in unlock mode
-    softness = 0.15,
+    softness = 0.15, -- class, reaction and power colors eased toward gray (no slider)
+    accentSoftness = 0, -- Color softness: the accent eased toward gray
     brightness = 0.95,
     borderAlpha = 1,
     shadowAlpha = 0.35,
@@ -54,6 +55,20 @@ DB.GENERAL_DEFAULTS = {
     borderCustom = { 0.72, 0.70, 0.66 },
     shadowColor = "black",
     shadowCustom = { 0.72, 0.70, 0.66 },
+    -- The border glow (ShellGlow.lua): "off", "soft" or "neon". The border
+    -- itself is lit, with a tight light around it, in glowColor: "border"
+    -- (match it), "accent", "class", "classGradient", "daylight", "custom"
+    -- (glowCustom) or "custom2" (glowCustom to glowCustom2).
+    glow = "off",
+    glowColor = "border",
+    glowCustom = { 0.184, 0.420, 1.000 },
+    glowCustom2 = { 1.000, 0.227, 0.549 },
+    glowPx = 8,
+    glowAlpha = 0.5,
+    glowBlend = "normal",
+    glowShadow = false,
+    glowCore = 0,
+    glowTight = 0.6,
     windowAlpha = 0.85, -- every window's background, Daylight UI's and skinned game ones (Shell opts.window)
     windowTint = "daylight", -- their color: "daylight" (the look's own), "class" (a dark class tint), "custom"
     windowTintColor = { 0.078, 0.078, 0.090 }, -- the color when windowTint is "custom"
@@ -481,7 +496,20 @@ DB.BACKS = { { "Chat", "panelAlpha" }, { "InfoPanel", "panelAlpha" }, { "Quests"
 -- its own (Style.LookOf), under General's names.
 DB.LOOK_KEYS = { "heavyBorder", "gradientBorder", "borderPx", "cornerPx", "borderAlpha",
                  "shadowPx", "shadowAlpha", "windowAlpha", "windowTint", "windowTintColor",
-                 "borderColor", "borderCustom", "shadowColor", "shadowCustom" }
+                 "borderColor", "borderCustom", "shadowColor", "shadowCustom",
+                 "glow", "glowColor", "glowCustom", "glowCustom2", "glowPx", "glowAlpha", "glowBlend",
+                 "glowShadow", "glowCore", "glowTight" }
+-- A part's own border glow (a unit frame piece, a bar, a window section):
+-- glowPart is "general" (follow General > Appearance), "off", "soft" or
+-- "neon", and the rest is its own color, size and strength for the last two.
+DB.GLOW_PART_KEYS = { "glowColor", "glowCustom", "glowCustom2", "glowPx", "glowAlpha" }
+-- Puts a part's glow defaults into its settings table's defaults.
+function DB.GlowDefaults(t)
+    t = t or {}
+    t.glowPart = "general"
+    for _, k in ipairs(DB.GLOW_PART_KEYS) do t[k] = DB.Copy(DB.GENERAL_DEFAULTS[k]) end
+    return t
+end
 
 -- Every section with a "Use Daylight UI global style" switch ({ scope, path of
 -- its look table }). General's Apply turns them all back on
@@ -492,7 +520,8 @@ DB.WINDOW_SCOPES = { "Bags", "Character", "NPC", "Book", "Inspect", "Professions
 DB.LOOKS = { { "Chat", "frameStyle" }, { "InfoPanel", "frameStyle" }, { "InfoPanel", "map.frameStyle" },
              { "InfoPanel", "databar.frameStyle" }, { "InfoPanel", "meter.frameStyle" }, { "InfoPanel", "threat.frameStyle" },
              { "Quests", "frameStyle" }, { "Tooltip", "frameStyle" }, { "Buffs", "settings.frameStyle" },
-             { "Buffs", "settings.debuff.frameStyle" }, { "QoL", "lootFeedFrame" }, { "QoL", "flightFrame" } }
+             { "Buffs", "settings.debuff.frameStyle" }, { "QoL", "lootFeedFrame" }, { "QoL", "flightFrame" },
+             { "Nameplates", "frameStyle" } }
 for _, scope in ipairs(DB.WINDOW_SCOPES) do DB.LOOKS[#DB.LOOKS + 1] = { scope, "frameStyle" } end
 function DB.OwnBacks(p)
     if type(p.modules) ~= "table" then return end

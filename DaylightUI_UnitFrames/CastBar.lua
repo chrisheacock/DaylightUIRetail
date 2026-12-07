@@ -269,8 +269,10 @@ function CB.Create(unit, attachTo, into, opts)
     h.unit, h.attached, h.into = unit, attachTo, into
     h.kind, h.home, h.inFrame = opts.kind or unit, home, type(opts.parent) ~= "nil"
     if into then
-        -- Opaque, so the power bar underneath doesn't show through.
+        -- Opaque, so the power bar underneath doesn't show through. The frame
+        -- keeps it so Layers can move it with the power bar it covers.
         h:SetFrameLevel(into:GetFrameLevel() + 2)
+        attachTo.insideCast = h
         h.bg = h:CreateTexture(nil, "BACKGROUND")
         h.bg:SetAllPoints(h)
         local b = Style.BACKGROUND
@@ -699,7 +701,7 @@ function CB.Layout(h, cfg, parentCfg)
     -- Its own border, corners and shadow (playerCastbar.shell), else General's.
     local own = not h.into and ns.UF.OwnShell(cfg) or nil
     h.ownBorder = own and tonumber(own.borderPx) or nil
-    local px = h.into and 0 or ns.UF.WriteShell(Style.GetShell(h), own)
+    local px = h.into and 0 or ns.UF.WriteShell(Style.GetShell(h), own, cfg.shell)
     local T = h.into and 0 or Pixel.Px(h, px)
     -- A party bar's height is the bar itself, with the border around it: a
     -- short bar that counted its border had almost no room left for the fill

@@ -594,6 +594,48 @@ function Widget:SetHeight(h) guard(self, "SetHeight"); self.__h = h end
 -- too: its sizes, points and text widths read back secret. The fake game
 -- doesn't follow anchors, so a test marks a widget with stub.HeldSecret.
 function stub.HeldSecret(w, on) w.__heldSecret = on ~= false or nil end
+
+-- The game's color picker (Blizzard_ColorPickerFrame ColorPickerFrame.lua), as
+-- ColorPickerFrame. Its wheel's OnColorSelect calls swatchFunc then
+-- opacityFunc, and SetupColorPickerAndShow sets the wheel to the starting
+-- color (SetColorRGB) after taking the new swatchFunc, so opening it calls
+-- that too (the widget firing OnColorSelect for a scripted SetColorRGB is a
+-- guess). Okay calls both again, then hides; Cancel calls cancelFunc.
+-- cp:Move(r, g, b) is a step of a drag on the wheel.
+function stub.ColorPicker()
+    local cp = CreateFrame("Frame", "ColorPickerFrame", UIParent)
+    cp:Hide()
+    local color, alpha = { 1, 1, 1 }, 1
+    local function selected()
+        if cp.swatchFunc then cp.swatchFunc() end
+        if cp.opacityFunc then cp.opacityFunc() end
+    end
+    function cp:GetColorRGB() return color[1], color[2], color[3] end
+    function cp:GetColorAlpha() return alpha end
+    function cp:SetupColorPickerAndShow(info)
+        self.swatchFunc, self.opacityFunc, self.cancelFunc = info.swatchFunc, info.opacityFunc, info.cancelFunc
+        self.previousValues = { r = info.r, g = info.g, b = info.b, a = info.opacity }
+        alpha = info.opacity or 1
+        color = { info.r, info.g, info.b }
+        selected()
+        self:Show()
+    end
+    function cp:Move(r, g, b)
+        color = { r, g, b }
+        selected()
+    end
+    function cp:Okay()
+        self.swatchFunc()
+        if self.opacityFunc then self.opacityFunc() end
+        self:Hide()
+    end
+    function cp:Cancel()
+        if self.cancelFunc then self.cancelFunc(self.previousValues) end
+        self:Hide()
+    end
+    _G.ColorPickerFrame = cp
+    return cp
+end
 function Widget:GetWidth()
     if rawget(self, "__tipSecret") or rawget(self, "__heldSecret") then return stub.Secret(self.__w or 0) end
     return self.__w or 0
@@ -913,10 +955,13 @@ function Widget:GetAtlas() return self.__atlas end
 function Widget:SetTexCoord(...) self.__texCoord = { ... } end
 function Widget:GetTexCoord() return unpack(self.__texCoord or { 0, 0, 0, 1, 1, 0, 1, 1 }) end
 -- Takes a secret cell, as in game; a missing one (plain or secret) errors.
-function Widget:SetSpriteSheetCell(cell, rows, cols)
+-- __sheet = { rows, cols, cellWidth, cellHeight }. Seen in game on a 1024 sheet
+-- of 256-pixel cells: without the cell size it drew the whole sheet (__wholeSheet).
+function Widget:SetSpriteSheetCell(cell, rows, cols, cellW, cellH)
     local v = isSecret(cell) and rawget(cell, "__value") or cell
     if type(v) ~= "number" then error("SetSpriteSheetCell: bad cell", 2) end
-    self.__cell, self.__sheet = cell, { rows, cols }
+    self.__cell, self.__sheet = cell, { rows, cols, cellW, cellH }
+    self.__wholeSheet = cellW == nil or cellH == nil
 end
 function Widget:SetBlendMode(m) self.__blend = m end
 function Widget:GetBlendMode() return self.__blend or "BLEND" end
@@ -931,7 +976,18 @@ function Widget:SetVertexColor(r, g, b, a)
     self.__vertex = { r, g, b, a }; self.__gradient = nil
     self.__vertexAlpha = stub.AlphaRule and rawget(self, "__type") == "Texture" and a or nil
 end
-function Widget:GetVertexColor() local v = self.__vertex or {}; return v[1] or 1, v[2] or 1, v[3] or 1, v[4] or 1 end
+-- The same one alpha reads back as the vertex color's 4th value, so a texture
+-- hidden with SetAlpha(0) reports a clear vertex color (BackdropTemplateMixin's
+-- GetBackdropColor is its Center's GetVertexColor). Under stub.AlphaRule.
+function Widget:GetVertexColor()
+    local v = self.__vertex or {}
+    local a = v[4] or 1
+    if stub.AlphaRule and rawget(self, "__type") == "Texture" then
+        a = self.__vertexAlpha
+        if a == nil then a = self.__alpha or v[4] or 1 end
+    end
+    return v[1] or 1, v[2] or 1, v[3] or 1, a
+end
 function Widget:SetRotation(r) self.__rotation = r end
 function Widget:SetDesaturated(v) self.__desaturated = v and true or false end
 function Widget:SetDesaturation(v) self.__desaturation = v; self.__desaturated = v ~= 0 end
@@ -1475,6 +1531,10 @@ end
 function Widget:GetMinMaxValues() return self.__min, self.__max end
 function Widget:GetValue() return self.__value end
 function Widget:SetStatusBarColor(r, g, b, a) self.__barColor = { r, g, b, a } end
+function Widget:GetStatusBarColor()
+    local c = self.__barColor or { 1, 1, 1, 1 }
+    return c[1], c[2], c[3], c[4]
+end
 -- Buttons take the mouse from the start, other frames once asked. On a protected
 -- frame this is a protected change.
 function Widget:EnableMouse(on)
@@ -1560,7 +1620,19 @@ function Widget:RemoveMaskTexture(m)
         if x == m then table.remove(self.__masks, i) return end
     end
 end
-function Widget:SetTexture(p, wrapH, wrapV, filter) self.__texture = p; self.__wrap = wrapH; self.__filter = filter; self.__atlas = nil; return true end
+-- The client takes a file path or id (textureAsset: cstring?), secret or not,
+-- and errors on anything else, a function or a table.
+function Widget:SetTexture(p, wrapH, wrapV, filter)
+    local kind = type(p)
+    if p ~= nil and kind ~= "string" and kind ~= "number" and not isSecret(p) then
+        error("bad argument #1 to 'SetTexture' (string expected, got " .. kind .. ")", 2)
+    end
+    -- The docs say it takes secrets, but the client refuses a secret file name
+    -- (seen in game, a battleground player's hidden class joined into a path).
+    -- A secret file id (a cast's icon) is fine.
+    if isSecret(p) and type(rawget(p, "__value")) == "string" then error("Texture:SetTexture(): Cannot set texture to a secret string value.", 2) end
+    self.__texture = p; self.__wrap = wrapH; self.__filter = filter; self.__atlas = nil; return true
+end
 function Widget:GetTexture() return self.__texture end
 -- The client knows a file by its id, so a texture set by path reads back the id
 -- when the file has one. Tests list them in stub.fileIDs (lowercase, backslashes,
@@ -2369,6 +2441,8 @@ _G.UnitClassBase = function(u)
     return x.class, id
 end
 _G.UnitClass = function(u)
+    -- The game refuses a missing unit (seen in game on a spare group tile).
+    if u == nil then error("bad argument #1 to 'UnitClass' (Usage: local className, classFilename, classID = UnitClass(unit))", 2) end
     local token, id = UnitClassBase(u)
     if token ~= nil then return token, token, id end
 end
@@ -2846,6 +2920,13 @@ local function slashLine(text)
             if string.lower(word) == string.lower(cmd) then return fn(rest) end
         end
     end
+    -- Chat-type words aren't in SlashCmdList: the macro's edit box sends them
+    -- (ChatEdit_ParseText, then SendChatMessage from the game's own code).
+    for _, w in ipairs({ "/i", "/instance" }) do
+        if string.lower(cmd) == w and rest ~= "" and C_ChatInfo and C_ChatInfo.SendChatMessage then
+            return C_ChatInfo.SendChatMessage(rest, "INSTANCE_CHAT")
+        end
+    end
 end
 function stub.SecureClick(b, button, down)
     button = button or "LeftButton"
@@ -3214,6 +3295,63 @@ local BASE_TEMPLATES = {
 _G.InlineHyperlinkFrame_OnClick = function(self, link, text, button)
     SetItemRef(link, text, button)
 end
+
+-- A community invite ("[Join: Name]", link clubTicket:<id>): the game's link
+-- handler (ItemRefHandlersShared.lua) and Blizzard_Communities/CommunitiesHyperlink.lua,
+-- line for line. The game makes ONE ticket listener, on the first invite click
+-- of the session, and sets its OnEvent then. Made while an addon's code was on
+-- the stack, its OnEvent runs tainted for the rest of the session: its
+-- C_Club.GetLastTicketResponse (HasRestrictions) is refused with "blocked from an
+-- action only available to the Blizzard UI", blamed on that addon, for every
+-- later invite too, even one clicked in the game's own chat; the ticket stays
+-- pending, so its window never opens. stub.Communities() puts a fresh one in
+-- place and returns its record: requested and opened ticket ids, the listener's
+-- taint. stub.ClubTicketLink(link, text, button) is the game's handler (route a
+-- test's SetItemRef to it); stub.ClubTicketAnswer(id) is the server's reply.
+function stub.Communities()
+    local club = { requested = {}, opened = {}, taint = nil }
+    local pendingTicketIds = {}
+    local ticketListener
+    local function onEvent(self, event, ticketId)
+        if event ~= "CLUB_TICKET_RECEIVED" then return end
+        if club.taint then
+            stub.errors[#stub.errors + 1] = "ADDON_ACTION_FORBIDDEN: " .. club.taint .. " C_Club.GetLastTicketResponse()"
+            return
+        end
+        if pendingTicketIds[ticketId] then
+            -- No error: CommunitiesFrame.CommunitiesList:AddTicket opens the window on the invite.
+            club.opened[#club.opened + 1] = ticketId
+            pendingTicketIds[ticketId] = nil
+            if next(pendingTicketIds) == nil then ticketListener:UnregisterEvent("CLUB_TICKET_RECEIVED") end
+        end
+    end
+    _G.CommunitiesHyperlink = {
+        OnClickLink = function(ticketId)
+            if not ticketListener then
+                ticketListener = CreateFrame("Frame")
+                club.taint = stub.AddonOnStack()
+                ticketListener:SetScript("OnEvent", onEvent)
+            end
+            if not pendingTicketIds[ticketId] then
+                ticketListener:RegisterEvent("CLUB_TICKET_RECEIVED")
+                pendingTicketIds[ticketId] = true
+                club.requested[#club.requested + 1] = ticketId -- C_Club.RequestTicket(ticketId)
+            end
+        end,
+    }
+    stub.club = club
+    stub.onReset = stub.onReset or {}
+    stub.onReset[#stub.onReset + 1] = function() _G.CommunitiesHyperlink, stub.club = nil, nil end
+    return club
+end
+function stub.ClubTicketLink(link, text, button)
+    if IsModifiedClick("CHATLINK") and button == "LeftButton" then
+        if ChatFrameUtil.InsertLink(text) then return end
+    end
+    local ticketId = string.match(link, "^clubTicket:([^:]*)")
+    CommunitiesHyperlink.OnClickLink(ticketId)
+end
+function stub.ClubTicketAnswer(ticketId) stub.FireEvent("CLUB_TICKET_RECEIVED", ticketId) end
 
 -- LinkUtil.lua (Blizzard_SharedXML), line for line: the game's player and
 -- Battle.net name links.
@@ -5153,7 +5291,7 @@ function stub.WrapSecrets()
     end
 end
 
-stub.CORE_FILES = { "Locales/Locales.lua", "Locales/ruRU.lua", "Locales/zhCN.lua", "Locales/koKR.lua", "Locales/frFR.lua", "Locales/esES.lua", "Locales/deDE.lua", "Client.lua", "Core.lua", "DB.lua", "Pixel.lua", "Style.lua", "Palette.lua", "Tips.lua", "GameFonts.lua", "DamageText.lua", "Motion.lua", "Sound.lua", "Pad.lua", "Media.lua", "Health.lua", "Weapons.lua", "Threat.lua", "Interrupt.lua", "Dodges.lua", "Spots.lua", "Dots.lua", "DotsDraw.lua", "PrivateAuras.lua", "Taint.lua", "Watchdog.lua", "BugReport.lua", "PlateReport.lua", "WorldWatch.lua", "Gradients.lua", "BarFx.lua", "BarFxStyles.lua", "BarFxSoft.lua", "BarFxDaybreak.lua", "Movers.lua", "Fade.lua", "FadeUpgrade.lua", "EditMode.lua", "EditModeBase.lua", "GameMovers.lua", "PTRButton.lua", "QuestieAside.lua", "PrettyAside.lua", "OpenMap.lua", "CombatText/Kinds.lua", "CombatText/Lines.lua", "CombatText/Feed.lua", "CombatText/Page.lua", "Options/Registry.lua", "Options/Theme.lua",
+stub.CORE_FILES = { "Locales/Locales.lua", "Locales/ruRU.lua", "Locales/zhCN.lua", "Locales/koKR.lua", "Locales/frFR.lua", "Locales/esES.lua", "Locales/deDE.lua", "Client.lua", "Core.lua", "DB.lua", "Pixel.lua", "Style.lua", "ShellGlow.lua", "Palette.lua", "Tips.lua", "GameFonts.lua", "DamageText.lua", "Motion.lua", "Sound.lua", "Pad.lua", "Media.lua", "Health.lua", "Weapons.lua", "Threat.lua", "Interrupt.lua", "Dodges.lua", "Spots.lua", "Dots.lua", "DotsDraw.lua", "PrivateAuras.lua", "Taint.lua", "Watchdog.lua", "BugReport.lua", "PlateReport.lua", "WorldWatch.lua", "Gradients.lua", "BarFx.lua", "BarFxStyles.lua", "BarFxWave.lua", "BarFxSoft.lua", "BarFxDaybreak.lua", "Movers.lua", "Fade.lua", "FadeUpgrade.lua", "EditMode.lua", "EditModeBase.lua", "GameMovers.lua", "PTRButton.lua", "QuestieAside.lua", "PrettyAside.lua", "OpenMap.lua", "CombatText/Kinds.lua", "CombatText/Lines.lua", "CombatText/Feed.lua", "CombatText/Page.lua", "Options/Registry.lua", "Options/Theme.lua",
                     "Options/Widgets.lua", "Options/SampleStrip.lua", "Options/Nav.lua", "Options/Results.lua", "Options/Panel.lua", "GameMenu.lua", "Installer.lua", "InstallerDraft.lua", "InstallerPages.lua", "InstallerCards.lua", "InstallerScreen.lua", "InstallerUI.lua", "InstallerChrome.lua", "InstallerSteps.lua", "InstallerPlugins.lua", "InstallerLooks.lua", "InstallerDuel.lua", "Welcome.lua", "Clashes.lua", "Profiles.lua", "Alts.lua", "Plugins.lua", "API.lua", "Donators.lua", "PatchNotes.lua", "PatchNotesUI.lua", "TestBox.lua", "Windows/Feel.lua", "Windows/Frame.lua", "Windows/Room.lua", "Windows/Follow.lua", "Windows/Swap.lua", "Windows/Parts.lua", "Windows/Keys.lua", "Windows/Cast.lua", "Tour.lua" }
 stub.BUFFS_FILES = { "Core.lua", "Categories.lua", "Data.lua", "Classify.lua", "Auras.lua", "Spells.lua", "Layout.lua",
                      "Scan.lua", "Preview.lua", "Widgets.lua", "Bar.lua", "Feel.lua", "DebuffBar.lua", "Private.lua", "PreviewBar.lua", "ReminderData.lua", "ReminderRow.lua", "Reminder.lua", "ReminderSelf.lua", "ReminderItems.lua", "ReminderPicker.lua", "EdgeEditor.lua", "Commands.lua",

@@ -4315,7 +4315,7 @@ function W.dropdown(row, page, item)
             Options.Set(page, item, k)
             -- Extra action for this choice (the accent's "Custom color" opens the
             -- color picker).
-            if item.onPick then item.onPick(k) end
+            if item.onPick then item.onPick(k, page) end
             W.Redraw(row, page, item)
         end, nil, (item.preview or item.hover or titles) and { preview = item.preview, fetch = item.fetch, onHover = item.hover, titles = titles } or nil)
     end)
@@ -4353,6 +4353,14 @@ local function colorRelease()
     if p then p.save(p.color) end
 end
 
+local function sameColor(a, b)
+    for i = 1, 4 do
+        local x, y = a[i], b[i]
+        if (x == nil) ~= (y == nil) or (x and math.abs(x - y) > 1e-4) then return false end
+    end
+    return true
+end
+
 -- Opens the game's color picker. onChange({ r, g, b }) fires on change (once,
 -- on release, for a drag; onPreview(c) shows each step if given). Cancel
 -- restores the starting color.
@@ -4363,6 +4371,16 @@ function W.OpenColorPicker(start, onChange, hasAlpha, onPreview)
     local startA = start[4] or 1
     local previous = { start[1], start[2], start[3] }
     if hasAlpha then previous[4] = startA end
+    -- The game's picker calls back on open and on Okay too, with the color
+    -- unchanged. A General color repaints the whole UI when saved, so only a
+    -- color that differs from the last one saved is passed on.
+    local saved = previous
+    local realChange = onChange
+    onChange = function(c)
+        if sameColor(c, saved) then return end
+        saved = c
+        realChange(c)
+    end
     local function current()
         local r, g, b = cp:GetColorRGB()
         if not hasAlpha then return { r, g, b } end
@@ -4408,7 +4426,11 @@ function W.OpenColorPicker(start, onChange, hasAlpha, onPreview)
         opacity = startA,
         swatchFunc = moved,
         opacityFunc = hasAlpha and moved or nil,
-        cancelFunc = function() colorPending = nil; onChange(previous) end,
+        cancelFunc = function()
+            colorPending = nil
+            if onPreview then onPreview(previous) end
+            onChange(previous)
+        end,
     }
     if cp.SetupColorPickerAndShow then
         cp:SetupColorPickerAndShow(info)
@@ -5210,6 +5232,9 @@ function W.Tag(parent, font)
     t.text:SetPoint("CENTER", t, "CENTER", 0, 0)
     t.text:SetWordWrap(false)
     function t.Set(text, color, edge)
+        -- Pooled on the tooltip card: a mob's secret creature type left the
+        -- text unmeasurable, and every later tag came out the same width.
+        Style.ClearSecret(t.text)
         t.text:SetText(Style.Upper(text or ""))
         local c = color or Style.INK.LABEL
         DUI.Palette.Paint(t.text, "SetTextColor", c, 1)

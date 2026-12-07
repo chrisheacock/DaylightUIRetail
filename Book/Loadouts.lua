@@ -110,6 +110,8 @@ function Loadouts.Say(text, bad)
 end
 
 -- Load a saved loadout into the active config (autoApply false: stage only).
+-- Hold the game's push-to-action-bar off across the load, the same way Forever's
+-- dual-spec Activate does: relearned talent spells must not land over macros.
 function Loadouts.Load(id)
     local c = CT()
     if not c then return false, L["Talents aren't available yet."] end
@@ -124,6 +126,7 @@ function Loadouts.Load(id)
         return false, L["Couldn't load that loadout."]
     end
     if type(id) ~= "number" then return false end
+    if ns.Spend and ns.Spend.HoldPush then ns.Spend.HoldPush() end
     local result, err = call(c.LoadConfig, id, false)
     local R = Enum and Enum.LoadConfigResult
     local ok = result == true
@@ -131,6 +134,7 @@ function Loadouts.Load(id)
         or result == 1 or result == 2 or result == 3
     if ok then
         call(c.UpdateLastSelectedSavedConfigID, Loadouts.SpecID(), id)
+        if ns.Spend and ns.Spend.PushLanded then ns.Spend.PushLanded() end
         if ns.Talents then ns.Talents.Soon() end
         Loadouts.Paint()
         if result == (R and R.NoChangesNecessary) or result == 1 then
@@ -140,6 +144,7 @@ function Loadouts.Load(id)
         end
         return true
     end
+    if ns.Spend and ns.Spend.ReleasePush then ns.Spend.ReleasePush() end
     return false, type(err) == "string" and err ~= "" and err or L["Couldn't load that loadout."]
 end
 
