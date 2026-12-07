@@ -930,6 +930,7 @@ local function borderCard(key, gate, glow)
         items[#items + 1] = { type = "toggle", key = k("glow"), label = "Dispel and purge glow", since = "2.4.1", disabled = dis,
             desc = "A soft light behind a debuff you can dispel and a buff you can purge or steal. Turn it off for plain icons." }
     end
+    for _, it in ipairs(DaylightUI.Options.GlowPartRows(k(""), "icons", dis)) do items[#items + 1] = it end
     return { label = "Icon borders", desc = "The border round this frame's buff and debuff icons.", items = items }
 end
 
@@ -1562,6 +1563,10 @@ local function shellCard(id, gate, bar)
             { type = "slider", key = k("shadowPx"), label = "Shadow size", min = 0, max = 12, step = 1, unit = "px",
               desc = "How far this frame's shadow spreads. 0 leaves no shadow.", disabled = dis },
             colors[3], colors[4],
+            -- Its own Border glow, whichever border it wears.
+            -- A frame's body knows its unit's colors (the personal display's has no unit).
+            unpack(DaylightUI.Options.GlowPartRows(k(""), bar and "bar" or "frame", off(gate), nil,
+                not bar and id ~= "personal")),
         } }
 end
 
@@ -1826,15 +1831,16 @@ local BASIC_FIELDS = { enabled = true, style = true, width = true, height = true
     showInParty = true, direction = true, growLeft = true, growUp = true, growCenter = true, sortBy = true, groups = true, groupSpacing = true, perLine = true, hideSelf = true,
     strata = true }
 -- The portrait's own rows get a card (and tab) of their own.
-local PORTRAIT_FIELDS = { portrait = true, portraitShape = true, portraitLook = true, portraitAt = true, portraitIconsStay = true, portraitRing = true,
+local PORTRAIT_FIELDS = { portrait = true, portraitShape = true, portraitLook = true, portraitShade = true, portraitAt = true, portraitIconsStay = true, portraitRing = true,
     portraitRingWidth = true, portraitRingLine = true, portraitDragon = true, portraitDragonColor = true, portraitScale = true,
     portraitBox = true, portraitX = true, portraitY = true }
 local function splitFrame(prefix, items, power)
     local basic, bars, portrait = {}, {}, {}
     for _, it in ipairs(items) do
         local field = type(it.key) == "string" and string.match(it.key, "^" .. prefix .. "%.([^%.]+)$")
+        local ring = type(it.key) == "string" and string.match(it.key, "^" .. prefix .. "%.glowPortrait%.") ~= nil
         if field and BASIC_FIELDS[field] then basic[#basic + 1] = it
-        elseif field and PORTRAIT_FIELDS[field] then portrait[#portrait + 1] = it
+        elseif ring or (field and PORTRAIT_FIELDS[field]) then portrait[#portrait + 1] = it
         else bars[#bars + 1] = it end
     end
     return { label = "Frame", items = basic },
@@ -1950,6 +1956,14 @@ local function framePage(id, label, desc, opts)
         for _, it in ipairs(barRows(m("power"), "this frame's power bar", "Power bar", powerOff)) do frame[#frame + 1] = it end
         for _, it in ipairs(powerColorRows(id, powerOff)) do frame[#frame + 1] = it end
         for _, it in ipairs(backColorRows(id, "Power", powerOff)) do frame[#frame + 1] = it end
+        -- The power bar's own Border glow, while it has a border of its own
+        -- (the line under a styled frame, or on its own).
+        if type(ns.DEFAULTS[id]) == "table" and type(ns.DEFAULTS[id].glowPower) == "table" then
+            local function boxed(get) return not (has(get, "line") or (opts.powerFree and get(k("powerAt")) == "free")) end
+            for _, it in ipairs(DaylightUI.Options.GlowPartRows(k("glowPower."), "power", powerOff, boxed)) do
+                frame[#frame + 1] = it
+            end
+        end
     end
     if opts.powerFree then
         local notFree = function(get) return powerOff(get) or get(k("powerAt")) ~= "free" end
@@ -2016,6 +2030,10 @@ local function framePage(id, label, desc, opts)
             values = ns.Socket.LOOKS, order = ns.Socket.LOOK_ORDER,
             desc = "2.0 runs the frame's border on around the portrait, so the two read as one piece. Classic lays the ring over the frame's end, as before. A portrait on its own wears the same border as a ring.",
             disabled = function(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get) end, hidden = onCard }
+        frame[#frame + 1] = { type = "toggle", key = k("portraitShade"), label = "Portrait edge shading",
+            desc = "A soft dark shading round the edge of the picture in the 2.0 look. When off, the picture keeps its full brightness right up to the ring.",
+            disabled = function(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get)
+                or get(k("portraitLook")) == "classic" end, hidden = onCard }
         if opts.portraitFree then
             frame[#frame + 1] = { type = "dropdown", key = k("portraitAt"), label = "Portrait position",
                 values = { frame = "On the frame", free = "On its own (unlock to move)" }, order = { "frame", "free" },
@@ -2080,6 +2098,13 @@ local function framePage(id, label, desc, opts)
         frame[#frame + 1] = { type = "slider", key = k("portraitY"), label = "Portrait up / down", min = -60, max = 60, step = 1, unit = "px",
             desc = "Nudges the portrait up or down from its place at the frame's end. Classic look only; on its own the portrait moves anywhere in unlock mode.",
             disabled = stuck, hidden = onCard }
+        -- The ring's own Border glow.
+        if type(ns.DEFAULTS[id]) == "table" and type(ns.DEFAULTS[id].glowPortrait) == "table" then
+            local function noRing(get) return shown(get) or get(k("portrait")) == "none" or tooShort(get) end
+            for _, it in ipairs(DaylightUI.Options.GlowPartRows(k("glowPortrait."), "portrait", noRing, onCard, true)) do
+                frame[#frame + 1] = it
+            end
+        end
     end
     for _, row in ipairs(frameEndRows(id, id, "Frame", shown, opts.portrait, opts.endNote)) do
         frame[#frame + 1] = row
@@ -2278,6 +2303,37 @@ local function framePage(id, label, desc, opts)
     if opts.tab then groups[#groups + 1] = tabCard(id, noTabStyle) end
     groups[#groups + 1] = DaylightUI.Fade.Card(id .. ".fade.", fadeExtra, shown, nil,
         { noFloat = ns.FLOAT[id] == false, noTarget = ns.WITH_TARGET[id] == true })
+    -- A portrait or power bar on its own can fade apart from its frame. Its rows
+    -- wait for the switch on top, and the card shows only while the piece is out.
+    local who = id:sub(1, 1):upper() .. id:sub(2)
+    local function ownFadeCard(kind, name, cardLabel, toggle, desc, off, inFrame, extra, alsoFades)
+        local card = DaylightUI.Fade.Card(id .. "." .. kind .. "Fade.", extra, off, who .. " " .. name,
+            { noFloat = true, noTarget = ns.WITH_TARGET[id] == true, alsoFades = alsoFades, own =
+              { type = "toggle", key = k(kind .. "OwnFade"), label = toggle, groupAlone = true, desc = desc } })
+        card.label = cardLabel
+        for _, item in ipairs(card.items) do
+            local hide = item.hidden
+            item.hidden = hide and function(get) return inFrame(get) or hide(get) == true end or inFrame
+        end
+        groups[#groups + 1] = card
+    end
+    if opts.portraitFree then
+        ownFadeCard("portrait", "portrait", "Portrait fade", "Portrait has its own fade",
+            "When off, the portrait fades with its frame. When on, it follows the settings here, so it can stay while the frame fades or fade while the frame stays. Put in a fade group (General > Fade), it fades with the group either way.",
+            function(get) return shown(get) or get(k("portrait")) == "none" or get(k("portraitAt")) ~= "free" end,
+            function(get) return get(k("portraitAt")) ~= "free" end)
+    end
+    if opts.powerFree then
+        ownFadeCard("power", "power bar", "Power bar fade", "Power bar has its own fade",
+            "When off, the power bar fades with its frame. When on, it follows the settings here, so it can stay while the frame fades or fade while the frame stays. Put in a fade group (General > Fade), it fades with the group either way.",
+            function(get) return powerOff(get) or get(k("powerAt")) ~= "free" end,
+            function(get) return get(k("showPower")) == false or get(k("powerAt")) ~= "free" end,
+            { { type = "toggle", key = k("powerFade.empty"), label = "Fade power bar when empty",
+                desc = "Fades the power bar while its power is at 0 (rage after a fight), whatever Visible says, and brings it back as soon as it rises. Uses the faded opacity and delay above." },
+              { type = "toggle", key = k("powerFade.full"), label = "Fade power bar when full",
+                desc = "Fades the power bar while its mana or energy is full, whatever Visible says, and brings it back as soon as you spend some. Uses the faded opacity and delay above." } },
+            function(get) return get(k("powerFade.empty")) == true or get(k("powerFade.full")) == true end)
+    end
     groups[#groups + 1] = { label = "Text", items = ordered(text, TEXT_ORDER) }
     local extras = {}
     local needHome, homeDis = "", shown
@@ -2312,6 +2368,18 @@ local function framePage(id, label, desc, opts)
         extras[#extras + 1] = { type = "toggle", key = k("eliteOutline"), label = "Elite outline",
             desc = "With no portrait and no name tab, the frame's border turns gold for elites and silver for rares. Off: the usual border, the crest still shows.",
             disabled = offAny(k("enabled"), k("showClassification")) }
+        local crestOff = offAny(k("enabled"), k("showClassification"))
+        extras[#extras + 1] = { type = "toggle", key = k("eliteDragon"), label = "Elite dragon",
+            desc = "The dragon around an elite's or rare's portrait, or the gold or silver frame on a square one. When off, the small crest shows on the portrait's corner.",
+            disabled = function(get) return crestOff(get) or get(k("portrait")) == "none" end }
+        extras[#extras + 1] = { type = "dropdown", key = k("crestPos"), label = "Crest position", values = HOME_SPOTS,
+            order = HOME_ORDER, desc = "Where the elite crest sits: with the name tab or portrait, or any spot on or around the frame. You can also drag it in Design mode.",
+            disabled = crestOff }
+        local crestHome = function(get) return crestOff(get) or get(k("crestPos")) == UF.ICON_HOME end
+        extras[#extras + 1] = { type = "slider", key = k("crestX"), label = "Crest left / right", min = -50, max = 50, step = 1,
+            desc = "Nudges the elite crest sideways. Not while it sits with the name tab or portrait.", unit = "px", disabled = crestHome }
+        extras[#extras + 1] = { type = "slider", key = k("crestY"), label = "Crest up / down", min = -50, max = 50, step = 1,
+            desc = "Nudges the elite crest up or down. Not while it sits with the name tab or portrait.", unit = "px", disabled = crestHome }
     end
     if opts.portrait then
         extras[#extras + 1] = { type = "toggle", key = k("showLevel"), label = "Level",
@@ -3194,6 +3262,19 @@ ns.OPTIONS = { pages = {
               choices = function() return shieldTextures(true) end,
               desc = "The overshield's look: the same as the shield texture, or its own.",
               disabled = function(get) return get("colors.overshield") == false end },
+        } },
+        { label = "Ghost bar", desc = "When a bar drops, the part just lost stays behind the fill for a moment in a lighter copy of the bar's color, then goes. A heal shows none.", items = {
+            { type = "dropdown", key = "colors.ghost", label = "Ghost bar", since = "2.7",
+              values = { off = "Off", health = "Health", power = "Power", both = "Health and power" },
+              order = { "off", "health", "power", "both" },
+              desc = "Which bars show the ghost, on every unit frame and the personal display. Nameplates don't show it." },
+            { type = "dropdown", key = "colors.ghostDrain", label = "Ghost goes by", since = "2.7",
+              values = { drain = "Draining down", fade = "Fading out" }, order = { "drain", "fade" },
+              desc = "The ghost drains down to the bar's new value, or fades out where it is. With motion effects off it goes at once.",
+              disabled = function(get) return get("colors.ghost") == "off" end },
+            { type = "slider", key = "colors.ghostDelay", label = "Ghost wait", since = "2.7", min = 0.2, max = 3, step = 0.1, unit = "s",
+              desc = "How long the ghost stays after a drop before it goes, even while more hits land.",
+              disabled = function(get) return get("colors.ghost") == "off" end },
         } },
         { label = "Class icons", desc = "On the portrait rings of the player, target and focus frames.", items = {
             { type = "dropdown", key = "portraits.icons", label = "Icon style",

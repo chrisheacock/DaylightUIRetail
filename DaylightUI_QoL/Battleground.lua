@@ -1,7 +1,7 @@
 -- Battleground timers. In Alterac Valley and Arathi Basin a strip under the
 -- game's score shows each base being taken by its short name, in its
--- owner's color, and a bar under it counts down each one, the one about to
--- fall at the bottom.
+-- owner's color, and a line under it in the taker's color fills up until the
+-- base falls.
 -- Arathi Basin also says which side reaches the score first and when.
 -- Shift-click a base to tell the team in instance chat.
 --
@@ -34,7 +34,7 @@ Bg.AB_RATE = { 0, 10 / 12, 10 / 9, 10 / 6, 10 / 3, 30 }
 
 Bg.WIDTH = 200
 Bg.CHIP = 32               -- a chip's height in the strip
-Bg.CHIP_W = 46             -- and its width: wide enough to read its drain line at a glance
+Bg.CHIP_W = 46             -- and its width: wide enough to read its capture line at a glance
 Bg.SECS_PAD = 4            -- the chip's icon and seconds from its sides
 Bg.NAME_GAP = 2            -- between a chip and its short name under it
 Bg.GAP = 4
@@ -47,7 +47,7 @@ Bg.SIDE_OVERLAP = 4        -- how far the halves tuck into each other: a seam of
 Bg.PART_GAP = 0.6          -- between a half's two parts, in its text's heights
 Bg.HIT_PAD = 3             -- a part's hover reaches this far past its text
 Bg.TOWERS = 4              -- each side's towers in Alterac Valley
-Bg.DRAIN = 4               -- a chip's drain line
+Bg.DRAIN = 4               -- a chip's capture line
 Bg.ICON = 0.7              -- the icon's share of a chip's height
 Bg.WIN_GAP = 6
 Bg.SAY_GAP = 5             -- the same base is said at most once in this many seconds
@@ -376,43 +376,152 @@ function Bg.Line(b)
     return string.format(L["%s: nobody holds it"], b.name)
 end
 
--- With a chat box open the line goes into it, like any Shift-clicked link,
--- and the player sends it. Otherwise it goes straight to instance chat. Chat
--- lockdown holds for the whole battleground, so it is not checked here: a
--- check for it kept the line from ever going out.
+-- What a Shift-click on a base says. With a chat box open the line goes into
+-- it, like any Shift-clicked link, and the player sends it (nil back).
+-- Otherwise the /i macro line that tells the team, at most once per base per
+-- Bg.SAY_GAP. Chat lockdown holds for a whole battleground and refuses a send
+-- from addon code, so the line only goes out through the secure button below.
 function Bg.Say(b)
     if not (b and b.name) or sample then return end
     if DUI.InsertLink(Bg.Line(b)) then return end
-    local send = C_ChatInfo and C_ChatInfo.SendChatMessage
-    if type(send) ~= "function" then return end
     local now = GetTime()
     if said[b.id] and now - said[b.id] < Bg.SAY_GAP then return end
     said[b.id] = now
-    DUI.SafeCall(send, Bg.Line(b), "INSTANCE_CHAT")
+    return (_G.SLASH_INSTANCE_CHAT1 or "/i") .. " " .. Bg.Line(b)
 end
 
+-- The secure button laid over a chip while Shift is held, so the click runs
+-- the line as the player's own macro. It is protected: it only moves out of a
+-- fight, and leaves before one starts so the strip stays free to move.
+local sayButton, overChip
+local hover, unhover
+
+local function sayOff(enteringCombat)
+    if not sayButton or (InCombatLockdown() and not enteringCombat) then return end
+    sayButton.chip = nil
+    sayButton:SetAttribute("macrotext", nil)
+    sayButton:Hide()
+    sayButton:ClearAllPoints()
+end
+
+local function makeSayButton()
+    if sayButton then return sayButton end
+    local btn = CreateFrame("Button", "DaylightUIBgSay", UIParent, "SecureActionButtonTemplate")
+    btn:RegisterForClicks("LeftButtonUp")
+    btn:SetAttribute("useOnKeyDown", false)
+    btn:SetAttribute("type", "macro")
+    btn:SetScript("PreClick", function(self)
+        if InCombatLockdown() then return end
+        local chip = self.chip
+        local text = chip and chip:IsShown() and IsShiftKeyDown() and Bg.Say(chip.base) or nil
+        self:SetAttribute("macrotext", text)
+    end)
+    btn:SetScript("PostClick", function(self)
+        if not InCombatLockdown() then self:SetAttribute("macrotext", nil) end
+    end)
+    -- The chip's tooltip stays up while the pointer is on this instead.
+    btn:SetScript("OnEnter", function(self)
+        if self.chip then hover(self.chip) end
+    end)
+    btn:SetScript("OnLeave", function(self)
+        local chip = self.chip
+        sayOff()
+        unhover()
+        if chip and chip:IsShown() and chip:IsMouseOver() then
+            overChip = chip
+            hover(chip)
+        else
+            overChip = nil
+        end
+    end)
+    btn:Hide()
+    sayButton = btn
+    DUI.RegisterEvent("PLAYER_REGEN_DISABLED", function() sayOff(true) end)
+    return btn
+end
+
+local function sayOver(chip)
+    if InCombatLockdown() or not IsShiftKeyDown() or not (chip and chip.base and chip:IsShown()) then return end
+    local btn = makeSayButton()
+    if btn.chip == chip and btn:IsShown() then return end
+    btn.chip = chip
+    btn:ClearAllPoints()
+    btn:SetAllPoints(chip)
+    btn:SetFrameStrata(chip:GetFrameStrata())
+    btn:SetFrameLevel(chip:GetFrameLevel() + 5)
+    btn:Show()
+end
+
+-- Shift pressed or let go with the pointer on a chip.
+DUI.RegisterEvent("MODIFIER_STATE_CHANGED", function()
+    if IsShiftKeyDown() then
+        if overChip then sayOver(overChip) end
+    elseif sayButton and sayButton:IsShown() then
+        sayOff()
+    end
+end)
+
+-- The chip's own click: the secure button takes Shift-clicks outside a fight,
+-- so this one is an open chat box's, or a fight's, where it says what to do.
 local function clicked(self, button)
-    if button == "LeftButton" and IsShiftKeyDown() then Bg.Say(self.base) end
+    if button ~= "LeftButton" or not IsShiftKeyDown() then return end
+    local b = self.base
+    if not (b and b.name) or sample then return end
+    if DUI.InsertLink(Bg.Line(b)) then return end
+    if InCombatLockdown() then
+        DUI.ShowError(L["Open the chat box, then Shift-click to share it in a fight."])
+    end
 end
 
-local function hover(self)
+-- The part of the strip whose tooltip is showing, and what it last said, so
+-- the countdown driver can redraw it the moment a second ticks over.
+local tipFrame, tipSaid, refreshing
+
+local function tipShown(self, said)
+    tipFrame, tipSaid = self, said
+end
+
+function hover(self)
     local b = self.base
     if not (b and GameTooltip) then return end
+    local line, value
+    if b.taker then
+        line, value = string.format(L["%s takes it in"], sideName(b.taker)), clock(left(b) or 0)
+    elseif b.owner then
+        line, value = L["Held by"], sideName(b.owner)
+    end
+    local said = b.name .. "" .. (line or "") .. "" .. (value or "")
+    if refreshing and tipSaid == said then return end
     local Tips = DUI.Tips
     GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
     Tips.Title(b.name)
-    if b.taker then
-        Tips.Line(string.format(L["%s takes it in"], sideName(b.taker)), clock(left(b) or 0))
-    elseif b.owner then
-        Tips.Line(L["Held by"], sideName(b.owner))
+    if line then
+        Tips.Line(line, value)
     else
         Tips.Text(L["Nobody holds it."])
     end
     Tips.Flush(GameTooltip)
     GameTooltip:Show()
+    tipShown(self, said)
 end
 
-local function unhover() if GameTooltip then GameTooltip:Hide() end end
+function unhover()
+    tipFrame, tipSaid = nil, nil
+    if GameTooltip then GameTooltip:Hide() end
+end
+
+-- Redraws the hovered tooltip when its words change; a part that went away
+-- takes its tooltip with it.
+local function refreshTip()
+    local f = tipFrame
+    if not f then return end
+    if not f:IsVisible() then unhover() return end
+    local draw = f:GetScript("OnEnter")
+    if not draw then return end
+    refreshing = true
+    DUI.SafeCall(draw, f)
+    refreshing = false
+end
 
 -- ---------------------------------------------------------------------
 -- Drawing
@@ -421,8 +530,17 @@ local function unhover() if GameTooltip then GameTooltip:Hide() end end
 local function takesMouse(f)
     f:EnableMouse(true)
     f:SetScript("OnMouseUp", clicked)
-    f:SetScript("OnEnter", hover)
-    f:SetScript("OnLeave", unhover)
+    f:SetScript("OnEnter", function(self)
+        overChip = self
+        hover(self)
+        sayOver(self)
+    end)
+    f:SetScript("OnLeave", function(self)
+        -- The secure button laid on top takes the pointer: the tooltip stays.
+        if sayButton and sayButton.chip == self and sayButton:IsShown() then return end
+        if overChip == self then overChip = nil end
+        unhover()
+    end)
 end
 
 local function newChip()
@@ -559,18 +677,24 @@ local function showBreakdown(self)
     if not GameTooltip then return end
     local Tips = DUI.Tips
     local _, hi = DUI.Gradients.RGB(KEY[self.side])
+    local rows, said = Bg.Breakdown(self.side, self.what), { self.side, self.what }
+    for _, r in ipairs(rows) do
+        local t = STATE_TEXT[r.state]
+        r.text = r.secs and string.format(t[1], clock(r.secs)) or t[1]
+        said[#said + 1] = r.name .. "" .. r.text
+    end
+    said = table.concat(said, "")
+    if refreshing and tipSaid == said then return end
     GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
     Tips.Title(sideName(self.side), hi[1], hi[2], hi[3])
     Tips.Sub(TITLE[self.what])
-    local rows = Bg.Breakdown(self.side, self.what)
     for _, r in ipairs(rows) do
-        local t = STATE_TEXT[r.state]
-        local text = r.secs and string.format(t[1], clock(r.secs)) or t[1]
-        Tips.Line(r.name, text, Style.INK[t[2]])
+        Tips.Line(r.name, r.text, Style.INK[STATE_TEXT[r.state][2]])
     end
     if #rows == 0 then Tips.Text(L["None."]) end
     Tips.Flush(GameTooltip)
     GameTooltip:Show()
+    tipShown(self, said)
 end
 
 -- The side summary: Alliance on the left, Horde on the right, meeting on a
@@ -719,7 +843,8 @@ local function tick()
         if b and b.taker and c:IsShown() then
             local l = left(b, now) or 0
             if l > 0 and not sample then counting = true end
-            c.drain:SetValue(b.total and b.total > 0 and l / b.total or 0)
+            -- Fills up as the capture runs, full when the base falls.
+            c.drain:SetValue(b.total and b.total > 0 and 1 - l / b.total or 1)
             if c.secs:IsShown() then
                 local text = clock(l)
                 if c.secs.shownText ~= text then
@@ -742,6 +867,7 @@ local function tick()
             holder.win:SetText(text)
         end
     end
+    refreshTip()
     return counting
 end
 

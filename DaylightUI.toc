@@ -13,7 +13,7 @@
 ## Category: DaylightUI
 ## X-Curse-Project-ID: 1712997
 ## X-Wago-ID: n6VYLONd
-## Version: 0.2.10
+## Version: 0.2.11
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## SavedVariables: DaylightUIDB
 ## AddonCompartmentFunc: DaylightUI_OpenOptions
@@ -35,6 +35,7 @@ Core.lua
 DB.lua
 Pixel.lua
 Style.lua
+ShellGlow.lua
 Palette.lua
 Tips.lua
 GameFonts.lua
@@ -60,6 +61,7 @@ WorldWatch.lua
 Gradients.lua
 BarFx.lua
 BarFxStyles.lua
+BarFxWave.lua
 BarFxSoft.xml
 BarFxSoft.lua
 BarFxDaybreak.lua

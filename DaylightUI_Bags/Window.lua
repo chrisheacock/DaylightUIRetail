@@ -1755,6 +1755,7 @@ function ns.Build(mod)
         ns.Guard.Register()
         ns.Repair.Register()
         ns.Layout.Register()
+        ns.Keep.Register()
         -- This addon's search decides what dims; the game's own search stays empty.
         DUI.SafeCall(C_Container.SetItemSearch, "")
         ns.OpenClose.Take()
