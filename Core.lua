@@ -117,9 +117,10 @@ function DUI.Print(msg)
 end
 
 -- A unit's name for Daylight UI's frames, in the name style picked for that
--- frame ("Bone Money", "B. Money"...; on this client the second name value is
--- a surname, not a realm). A secret name (in combat, in some places) can't be
--- cut or joined, so it's returned as the first name alone, as the game gives it.
+-- frame ("Bone Money", "B. Money"...). On Retail, UnitFullName's second value
+-- is a realm, never a surname; roleplay last names come from Total RP 3, and
+-- NPCs style from the one name's words. A secret name (in combat, in some
+-- places) can't be cut or joined, so it's returned as the first name alone.
 -- Each element has its own style (general.lastNames.<element>). element is
 -- passed for nameplates and tooltips, otherwise derived from the unit token
 -- (party1 -> "party", raid7 -> "raid", boss2 -> "boss").
@@ -212,12 +213,58 @@ local function initial(word)
     return letter and (letter .. ".") or word
 end
 
--- first and last written in a style. No last name (most creatures) or a
--- secret one (it can't be cut or joined): the first name as given.
+-- A name's words, and the first letters of the capitalized ones as initials.
+-- Small joining words ("of", "the") have no initial.
+local function nameWords(text)
+    local words = {}
+    for w in text:gmatch("%S+") do words[#words + 1] = w end
+    return words
+end
+local function initialsOf(words, from, to)
+    local out = {}
+    for i = from, to do
+        local letter = words[i]:match("^[%z\1-\127\194-\244][\128-\191]*")
+        if letter and letter:lower() ~= letter then out[#out + 1] = letter .. "." end
+    end
+    return table.concat(out, " ")
+end
+
+-- A long name made short: its last word whole and the words before it as
+-- initials, so "Scarlet Crusade Commander" reads "S. C. Commander". One word,
+-- or a secret name (it can't be looked at): as given.
+function DUI.ShortenName(text)
+    if not plainString(text) then return text end
+    local words = nameWords(text)
+    if #words < 2 then return text end
+    local lead = initialsOf(words, 1, #words - 1)
+    return lead ~= "" and (lead .. " " .. words[#words]) or words[#words]
+end
+
+-- A name with no last name of its own (a creature: "Veteran Guard Thomas")
+-- in a style: its last word stands for the last name. "first" and "full"
+-- keep it whole, so a mob's name never shrinks to its first word.
+local function styleOneName(name, style)
+    local words = nameWords(name)
+    if #words < 2 or style == "first" or style == "full" then return name end
+    if style == "last" then return words[#words] end
+    if style == "initialLast" then return DUI.ShortenName(name) end
+    local tail = initialsOf(words, 2, #words)
+    if style == "firstInitial" then return tail ~= "" and (words[1] .. " " .. tail) or name end
+    if style == "initials" then
+        local all = initialsOf(words, 1, #words)
+        return all ~= "" and all or name
+    end
+    return name
+end
+
+-- first and last written in a style. A secret name (it can't be cut or
+-- joined): the first name as given. No last name (most creatures): the
+-- first name's own words in the style.
 function DUI.StyleName(first, last, style)
-    if style == "first" or type(first) ~= "string" or type(last) ~= "string" then return first end
-    if issecretvalue and (issecretvalue(first) or issecretvalue(last)) then return first end
-    if first == "" or last == "" then return first end
+    if not plainString(first) then return first end
+    if issecretvalue and issecretvalue(last) then return first end
+    if type(last) ~= "string" or last == "" then return styleOneName(first, style) end
+    if style == "first" then return first end
     if style == "last" then return last end
     if style == "initialLast" then return initial(first) .. " " .. last end
     if style == "firstInitial" then return first .. " " .. initial(last) end
@@ -233,9 +280,14 @@ function DUI.UnitName(unit, element)
     if plainString(first) then
         local rpFirst, rpLast = roleplayName(unit)
         if rpFirst then return DUI.StyleName(rpFirst, rpLast, style) end
+        -- NPCs: style from the one name's words (an NPC's last word stands
+        -- for the last name). Players: UnitFullName's second return is the
+        -- realm on Retail and is never a surname. Roleplay last names come
+        -- from Total RP 3 above.
+        if UnitIsPlayer(unit) ~= true then
+            return DUI.StyleName(first, nil, style)
+        end
     end
-    -- UnitFullName's second return is the realm on Retail. It is never a
-    -- surname to style with. Roleplay last names come from Total RP 3 above.
     return first
 end
 
