@@ -717,6 +717,107 @@ T.test("a big rounding on a thick border keeps the inner curve off thin bars", f
     T.near(s.border.TOPLEFT:GetWidth(), 24 * u, 1e-6, "and its full outline rounding")
 end)
 
+T.test("a corner piece keeps its ring whole beside the hole's mask", function()
+    local DUI = stub.Load()
+    local f = CreateFrame("Frame", nil, UIParent)
+    local s = DUI.Style.Shell(f, { borderPx = 2, cornerPx = 24 })
+    s:SetSize(200, 200)
+    DUI.Style.LayoutShell(s)
+    -- The hole's mask covers only the inner curve. Clamped, the clear pixels where
+    -- the curve touches the mask's edge ran on across the border, a see-through
+    -- strip at each end of the corner.
+    T.eq(s.holes[s.border.TOPLEFT].__wrap, "CLAMPTOWHITE", "solid outside the mask")
+    local ring = UIParent:CreateTexture()
+    DUI.Style.RingCorner(ring, "TOPLEFT", 4, "x")
+    T.eq(ring.__masks[1].__wrap, "CLAMPTOWHITE", "a ring corner's too")
+end)
+
+T.test("a border glow's round corners are cleared under the frame", function()
+    local DUI = stub.Load()
+    local Style = DUI.Style
+    DUI:Set("general", "glow", "neon")
+    stub.RunTimers()
+    local function panel(opts)
+        local f = CreateFrame("Frame", nil, UIParent)
+        f:SetSize(300, 60)
+        local s = Style.Shell(f, opts)
+        s:SetSize(300, 60)
+        Style.LayoutShell(s)
+        return s, f
+    end
+    -- A see-through panel with big round corners, as a bar's background. The
+    -- halo's corner art is solid from the curve's center out to the outline, so
+    -- it showed through the panel as a colored square in every corner.
+    local s = panel({ borderPx = 4, cornerPx = 24, flat = true, bgAlpha = 0.6, borderAlpha = 0.8 })
+    local R, one = s.geo.R, DUI.Pixel.Px(s, 1)
+    T.truthy(R > DUI.Pixel.Px(s, 4), "a curve wider than the border")
+    for _, ring in ipairs({ "wide", "tight" }) do
+        for key, at in pairs({ TOPLEFT = { "BOTTOMRIGHT", 1, -1 }, BOTTOMRIGHT = { "TOPLEFT", -1, 1 } }) do
+            local c = s.glow[ring][key]
+            local h = (s.holes or {})[c]
+            local what = ring .. " " .. key
+            T.truthy(c:IsShown() and h and h.added, what .. ": its inside is masked away")
+            T.eq(c:GetNumMaskTextures(), 1, what)
+            T.eq(h.__wrap, "CLAMPTOWHITE", what .. ": the halo past the mask stays whole")
+            -- Round the curve's center, a pixel short of the outline's outer edge.
+            T.near(h:GetWidth(), R - one, 1e-6, what)
+            local p, _, rp, x, y = h:GetPoint(1)
+            T.eq(p, at[1], what); T.eq(rp, key, what)
+            T.near(x, at[2] * R, 1e-6, what); T.near(y, at[3] * R, 1e-6, what)
+        end
+    end
+    T.falsy((s.holes or {})[s.shadow.TOPLEFT], "the shadow's own corners stay as they were")
+    -- Square corners lie under the border only: no mask, and one made is taken off.
+    s.opts.cornerPx = 0
+    Style.LayoutShell(s)
+    T.eq(s.glow.wide.TOPLEFT:GetNumMaskTextures(), 0, "squared off: the mask goes")
+    local sq = panel({ borderPx = 4, cornerPx = 0, flat = true })
+    T.falsy((sq.holes or {})[sq.glow.wide.TOPLEFT], "a square corner never gets one")
+    -- An angled end is sharp: only the round end's corners are cleared.
+    local a, af = panel({ borderPx = 4, cornerPx = 24, flat = true })
+    Style.Slant(af, "right", 10)
+    Style.LayoutShell(a)
+    T.eq(a.glow.wide.TOPLEFT:GetNumMaskTextures(), 1, "the round end")
+    T.falsy((a.holes or {})[a.glow.wide.BOTTOMRIGHT] and a.holes[a.glow.wide.BOTTOMRIGHT].added, "the angled end")
+    -- A cut corner's ring already wears the cut's mask: both fit.
+    local c, cf = panel({ borderPx = 4, cornerPx = 24, flat = true })
+    T.noerror(function()
+        Style.CutShell(cf, 10)
+        Style.LayoutShell(c)
+    end)
+    T.truthy(c.glow.wide.BOTTOMRIGHT:GetNumMaskTextures() <= 3)
+end)
+
+T.test("a thick border's band runs round the inner curve, its dark line one pixel wide", function()
+    local DUI = stub.Load()
+    local f = CreateFrame("Frame", nil, UIParent)
+    local s = DUI.Style.Shell(f, { borderPx = 8, cornerPx = 24, bandColor = { 0.2, 0.8, 0.8 } })
+    s:SetSize(300, 300)
+    DUI.Style.LayoutShell(s)
+    local T8, one = DUI.Pixel.Px(s, 8), DUI.Pixel.Px(s, 1)
+    local F = s.fillet.TOPLEFT:GetWidth()
+    -- The cap over the contents' corner was all outline color, so the dark line
+    -- between the band and the contents swelled into a wedge at each corner.
+    local cap = s.bandCap.TOPLEFT
+    T.truthy(cap and cap:IsShown(), "a band-colored cap over the dark one")
+    T.near(cap:GetWidth(), F + one, 1e-6, "one pixel outside the inner curve")
+    local _, _, _, x, y = cap:GetPoint(1)
+    T.near(x, T8 - one, 1e-6); T.near(y, -(T8 - one), 1e-6)
+    T.rgb({ cap:GetVertexColor() }, { 0.2, 0.8, 0.8 }, "in the band's color")
+    T.truthy(cap:GetDrawLayer() == "OVERLAY" and select(2, cap:GetDrawLayer()) > select(2, s.fillet.TOPLEFT:GetDrawLayer()),
+        "drawn over the dark cap")
+    T.eq(cap.__wrap, "CLAMP")
+    -- A curve inside the border needs none, nor does a thin (flat) border.
+    s.opts.cornerPx = 4
+    DUI.Style.LayoutShell(s)
+    T.falsy(cap:IsShown(), "no inner curve, no cap")
+    local thin = DUI.Style.Shell(CreateFrame("Frame", nil, UIParent), { borderPx = 2, cornerPx = 24 })
+    thin:SetSize(300, 300)
+    DUI.Style.LayoutShell(thin)
+    T.truthy(thin.fillet.TOPLEFT:IsShown())
+    T.falsy(thin.bandCap.TOPLEFT, "a thin border has no band: none made")
+end)
+
 T.test("a combo pip's thin border stays even round its corners", function()
     local DUI = stub.Load()
     local f = CreateFrame("Frame", nil, UIParent)

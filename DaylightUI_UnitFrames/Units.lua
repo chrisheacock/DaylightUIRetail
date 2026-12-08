@@ -144,6 +144,10 @@ function ns.TakePluginStyles()
     end
     if ns.StyleRowsChanged then ns.StyleRowsChanged() end
 end
+-- A plugin's NPC portraits arriving or changing redraw every portrait.
+DUI.On("NpcPortraitsChanged", function()
+    if ns.module then ns.Refresh(ns.module, "portraits") end
+end)
 DUI.On("FrameStylesChanged", function()
     DUI.SafeCall(ns.TakePluginStyles)
     if ns.module then DUI.AfterCombat(function() ns.Refresh(ns.module) end, "UnitFrames.frameStyles") end
@@ -408,7 +412,7 @@ function ns.Refresh(mod, path, hold)
             if reach >= FRAMES or units[spec.unit] then
                 local f = ns.frames[spec.unit]
                 local cfg, text = ns.ConfigFor(db, spec)
-                f.iconStyle, f.classIcons = db.portraits.icons, db.portraits.classIcons
+                UF.WearIcons(f, db.portraits)
                 f.rangeFade = spec.range and db.range.enabled or false
                 f.rangeAlpha = UF.RangeAlpha(db.range, false)
                 f.rangePick = UF.RangePick(db.range)
@@ -464,7 +468,7 @@ function ns.Refresh(mod, path, hold)
         ns.DruidBars.Layout(db.druid)
         CB.Layout(ns.playerCastbar, db.playerCastbar)
         CB.PipsUp(ns.playerCastbar, ns.DruidBars.Room() > 0)
-        ns.Swing.Layout(ns.swing, db.swing, ns.playerCastbar)
+        ns.Swing.Layout(ns.swing, db.swing, ns.playerCastbar, db.playerCastbar)
         ns.Personal.Dock()
         ns.Personal.PlaceAuras()
         Auras.Apply(ns.auras, db.targetAuras)
