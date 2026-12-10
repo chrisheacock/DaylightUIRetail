@@ -12,6 +12,14 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased" },
+    { version = "0.2.14", date = "2026-12-10", summary = "Folds upstream Daylight UI 2.8.2 into the Retail fork while Forever and Classic still never load it.", new = {
+        { "Upstream", "Plugins can hide/move/restyle small icon buttons and add class icon sets; Portrait Icons page; Enter no longer accepts summons; and the rest of 2.8.2 from dayightt/DaylightUI" },
+        { "Retail", "Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, and Forever-only paths gated off" },
+    }, changed = {
+        { "Upstream", "Unit Frames > Portrait Icons page to mix icons from any set per class; Enter no longer accepts summons" },
+    }, fixed = {
+        { "Upstream", "Empty health bars while dead/ghost, controller D-pad on raid frames, cast bar uninterruptible gradient color, CDM seal slide, bag key after Escape menu, bank stuck open on X/walk-away, controller A on bag Disenchant/Comprehend/Pick Lock/Feed Pet (Retail secure overlay preserved), NPC auto turn-in other quests, world map corner resize, loot roll line cut off, Alt+Z while a window closes" },
+    } },
     { version = "0.2.13", date = "2026-12-09", summary = "Folds upstream Daylight UI 2.8.1 into the Retail fork while Forever and Classic still never load it.", new = {
         { "Upstream", "Group finder filters/saved sets/favorites/friends-first, one-click whispers and Whispers tab, inspect stats panel, and the rest of 2.8.1 from dayightt/DaylightUI" },
         { "Retail", "Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, and Forever-only paths gated off" },
