@@ -1,3 +1,17 @@
+# DaylightUI 0.2.13
+
+Folds upstream Daylight UI 2.8.1 into the Retail fork while Forever and Classic still never load it.
+
+## New
+- Upstream: Group finder filters/saved sets/favorites/friends-first, one-click whispers and Whispers tab, inspect stats panel, and the rest of 2.8.1 from dayightt/DaylightUI
+- Retail: Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, and Forever-only paths gated off
+
+## Changed
+- Upstream: Portrait size up to 250%; one-time prompt for NPC icons with class icon portraits
+
+## Fixed
+- Upstream: CDM bar slide/fade/iconless buffs, controller action button errors mid-fight, imported profile bar positions, NPC portraits off for pre-2.8 players, party/raid frames blank after loading screen and left-click target, removable debuffs on friendly target, nameplate target line, unlock-mode player frame drag vanish, non-Latin game font fallback, mailbox with Postal/Postalmax, vendor red items purchasable, Auction House Buy tab stretch, quest item sparkles vs Self Highlight, and misc small touches
+
 # DaylightUI 0.2.12
 
 Folds upstream Daylight UI 2.8 into the Retail fork while Forever and Classic still never load it.
