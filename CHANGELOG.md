@@ -1,3 +1,17 @@
+# DaylightUI 0.2.14
+
+Folds upstream Daylight UI 2.8.2 into the Retail fork while Forever and Classic still never load it.
+
+## New
+- Upstream: Plugins can hide/move/restyle small icon buttons and add class icon sets; Portrait Icons page; Enter no longer accepts summons; and the rest of 2.8.2 from dayightt/DaylightUI
+- Retail: Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, and Forever-only paths gated off
+
+## Changed
+- Upstream: Unit Frames > Portrait Icons page to mix icons from any set per class; Enter no longer accepts summons
+
+## Fixed
+- Upstream: Empty health bars while dead/ghost, controller D-pad on raid frames, cast bar uninterruptible gradient color, CDM seal slide, bag key after Escape menu, bank stuck open on X/walk-away, controller A on bag Disenchant/Comprehend/Pick Lock/Feed Pet (Retail secure overlay preserved), NPC auto turn-in other quests, world map corner resize, loot roll line cut off, Alt+Z while a window closes
+
 # DaylightUI 0.2.13
 
 Folds upstream Daylight UI 2.8.1 into the Retail fork while Forever and Classic still never load it.
