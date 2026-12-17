@@ -110,6 +110,16 @@ function ns.SwapSizes(db)
     return moved
 end
 
+-- Whether a style is offered on a frame (player, target, focus, party). Every
+-- style is, except a plugin's made for some frames only (its frames). frame
+-- nil asks about the style for every frame, which such a style never is.
+function ns.StyleFits(key, frame)
+    local style = ns.STYLES[key]
+    if not style then return false end
+    if not style.frames then return true end
+    return frame ~= nil and style.frames[frame] == true
+end
+
 -- Plugins' frame styles (DaylightUI.API's AddFrameStyle), taken into
 -- ns.STYLES after the shipped ones. Each frame's heights in that style become
 -- defaults (Daylight's where the plugin gave none) and are filled into the
@@ -126,19 +136,23 @@ function ns.TakePluginStyles()
         end
         style.label, style.desc = s.label, s.desc or s.label
         style.row, style.line, style.ring = s.row, s.line, s.ring
+        style.rowAlways, style.rowNumber, style.lineEnds, style.frames = s.rowAlways, s.rowNumber, s.lineEnds, s.frames
         local db = ns.module and ns.module.db
         for _, k in ipairs(ns.STYLE_FRAMES) do
-            local d = ns.DEFAULTS[k]
-            local own = s.sizes[k] or {}
-            local t = {}
-            for _, key in ipairs(ns.SIZE_KEYS) do
-                if own[key] ~= nil then t[key] = own[key] else t[key] = d.sizes.daylight[key] end
-            end
-            d.sizes[s.key] = t
-            local cfg = type(db) == "table" and db[k]
-            if type(cfg) == "table" and type(cfg.sizes) == "table" then
-                local saved = type(cfg.sizes[s.key]) == "table" and cfg.sizes[s.key] or {}
-                cfg.sizes[s.key] = DUI.DB.MergeDefaults(saved, t)
+            -- A style made for some frames keeps no heights for the others.
+            if ns.StyleFits(s.key, k) then
+                local d = ns.DEFAULTS[k]
+                local own = s.sizes[k] or {}
+                local t = {}
+                for _, key in ipairs(ns.SIZE_KEYS) do
+                    if own[key] ~= nil then t[key] = own[key] else t[key] = d.sizes.daylight[key] end
+                end
+                d.sizes[s.key] = t
+                local cfg = type(db) == "table" and db[k]
+                if type(cfg) == "table" and type(cfg.sizes) == "table" then
+                    local saved = type(cfg.sizes[s.key]) == "table" and cfg.sizes[s.key] or {}
+                    cfg.sizes[s.key] = DUI.DB.MergeDefaults(saved, t)
+                end
             end
         end
     end
@@ -1140,6 +1154,17 @@ local PORTRAIT_MOVERS = {
     focus = { "Focus Portrait", { "LEFT", "DaylightUIFrame_focus", "RIGHT", 12, 0 } },
 }
 
+-- A frame or power bar resized in unlock mode takes the cast bar and swing
+-- timer attached to it along right away.
+local function sizeWithHung(f)
+    return { scale = function(s)
+        if f:GetScale() ~= s then f:SetScale(s) end
+        for _, h in ipairs({ ns.playerCastbar or false, ns.targetCastbarFree or false, ns.focusCastbarFree or false, ns.swing or false }) do
+            if h and h.scaleKey == f.moverKey then CB.PutScale(h) end
+        end
+    end }
+end
+
 function ns.Build(mod)
     ns.module = mod
     DUI.SafeCall(ns.AuraGroups.TakePlugins)
@@ -1157,13 +1182,14 @@ function ns.Build(mod)
             DUI.APIReport.Made("unit", f, spec.unit, false)
             if spec.poll then UF.EnablePolling(f, spec.poll) end
             f.moverKey = "unitframes." .. spec.unit
-            DUI.Movers.Register(f, f.moverKey, spec.label, spec.default)
+            DUI.Movers.Register(f, f.moverKey, spec.label, spec.default, sizeWithHung(f))
             local list = { f }   -- requested ten times a second, so reuse one table
             f.pieces = list      -- and these share the frame's strata (ns.ApplyStrata)
             if ns.PowerBar.FREE[spec.unit] and f.power then
                 -- Its standalone power bar, when used (fades with the frame).
                 list[2] = ns.PowerBar.Create(f)
-                DUI.Movers.Register(list[2], ns.PowerBar.KeyFor(spec.unit), POWER_MOVERS[spec.unit][1], POWER_MOVERS[spec.unit][2])
+                DUI.Movers.Register(list[2], ns.PowerBar.KeyFor(spec.unit), POWER_MOVERS[spec.unit][1], POWER_MOVERS[spec.unit][2],
+                    sizeWithHung(list[2]))
             end
             if spec.unit == "player" then
                 -- The druid form bars (fade with the frame; their own handle once moved).
@@ -1240,7 +1266,7 @@ function ns.Build(mod)
         ns.focusCastbarFree.moverKey = "unitframes.focusCastbar"
         ns.FadeWith(focus, ns.focusCastbar, ns.focusCastbarFree)
         DUI.Movers.Register(ns.focusCastbarFree, "unitframes.focusCastbar", "Focus Cast Bar",
-            { "TOP", "DaylightUIFrame_focus", "BOTTOM", 0, -40 })
+            { "TOP", "DaylightUIFrame_focus", "BOTTOM", 0, -40 }, { scale = function() CB.PutScale(ns.focusCastbarFree) end })
         -- Or a bar of its own, when it's detached.
         ns.targetCastbarFree = CB.Create("target")
         ns.targetCastbarFree.near = target
@@ -1250,7 +1276,7 @@ function ns.Build(mod)
             { parent = ns.targetCastbarFree, dur = DUI.Motion.FAST, p = 0 })
         ns.targetCastbarFree.moverKey = "unitframes.targetCastbar"
         DUI.Movers.Register(ns.targetCastbarFree, "unitframes.targetCastbar", "Target Cast Bar",
-            { "TOP", "DaylightUIFrame_target", "BOTTOM", 0, -40 })
+            { "TOP", "DaylightUIFrame_target", "BOTTOM", 0, -40 }, { scale = function() CB.PutScale(ns.targetCastbarFree) end })
         ns.playerCastbar = CB.Create("player")
         -- It hangs under the player frame unless detached in the options.
         ns.playerCastbar.under = ns.frames.player
@@ -1270,7 +1296,8 @@ function ns.Build(mod)
             end
             CB.PipsUp(h, room > 0)
         end
-        DUI.Movers.Register(ns.playerCastbar, "unitframes.playerCastbar", "Player Cast Bar", { "BOTTOM", nil, "BOTTOM", 0, 180 })
+        DUI.Movers.Register(ns.playerCastbar, "unitframes.playerCastbar", "Player Cast Bar", { "BOTTOM", nil, "BOTTOM", 0, 180 },
+            { scale = function() CB.PutScale(ns.playerCastbar) end })
         -- Its own fade. The key stays out of the unit frames' hushes, so a craft
         -- at a campfire still shows its cast.
         local castList = { ns.playerCastbar }
@@ -1279,7 +1306,8 @@ function ns.Build(mod)
         -- The swing timers hang under the cast bar unless detached.
         ns.swing = ns.Swing.Create()
         if ns.swing then
-            DUI.Movers.Register(ns.swing, "unitframes.swing", "Swing Timer", { "BOTTOM", nil, "BOTTOM", 0, 150 })
+            DUI.Movers.Register(ns.swing, "unitframes.swing", "Swing Timer", { "BOTTOM", nil, "BOTTOM", 0, 150 },
+                { scale = function() CB.PutScale(ns.swing) end })
             -- Each detached bar gets its own handle, just under the group's spot.
             local own = { { "main", "Main Hand Swing Timer", 124 }, { "off", "Off Hand Swing Timer", 100 },
                           { "ranged", "Ranged Swing Timer", 76 } }

@@ -56,12 +56,12 @@ wrong" below).
 
 ```lua
 local API = DaylightUI.API
-print(API.major, API.minor)   -- 1, 28
+print(API.major, API.minor)   -- 1, 29
 ```
 
 - `minor` goes up when something is added. Old calls keep working.
 - `major` goes up only when something promised here changes or goes away.
-- Register as a plugin with the version you use: `needs = { 1, 28 }` for icon rows (`API.IconRows`, `API.Icons`, `me.HideIcon`, `me.MoveIcon`, `me.SetIcon`, 1.28) and class icons (`me.AddClassIcons`, 1.28), `{ 1, 27 }` for NPC portraits (`me.AddNpcPortraits`, 1.27), `{ 1, 26 }` for a chat drawn whole (`StandIn("chat")`, `API.ChatLines`, the tab calls, `API.ChatAction`, `me.ChatInput`, `me.ChatMenuButton`, `API.ChatChannel`), `me.OwnFonts`, Daylight UI's settings in your own window (`API.SettingRows`, `API.SettingInfo`, `API.GetDefault`, `API.IsDefault`, `me.SetSetting`, `me.ResetSetting`), each meter window's `path` and `SettingChanged`'s source (1.26), `{ 1, 25 }` for the meter and threat stand-ins, the meter's fights, windows, reports and breakdown data, `me.ClickCast`, `me.AuraRow` and your movers' size, reset and save (1.25), `{ 1, 24 }` for more stand-ins (raid, buffs, debuffs, the XP bar, the target's cast bar, combat text), `me.HideGameFrame`, `me.InstallerSeen` and `API.OpenImport` (1.24), `{ 1, 23 }` for stand-ins, chat tabs, the campfire, batch overrides, `me.Get`/`me.Set`, packs and bar animations (1.23), `{ 1, 22 }` for quest title slots, a mover's settings button, custom rows and page samples (1.22), `{ 1, 21 }` for themes (1.21), `{ 1, 20 }` for shell styles, window motions, accents and sound sets (1.20), `{ 1, 19 }` for Paint on Daylight UI's windows, the game's skinned windows, aura icons, chat, the info panel, data texts, the XP bar and combat text (1.19), `{ 1, 18 }` for the window kit's pieces and the Auction House's `Shown`, `Last` and `Request` (1.18), `{ 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
+- Register as a plugin with the version you use: `needs = { 1, 29 }` for a whole look on party and raid frames (the `shell`, `lineShell`, `percent`, `nameFont` and `percentFont` claims, `FrameThreat`, `API.FrameState`, `API.FrameReach`, a frame style's `rowAlways`, `rowNumber`, `frames` and `lineEnds`, the `separatorPx` setting, 1.29), `{ 1, 28 }` for icon rows (`API.IconRows`, `API.Icons`, `me.HideIcon`, `me.MoveIcon`, `me.SetIcon`, 1.28) and class icons (`me.AddClassIcons`, 1.28), `{ 1, 27 }` for NPC portraits (`me.AddNpcPortraits`, 1.27), `{ 1, 26 }` for a chat drawn whole (`StandIn("chat")`, `API.ChatLines`, the tab calls, `API.ChatAction`, `me.ChatInput`, `me.ChatMenuButton`, `API.ChatChannel`), `me.OwnFonts`, Daylight UI's settings in your own window (`API.SettingRows`, `API.SettingInfo`, `API.GetDefault`, `API.IsDefault`, `me.SetSetting`, `me.ResetSetting`), each meter window's `path` and `SettingChanged`'s source (1.26), `{ 1, 25 }` for the meter and threat stand-ins, the meter's fights, windows, reports and breakdown data, `me.ClickCast`, `me.AuraRow` and your movers' size, reset and save (1.25), `{ 1, 24 }` for more stand-ins (raid, buffs, debuffs, the XP bar, the target's cast bar, combat text), `me.HideGameFrame`, `me.InstallerSeen` and `API.OpenImport` (1.24), `{ 1, 23 }` for stand-ins, chat tabs, the campfire, batch overrides, `me.Get`/`me.Set`, packs and bar animations (1.23), `{ 1, 22 }` for quest title slots, a mover's settings button, custom rows and page samples (1.22), `{ 1, 21 }` for themes (1.21), `{ 1, 20 }` for shell styles, window motions, accents and sound sets (1.20), `{ 1, 19 }` for Paint on Daylight UI's windows, the game's skinned windows, aura icons, chat, the info panel, data texts, the XP bar and combat text (1.19), `{ 1, 18 }` for the window kit's pieces and the Auction House's `Shown`, `Last` and `Request` (1.18), `{ 1, 17 }` for missing buffs and XP orbs (1.17), `{ 1, 16 }` for Proc Alerts (1.16), `{ 1, 15 }` for the Auction House prices (1.15), `{ 1, 14 }` for the Cooldown Manager's state and watchers (1.14), `{ 1, 13 }` for the loot roll cards (1.13), `{ 1, 12 }` for the rich tooltip pieces (1.12), `{ 1, 11 }` for quest menu rows (1.11), `{ 1, 10 }` for your own setup guide (1.10), `{ 1, 9 }` for glow styles (1.9), `{ 1, 8 }` for frame styles (1.8), `{ 1, 4 }` for Paint on nameplates and
   their cast bars (1.4), `{ 1, 3 }` for Paint, hooks, texts and settings (1.3), `{ 1, 2 }` for the vendor's tiles, the profession window and font rows (1.2),
   `{ 1, 1 }` for the rest. If the player's Daylight UI is too old, or a different major, your plugin
   stays off with one line in chat instead of an error.
@@ -258,6 +258,8 @@ asks for one, run once the fight is over). These are Daylight UI's internals, no
 |---|---|
 | `API.GetUnitFrame(unit)` | The frame showing that unit: a shown raid tile first, then party, then the single frames (player, target, focus...), then party pets. `nil` if none. |
 | `API.GetNameplate(unit)` | The nameplate for `"nameplate3"` and so on. |
+| `API.FrameState(frame)` (1.29) | `"dead"`, `"ghost"`, `"offline"` or `nil` for a unit frame, party member or raid tile: what Daylight UI drew, so your paint can gray its body to match. A hunter feigning death is `nil`. Already right inside the paint a change causes. |
+| `API.FrameReach(frame)` (1.29) | `up, down, left, right`: how far the frame's pieces can reach past it, in its own units. See [A frame's reach](#a-frames-reach-129). |
 | `API.GetActionButton(bar, i)` | Button `i` of action bar `bar`: its number `1`-`8`, or its key `"main"`, `"bar2"`, `"left"`, `"right"`, `"bar5"`-`"bar8"`. |
 | `API.GetActionBar(bar)` (1.5) | The frame holding a whole bar: the same numbers and keys, plus `"stance"`, `"pet"`, `"possess"` and `"totem"`. |
 | `API.GetShopTile(tab, index)` | The vendor window's tile for an item: `tab` = `"buy"` or `"buyback"`, `index` = the game's index there. `nil` when it isn't on show. |
@@ -349,6 +351,7 @@ end, "MyAddon")
 | `FrameUnitChanged` | kind, frame, unit, isPreview | A frame shows a different unit (a raid tile after a roster change, a reused nameplate, a new target). |
 | `FrameRemoved` | kind, frame, unit, isPreview | A frame lets its unit go. A reused frame gets this for the old unit before `FrameUnitChanged`. |
 | `FrameStyled` | kind, frame, unit, isPreview | Daylight UI repainted the frame (settings changed). Redo your own look here. |
+| `FrameThreat` (1.29) | kind, frame, unit, level | Threat on a unit frame, party member or raid tile changed: `level` is `"aggro"`, `"warn"` (your own frames, in a group, close to pulling) or `nil`. Once per change, test mode's samples included, and a listener added mid-fight is told who has it now. It follows the frame's own Show threat switch, so you draw what Daylight UI would. Never a secret. |
 | `StyleChanged` | | The player changed the font, accent or another look setting. |
 | `SettingChanged` | scope, path, value, source | Any Daylight UI setting changed. Since 1.26, `source` says who changed it: `"player"` (a row of the options window), `"plugin:<name>"` (`me.SetSetting`, `me.ResetSetting`, `me.Set`), `"hold"` (a plugin's `me.Override` or stand-in taking it, or giving it back), or `nil` (Daylight UI itself: the setup guide, a profile, a custom row). Skip your own echo with `source == "plugin:MyAddon"`. `value` is the saved value. |
 | `TestModeChanged` | | `/dui test` turned on or off. |
@@ -460,7 +463,7 @@ chat. When you stop, the piece passes to the next plugin that asked for it, or b
 | `"meterrow"` (1.6) | `bar`, `fill`, `back`, `name`, `amount`, `rank`, `icon` | someone else in the row, a class or mode change, a setting | a `API.MeterRows` entry |
 | `"actionbutton"` (1.5) | `icon`, `border`, `band` (tables of textures), `hotkey`, `count`, `macro` (the macro's name), `cooldown`, `highlight`, `pushed`, `checked`, `flash` | a new action in the slot, a change in how it reads (usable, short of power, out of range, a real cooldown starting or ending, a proc, hover or press lighting the border), a setting; never on a cooldown tick | `API.ButtonInfo`'s table (below) |
 | `"nameplate"` (1.4) | `health`, `healthFill`, `healthBack`, `healthText`, `power`, `powerFill`, `powerBack`, `name`, `guild` (the guild or title line), `level`, `dragon` (the elite mark), `marker` (the raid marker), `cast` (its cast bar's frame); 1.23: `quest` (the quest mark's text), `questArt` (its objective icon's frame, the texture is `.icon`), `questCount` (the 4/10 beside it) | a new unit, a recolor (reaction, threat, tapped, a boss or rare color), the level, guild line or power type, a setting; never on each health tick | the unit |
-| `"unit"`, `"party"`, `"raid"`, `"partypet"` | `health`, `healthFill`, `healthBack`, `power`, `powerFill`, `powerBack`, `name`, `level`, `texts` (a list), `portrait`, `classIcon`, `ring` (the portrait's ring), `dragon` (an elite's dragon around it), `model` (the 3D portrait), `crest` (the elite badge on frames with no portrait), `badges` (the status icons by name: `leader`, `rest`, `pvp`, `level`...), `border`, `band` (lists of textures); 1.8: `style` (the frame style it wears: `"daylight"`, `"ribbon"` or a plugin's `"MyPlugin:key"`), `row` (the name row above the bar, in a style with one), `line` (the power line under it) | a new unit, a recolor (class, reaction, dead, offline), a layout or setting; never on each health tick | the unit |
+| `"unit"`, `"party"`, `"raid"`, `"partypet"` | `health`, `healthFill`, `healthBack`, `power`, `powerFill`, `powerBack`, `name`, `level`, `texts` (a list), `portrait`, `classIcon`, `ring` (the portrait's ring), `dragon` (an elite's dragon around it), `model` (the 3D portrait), `crest` (the elite badge on frames with no portrait), `badges` (the status icons by name: `leader`, `rest`, `pvp`, `level`...), `border`, `band` (lists of textures); 1.8: `style` (the frame style it wears: `"daylight"`, `"ribbon"` or a plugin's `"MyPlugin:key"`), `row` (the name row above the bar, in a style with one), `line` (the power line under it); 1.29: `percent` (the health text), `shell` (the frame's whole border, band, shadow and background), `lineShell` (the power line's) | a new unit, a recolor (class, reaction, dead, offline), a layout or setting; never on each health tick | the unit |
 | `"questrow"` | `title`, `objectives` (a list), `bar`, `icon` | each layout of the tracker | `{ questID }` |
 | `"bagslot"` | `icon`, `count`, `border` (a list of textures) | each fill of the slot | `{ bag, slot, itemID, link, quality, count }` |
 | `"shoptile"` | `icon`, `name` | each fill of the shelf | `{ tab, index, id, link }` |
@@ -516,7 +519,7 @@ included. Lines come fast in a fight: keep your function short.
 
 Pieces a unit frame doesn't have (a raid tile's portrait) are `nil`. Claims that are honored on
 every repaint, the per-tick health color too: `healthFill`, `healthBack`, `powerFill`, `powerBack`,
-`name`, `ring` and `dragon` on unit frames, `fill` and `back` on cast bars (a nameplate's too), and on nameplates
+`name`, `percent` (1.29), `ring` and `dragon` on unit frames, `fill` and `back` on cast bars (a nameplate's too), and on nameplates
 `healthFill`, `healthBack`, `powerFill`, `powerBack`, `name`, `guild`, `level` and `dragon`. A
 `back` claim counts together with its fill's. A nameplate's threat border, glow and pulse stay
 Daylight UI's over a claimed fill (they're fight information). The same goes for a portrait's red threat band and pulse over a claimed ring. Other pieces are painted only at the moments
@@ -526,12 +529,57 @@ interrupt. In a fight, another unit's `notInterruptible` and `spellID` may be se
 setters that take them (a `...FromBoolean` setter, `SetText`), never compare or test them. A plugin that wants to follow health uses the game's events
 like any addon. `API.Parts(frame)` gives any frame's parts; `API.GetPart(frame, name)` one.
 
+Your whole look on a unit frame, party member or raid tile (1.29):
+
+- `shell` and `lineShell`: Daylight UI hides that whole shell (border, band, shadow, background,
+  corner caps and glow) and keeps it hidden through every layout, threat change and style change,
+  for a tile made mid-fight too. The frame keeps its border size, so the bars sit where they did
+  and the dispel border highlight keeps its thickness. Draw your own rim, well and shadow in your
+  paint. The red threat border went with the shell: draw yours from `FrameThreat`.
+- `percent`: the health text keeps your color, on a dead, ghost or offline unit too.
+- `nameFont` and `percentFont`: the text keeps the font, size and outline you `SetFont`, through
+  layouts and the player's font settings. Daylight UI still places it, shows or hides it and writes
+  it. Claiming `name` alone is as before: your color, Daylight UI's font.
+
+```lua
+me.Paint("party", function(frame, parts)
+    parts.name:SetFont(MY_FONT, 12, "")
+    parts.percent:SetFont(MY_FONT, 11, "")
+    MyRim(frame, API.FrameState(frame))
+end, { owns = { "healthFill", "healthBack", "shell", "lineShell", "nameFont", "percentFont" } })
+me.On("FrameThreat", function(kind, frame, unit, level)
+    if kind == "party" or kind == "raid" then MyAggro(frame, level == "aggro") end
+end)
+```
+
+#### A frame's reach (1.29)
+
+`API.FrameReach(frame)` returns `up, down, left, right`: how far everything the settings can put
+around a party member or raid tile reaches past it, in the frame's own units. It counts every row
+an aura group's count can fill, outside icons, the name tab or row and the power line, the portrait
+ring, and a party pet, party target or cast bar of its own that is switched on. It is worked out
+from the settings, never from what shows now, so it is the same with no auras, mid-cast and in a
+fight. For a single unit frame (player, target...) it is the name tab or row, the power line and
+the portrait ring only: aura rows, hung cast bars and swing timers are not counted there. `nil`
+for anything else.
+
+```lua
+-- Party spacing that never lets one member's pieces touch the next.
+local function Space()
+    if InCombatLockdown() then return end
+    local f = API.GetUnitFrame("party1")
+    local up, down = API.FrameReach(f)
+    if up then held = me.Override("UnitFrames", "party.spacing", math.ceil(up + down) + 10) end
+end
+```
+
+
 ### Action bars
 
 | Call | What it does |
 |---|---|
 | `API.ButtonInfo(button)` (1.5) | What a button shows and how it reads now, the same table its paint gets: `bar` (1-8), `barKey`, `index`, `slot`, `type` and `id` (the game's `GetActionInfo`), `empty`, `usable`, `noPower`, `outOfRange`, `cooling` (a real cooldown, not the global one), `proc`, `checked` (being cast, queued or repeating), `border` (why its border is lit: `"proc"`, `"pressed"`, `"hover"`, `"form"`, `"active"`, or `nil`). `nil` for any other frame. |
-| `API.BindKeys()` (1.5) | Opens the game's key binding mode on the bars, as the Action Bars page's Bind keys button does. `false` in a fight or with the bars switched off. |
+| `API.BindKeys()` (1.5) | Opens the game's key binding mode on the bars, as the Bind keys button on Action bars › Button look does. `false` in a fight or with the bars switched off. |
 | `API.Glow(frame, on, r, g, b)` (1.5) | The glow the Cooldown Manager uses (the game's proc ring, easing in and out) on any of Daylight UI's frames, in your color or the accent. It sits on the frame's `API.Attach` holder, so it never fights Daylight UI's own glows. `false` for another frame or with the bars off. |
 
 ```lua
@@ -615,6 +663,9 @@ saved values stay, so they come back with it.
 
 - `API.GetSetting(scope, path)`: read only. `API.GetSetting("general", "accent")`,
   `API.GetSetting("UnitFrames", "raid.width")`. `nil` when that module is off.
+- `<frame>.separatorPx` (1.29, `"raid.separatorPx"`, `"party.separatorPx"`, `"player.separatorPx"`...):
+  the line between the health and a power bar inside the frame, in pixels, 2 unless changed, 0 to
+  20. No options row sets it: hold it with `me.Override` when your art needs another gap.
 - `API.IsModuleEnabled(name)`: `"UnitFrames"`, `"Nameplates"`, `"ActionBars"`, `"Buffs"`,
   `"Tooltip"`, `"InfoPanel"`, `"Quests"`, `"Chat"`, `"Bags"`, `"Skins"`, `"QoL"`.
 
@@ -644,7 +695,7 @@ question, its module told.
 - `me.ResetSetting(scope, path)`: back to its default, as the reset arrow does. The same answers.
 
 Values are the row's own, the way the options window shows them: a switch shown flipped
-(`invert = true`: General > Gradients' "Gradients" switch saves `gradients.off`) takes and gives its shown
+(`invert = true`: the "Gradients" switch on Look › Gradients saves `gradients.off`) takes and gives its shown
 on/off; `API.GetSetting` and `SettingChanged` keep giving the saved value. Saving a setting another
 plugin holds with `me.Override` takes it back from that plugin, as the player's own change does
 (`heldBy` names the plugin holding it).
@@ -716,8 +767,8 @@ end)
 `false` when the player has Daylight UI's Skins module turned off. An error in `fn` names your addon
 once in chat and stops that skin.
 
-Since 1.22 each skin also gets a switch of its own for the player, under Extras > Game window skins >
-Other addons, beside the skins Daylight UI ships, named after the addon it dresses. It's on unless the
+Since 1.22 each skin also gets a switch of its own for the player, on Game windows › Game window
+skins, in the Other addons card, beside the skins Daylight UI ships, named after the addon it dresses. It's on unless the
 player turns it off (that takes a `/reload`), and while it's off your `fn` never runs. It shows only
 while that addon is installed.
 
@@ -788,11 +839,18 @@ me.AddOptionsGroup("UnitFrames.raid", {
 })
 ```
 
-The group shows on the page with "From My Addon" after its name. Rows with a `key` save in your
-module's settings (`API.GetSetting("MyAddon", "showHots")`), in the player's profile. Row types:
+The group shows on the page as a card titled "HoT markers - From MyAddon" (the name you gave
+`API.For`). Rows with a `key` save in your module's settings (`API.GetSetting("MyAddon", "showHots")`), in the player's profile. Row types:
 `toggle`, `slider` (`min`, `max`, `step`), `dropdown` (`values = { key = "Shown word" }`), `color`
 (`{ r, g, b }`), `button` (`func`), `text`, and since 1.22 `custom` (below). `disabled` and `hidden` take a function of `get`. A row
 that isn't right is left out with one line in chat; it can't break the page.
+
+Where it lands: a page's cards flow into columns (two at the window's default size, more when it is
+wider), each card into the shortest column. Your card follows the card named by `after`, or goes
+last, and joins that card's tab on a page with tabs; it never starts a tab of its own. Keep it short
+(a few rows): a long card makes the player scroll. `wide = true` on the group spans every column;
+use it only for something that needs the width. A group's `switch` (an on/off on the card's title)
+works on your own pages, not on a group added this way.
 
 Every row:
 
@@ -844,14 +902,30 @@ A module's own pages (`RegisterModule`'s `options`) take the same rows:
 options = { pages = {
     { id = "main", label = "My Addon", desc = "One line under the page's title.",
       groups = {
-          { label = "Window", items = { ...rows... } },
+          { label = "Window", switch = "enabled", items = {   -- enabled: a toggle row below
+              { type = "toggle", key = "enabled", label = "My window", desc = "Shows My Addon's window." },
+              ...rows... } },
           { label = "Look", items = { ...rows... } },
+          { label = "Sounds", tab = "Sounds", items = { ...rows... } },   -- a second tab
       } },
 } }
 ```
 
-Each page is in your plugin's section of the options window; its id on the page list is
-`"<Module>.<id>"` (`"MyAddon.main"`), which `AddOptionsGroup` takes too.
+Each page is listed in the options window's rail under a Plugins heading, after Daylight UI's own
+groups, in your plugin's section (its title, with a diamond in your plugin's `color`). Its id is
+`"<Module>.<id>"` (`"MyAddon.main"`), which `AddOptionsGroup` and `API.OpenOptions` take too.
+
+On your own pages a card may also take:
+
+- `switch = "<key>"`: a toggle row on that card (with that `key`) moves onto the card's title line,
+  and while it is off the card closes to its title. Its other rows still need their own `disabled`,
+  since search shows them without the card.
+- `tab = "Name"`: this card starts a tab; the cards after it belong to it until the next `tab`.
+  Cards before the first `tab` join it, so name the first tab on the first card. A tab's cards are
+  made the first time it is picked, so a `custom` row's `build` waits until then.
+- `wide = true`: the card spans every column. A card with a `custom` row is wide by itself; give
+  the row `fits = true` when it reads fine a column wide.
+- `search = "words"` on a row: more words search finds it by (a `custom` row is found only so).
 
 **A live sample above your page (1.22),** like the one over Daylight UI's frame pages: give the page
 `sample = function(parent) ... end`, returning `{ frame, Refresh }`. `frame` is a frame you made on
@@ -860,17 +934,33 @@ used (0 hides the strip). It's made once, the first time the page shows, and `Re
 the page lays out, so a change to a setting shows in it at once. `hint` (a short line under it) is
 optional. An error in either is said once and the page shows no sample.
 
-Page ids: `"appearance"` (General), and `"<Module>.<page>"` for a module's pages, such as
-`"UnitFrames.party"`, `"UnitFrames.raid"`. `after` = the label of a group on that page to follow.
-A page that isn't there yet (its module turned off) gets the group when it appears. The
-`"plugins"`, `"profiles"` and `"gradients"` pages build their own groups and take none: asked for
-one, you get `false` and one line in chat.
+Page ids, by the rail group each is listed in (a page's id never changes when it moves group):
+
+| Group | Page ids |
+|---|---|
+| Look | `appearance`, `gradients`, `fade`, `layout` |
+| Unit frames | `UnitFrames.player`, `.target`, `.focus`, `.party`, `.raid`, `.raid20`, `.raid40`, `.arena`, `.targettarget`, `.focustarget`, `.partyTarget`, `.pet`, `.pettarget`, `.colors` (Shared look), `.portraits`, `.castbars`, `.swing`, `.druidbars`, `.personal`, `.extras`, `.clickcast`, `.auralists`, `.leader` |
+| Action bars | `ActionBars.barlayout` (Bars), `ActionBars.bars` (Button look), `ActionBars.menus`, `cdm.layout` |
+| Nameplates | `Nameplates.plates`, `.target`, `.bars`, `.threat`, `.cast`, `.auras`, `.friendly` |
+| Buffs and alerts | `Buffs.buffs`, `Buffs.debuffs`, `Buffs.categories`, `Procs.alerts`, `Procs.general`, `combattext`, `damage` |
+| Minimap and info | `InfoPanel.map`, `.panel`, `.xp`, `.meter`, `.data`, `.databar`, `QoL.loot`, `QoL.zone`, `QoL.flight` |
+| Quests | `Quests.tracker`, `.navigation`, `.map`, `.colors`, `InfoPanel.tracker` |
+| Chat, Tooltips | `Chat.chat`, `Tooltip.tooltip` |
+| Bags | `Bags.bags`, `.bags_bank`, `.bags_viewer`, `.bags_categories` |
+| Game windows | `Character.window`, `NPC.window`, `windows` (More windows), `AuctionHouse.window`, `.trade`, `.prices`, `Skins.skins`, `Skins.rolls` |
+| Automations | `QoL.qol`, `QoL.scenes` |
+| Controller (only while the game's gamepad mode is on) | `ActionBars.controller`, `ActionBars.controllerhud`, `controllerlayout`, `Tooltip.controller` |
+
+`after` = the label of a card on that page to follow. A page that isn't there yet (its module
+turned off) gets the group when it appears. The `"plugins"`, `"profiles"` and `"gradients"` pages
+build their own cards and take none: asked for one, you get `false` and one line in chat. Home,
+What's new and Supporters are not settings pages: put your group on one of the pages above.
 
 ## Your data in a data text slot
 
 Daylight UI's data texts (the strip under the minimap and the data bar along the bottom) take any
 [LibDataBroker-1.1](https://github.com/tekkub/libdatabroker-1-1) object, the way most data bars do.
-Make one and it shows up in every slot menu (Info Panel > Data texts), under its label, beside
+Make one and it shows up in every slot menu (Minimap and info › Data texts), under its label, beside
 Daylight UI's own texts. Nothing else to call, and no Daylight UI needed to make it: the same object
 works in any other broker display.
 
@@ -969,7 +1059,7 @@ the meter rows take `Paint` like the other frames.
 | `API.ReportMeterPlayer(id, rank)` (1.25) | Opens the report window for the player at `rank`, as Shift-click on their row does. The player picks where it goes and presses Send. |
 | `API.MeterPresets()` (1.25) | What a new window can start as: `{ key, label, kind }` each (`"damage"`, `"healing"`, `"summary"`...). |
 | `API.AddMeterWindow(preset)` (1.25) | A new window of the player's own, shown at once: its id, or `nil` when they have the most there can be (10). |
-| `API.RemoveMeterWindow(id)`, `API.RenameMeterWindow(id, name)`, `API.MoveMeterWindow(id, -1 or 1)` (1.25) | As the player's own clicks on Info Panel > Meters, and saved the same way. The panel's meter and the threat meter can't be removed or moved. |
+| `API.RemoveMeterWindow(id)`, `API.RenameMeterWindow(id, name)`, `API.MoveMeterWindow(id, -1 or 1)` (1.25) | As the player's own clicks on Minimap and info › Meters, and saved the same way. The panel's meter and the threat meter can't be removed or moved. |
 
 Each row of `API.MeterRows` also has a `key` (1.25): who it is, the same before, in and after a
 fight while names and the order change. `"p:<GUID>"` for a player, `"c:<id>"` for a mob,
@@ -1099,7 +1189,7 @@ that needs one). The tour is offered after them.
 - Seen once per character at each `version`; `account = true` makes it once per account.
 - Settings rows are a draft until Finish. Closing the window takes them back and counts as seen,
   so a player who closes it isn't asked at every login.
-- `me.ShowInstaller()` opens it again (from a command of yours, say). General > Plugins has a
+- `me.ShowInstaller()` opens it again (from a command of yours, say). The Plugins page has a
   "Setup guide" button for it too. False when the window is busy or no page can show.
 
 ## The Cooldown Manager (1.7, 1.14)
@@ -1222,7 +1312,7 @@ at someone else. The icons are kind `"aura"` for `Paint`, like Daylight UI's own
 
 ## Click-casting on your own frames (1.25)
 
-`local h = me.ClickCast(button)` puts the player's click-cast bindings (Unit Frames > Click-casting)
+`local h = me.ClickCast(button)` puts the player's click-cast bindings (Unit frames › Click-casting)
 on your secure unit button, and keeps them there when they change: written out of combat, the way
 Daylight UI's own frames get them. A group header (a `SecureGroupHeaderTemplate` with its `template`
 attribute set) gives them to every button it has and to the ones it makes in a fight. With Clique
@@ -1242,7 +1332,7 @@ me.AddFrameStyle("slim", {
 })
 ```
 
-Your style joins Daylight and Ribbon in every Frame style menu (Extras, and each of the player,
+Your style joins Daylight and Ribbon in every Frame style menu (Unit frames › Shared look, and each of the player,
 target, focus, party and PvP frame pages) and as a card on the setup guide's Frames page. It's built
 from the pieces Daylight UI's frames already have, so every option keeps working in it:
 
@@ -1251,6 +1341,12 @@ from the pieces Daylight UI's frames already have, so every option keeps working
   combo points, aura rows and party pets keep clear of it.
 - `ring`: the portrait ring's radius as a share of the whole frame with its row and line (0.3 to 1,
   Ribbon uses 0.56), centered on it. Leave it out and the ring follows the frame as in Daylight.
+- `rowAlways = true` (1.29): the row stays whatever the name and health text settings are.
+- `rowNumber = false` (1.29): the health number stays on the bar instead of moving to the row.
+- `lineEnds = "square"` (1.29): the power line gets straight ends under an angled frame.
+- `frames = { "party" }` (1.29): the style is offered only in those frames' own Frame style menus
+  (`player`, `target`, `focus`, `party`, `arena`) and keeps heights only for them. It is never
+  listed as the style for every frame or as a setup guide card.
 - `sizes`: each frame's own heights in your style (`height`, `powerHeight`, `tabHeight`, and the
   party's `spacing`). Daylight's fill in the rest. Each style keeps its own heights, so a player's
   changes to yours stay yours.
@@ -1263,6 +1359,17 @@ me.Paint("unit", function(frame, parts)
     if parts.style ~= "MyPlugin:slim" then return end
     -- your colors and textures here
 end)
+```
+
+To wear your style while your addon is on and hand the profile back untouched (1.29), hold the
+frame's `style`, `sizesFor` and heights together in one `me.Override`. With `sizesFor` in the same
+batch the player's saved heights for their own style are never rewritten, and `API.Off` puts
+every key back:
+
+```lua
+local key = "MyPlugin:slim"
+held = me.Override("UnitFrames", { ["party.style"] = key, ["party.sizesFor"] = key,
+    ["party.height"] = 25, ["party.powerHeight"] = 4, ["party.tabHeight"] = 13, ["party.spacing"] = 30 })
 ```
 
 The style's key is saved as `"<your plugin>:<key>"`. With your plugin off, frames that wore it
@@ -1285,7 +1392,7 @@ me.AddShellStyle("hard", {
 })
 ```
 
-Your style joins Daylight in General > Appearance > Borders and shadows (the Shell style menu shows
+Your style joins Daylight in Look › Appearance · Borders and shadows (the Shell style menu shows
 once a plugin adds a style) as `"YourPlugin:hard"`. Picked, it draws every frame and window Daylight
 UI makes: unit frames, bars, plates, windows, panels, tooltips.
 
@@ -1316,7 +1423,7 @@ me.AddWindowMotion("swoop", {
 })
 ```
 
-Your motion joins Glide in General > Appearance > Motion's Window motion menu (shown once a plugin
+Your motion joins Glide in the Window motion menu on Look › Appearance · Motion (shown once a plugin
 adds one). Picked, it moves Daylight UI's windows as they open and close, every frame of the move:
 `t` runs from 0 to 1 over Daylight UI's own times, so every window keeps one rhythm. `m:Alpha(a)` (0 to
 1) and `m:Offset(dx, dy)` (pixels from the window's spot, up to 200) are all you set; the window ends
@@ -1331,7 +1438,7 @@ once and windows glide again. `API.WindowMotions()` lists them, Glide first.
 me.AddAccent("synth", { label = "Synth", stops = { { 1, 0, 0.8 }, { 0, 0.9, 1 } } })
 ```
 
-Your accent joins the Accent color menu (General > Appearance > Color) as `"YourPlugin:synth"`. Two
+Your accent joins the Accent color menu (Look › Appearance · Color) as `"YourPlugin:synth"`. Two
 to five colors make a gradient, drawn wherever the custom gradient is (lists, borders with
 Gradient window borders on, text along it); one color is a plain accent. Call it again with new
 colors to change them: everything repaints once, after any fight. It isn't for animation: a
@@ -1345,7 +1452,7 @@ me.AddSoundSet("synth", { label = "Synth", sounds = {
     open = "Interface\\AddOns\\MyPlugin\\open.ogg", close = 567890, click = "lsm:Synth Click" } })
 ```
 
-Your set joins each menu in General > Sound (Windows open & close, Menu & tab clicks...) beside
+Your set joins each menu on Look › Appearance · Sound (Windows open & close, Menu & tab clicks...) beside
 Soft. Picked, its sounds play in place of Daylight UI's soft ones, and the game's own stay muted as
 with Soft. `sounds`: any of `open`, `close`, `click`, `toggle`, `dismiss`, `snap`, `spend`,
 `refund`, `apply`, `done`, `gone`, each a file path, a file id, or `"lsm:<name>"` from
@@ -1367,7 +1474,7 @@ me.AddTheme("neon", {
 })
 ```
 
-Your theme is a card in General > Appearance's Themes row, after Daylight's own (the row shows once
+Your theme is a card in the Themes row on Look › Appearance, after Daylight's own (the row shows once
 a plugin adds a theme). The card draws your look in small: a bar in the theme's accent, a power line
 and a window, each with its border sizes and shell style. Give `preview` to show a picture instead.
 
@@ -1532,7 +1639,7 @@ me.AddClassIcons("cats", {
 })
 ```
 
-Your set joins the gallery at Unit Frames > Portrait Icons, under your plugin's title. The
+Your set joins the gallery at Unit frames › Portrait Icons, under your plugin's title. The
 player wears it whole, or takes any of its icons for one class and mixes the rest from other sets.
 A class you leave out shows Daylight UI's own icon.
 
@@ -1561,7 +1668,7 @@ me.AddNpcPortraits("cats", {
 })
 ```
 
-Your set joins the gallery at Unit Frames > Portrait Icons, on its NPCs page, under your
+Your set joins the gallery at Unit frames › Portrait Icons, on its NPCs page, under your
 plugin's title. Picked, every NPC (and pet) on a frame whose Portrait is set to Icon
 shows your pictures; a frame set to 2D or 3D keeps its face or model: `friendly` for
 anything the player can't attack, and the cell of `foes` for its creature type
@@ -1593,7 +1700,7 @@ me.AddGlowStyle("pulse", {
 ```
 
 Your style joins Daylight UI's five in every glow menu: the main window buttons (General), the
-target nameplate's outline light (Nameplates > Target) and each Cooldown Manager spell's glow style
+target nameplate's outline light (Nameplates › Target) and each Cooldown Manager spell's glow style
 (its card's Look tab). Its key
 in those menus and in `API.GlowStyles` is `"YourPlugin:pulse"`.
 
@@ -1844,28 +1951,29 @@ would show boxes.
 
 ## A plugin of your own
 
-General > Plugins lists every plugin with its author and version, a switch to turn it off for that
+The Plugins page lists every plugin with its author and version, a switch to turn it off for that
 character (it takes a reload), and one line on what it changes ("Paints cast bars. Adds 1 text.
 Hooks 2 functions."). An addon that uses `API.For` without registering is listed under that name,
 with a switch when the name is its addon's.
 
-A bigger addon can register as a Daylight UI plugin: it gets its own section in the options window,
-under a Plugins heading, with its icon and color, and its settings ride in Daylight UI's profiles.
+A bigger addon can register as a Daylight UI plugin: it gets its own section in the options window's
+rail, under a Plugins heading after Daylight UI's own groups, named by its title with a diamond in
+its color, and its settings ride in Daylight UI's profiles.
 
 ```lua
 DaylightUI:RegisterPlugin("MyAddon", {
     needs = { 1, 1 },
-    icon = "Interface\\AddOns\\MyAddon\\icon.png",   -- white on clear, tinted with its color
-    color = { 0.4, 0.8, 0.6 },                       -- or "66cc99"
-    short = "Mine",                                  -- its name in the options rail, one word
-    blurb = "One line for the rail's tooltip.",
+    color = { 0.4, 0.8, 0.6 },                       -- or "66cc99": its diamond in the rail
+    icon = "Interface\\AddOns\\MyAddon\\icon.png",   -- optional; the rail doesn't show it now
+    short = "Mine",                                  -- optional; the rail doesn't show it now
+    blurb = "One line about it.",                    -- optional; the rail doesn't show it now
 })
 DaylightUI:RegisterModule("MyAddonBars", { plugin = "MyAddon", label = "Bars", defaults = { ... },
     options = { pages = { ... } }, OnEnable = function(self) ... end })
 ```
 
 Title, author, version and website come from your `.toc` (`Title`, `Author`, `Version`,
-`X-Website`) when you leave them out. General > Plugins lists every plugin with its author.
+`X-Website`) when you leave them out. The Plugins page lists every plugin with its author.
 
 **Naming.** Every plugin's `.toc` Title must read `Your Plugin (DaylightUI Plugin)`, and use the
 same name where you upload it (CurseForge, Wago, GitHub). Players can then tell at a glance in the
@@ -1884,13 +1992,13 @@ plugin, and without the tag Daylight UI refuses it: it still loads, but `Registe
 `RegisterModule`, `API.For` and `API.On` do nothing for it, and the player gets one line in chat saying
 how it should be named. The `DaylightUI_` folder names are Daylight UI's own, and an addon in one is
 refused the same way. An addon that only lists Daylight UI in `OptionalDeps` keeps working, and
-General > Plugins says when its name doesn't follow the rule.
+the Plugins page says when its name doesn't follow the rule.
 
 `Category` puts every plugin under one "DaylightUI Plugins" heading in the game's AddOns list, next
 to Daylight UI's own. `Group` is your addon's folder name, spelled exactly. The game only reads
 `Category` from an addon at the top of its group, and it may tuck an addon that depends on
 DaylightUI under DaylightUI's row on its own (more so when the names look alike), where the
-heading is ignored. Naming your own folder keeps your plugin on its own row. General > Plugins
+heading is ignored. Naming your own folder keeps your plugin on its own row. The Plugins page
 says so when either line is missing.
 
 ## The game's rules still apply

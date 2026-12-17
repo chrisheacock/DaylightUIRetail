@@ -1,3 +1,14 @@
+# DaylightUI 0.2.19
+
+Folds upstream Daylight UI 3.0 into the Retail fork while Forever and Classic still never load it.
+
+## New
+- Upstream: A rebuilt options window, controller bars and HUD, Daylight Special, and the rest of 3.0 from dayightt/DaylightUI
+- Retail: Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, First-Realm character keys, and Forever-only paths gated off
+
+## Fixed
+- Upstream: Controller buttons in guild and other windows, role invites on a controller, view buffs, Select stuck on a hidden raid window, dungeon quest links, channel colors, Cooldown Manager icon groups, attached cast bars, aura clock sweep, map waypoints, empty tooltip boxes, Scourgestones, battleground timer Shift-click, loot-roll preview
+
 # DaylightUI 0.2.18
 
 Folds upstream Daylight UI 2.8.6 into the Retail fork while Forever and Classic still never load it.

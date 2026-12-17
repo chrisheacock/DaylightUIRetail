@@ -12,6 +12,12 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased" },
+    { version = "0.2.19", date = "2026-12-16", summary = "Folds upstream Daylight UI 3.0 into the Retail fork while Forever and Classic still never load it.", new = {
+        { "Upstream", "A rebuilt options window, controller bars and HUD, Daylight Special, and the rest of 3.0 from dayightt/DaylightUI" },
+        { "Retail", "Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, First-Realm character keys, and Forever-only paths gated off" },
+    }, fixed = {
+        { "Upstream", "Controller buttons in guild and other windows, role invites on a controller, view buffs, Select stuck on a hidden raid window, dungeon quest links, channel colors, Cooldown Manager icon groups, attached cast bars, aura clock sweep, map waypoints, empty tooltip boxes, Scourgestones, battleground timer Shift-click, loot-roll preview" },
+    } },
     { version = "0.2.18", date = "2026-12-16", summary = "Folds upstream Daylight UI 2.8.6 into the Retail fork while Forever and Classic still never load it.", new = {
         { "Upstream", "Portraits without a background, class and NPC icons without their circle, and the rest of 2.8.6 from dayightt/DaylightUI" },
         { "Retail", "Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, First-Realm character keys, and Forever-only paths gated off" },
