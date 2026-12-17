@@ -62,12 +62,12 @@ jobs:
         uses: BigWigsMods/packager@v2
         env:
           GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
-          # Wago: the project in the core .toc's X-Wago-ID, uploaded with the
-          # repository's WAGOAPI secret (skipped while either is missing).
-          WAGO_API_TOKEN: ${{ secrets.WAGOAPI }}
-          # CurseForge: the project in the core .toc's X-Curse-Project-ID, with
-          # the repository's CF_API_KEY secret (skipped while either is missing).
-          CF_API_KEY: ${{ secrets.CF_API_KEY }}
+          # Retail tags (v0.*) stay on GitHub. The CurseForge and Wago IDs in
+          # the toc are still Forever DaylightUI's project, so a Retail zip
+          # must not be uploaded there. A Forever-style tag still uses the secrets.
+          # An empty string is falsy, so the v0.* case has to be the `|| ''` side.
+          WAGO_API_TOKEN: ${{ !startsWith(github.ref_name, 'v0.') && secrets.WAGOAPI || '' }}
+          CF_API_KEY: ${{ !startsWith(github.ref_name, 'v0.') && secrets.CF_API_KEY || '' }}
 
       # A beta is packaged as a pre-release, which GitHub never features as
       # the latest release on the repo page: published as a normal one.
@@ -79,7 +79,9 @@ jobs:
       # Discord: this version's notes and the support note, posted with the
       # repository's DISCORD_WEBHOOK secret (skipped while it is missing).
       # Links to the CurseForge page, where players download it.
+      # Retail 0.x releases are GitHub-only. This post links the Forever CurseForge page.
       - name: Announce on Discord
+        if: ${{ !startsWith(github.ref_name, 'v0.') }}
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
         run: |
