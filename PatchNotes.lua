@@ -12,6 +12,12 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased" },
+    { version = "0.2.20", date = "2026-12-16", summary = "Folds upstream Daylight UI 3.0.1 into the Retail fork while Forever and Classic still never load it.", new = {
+        { "Upstream", "A bank button for equipment sets, and the rest of 3.0.1 from dayightt/DaylightUI" },
+        { "Retail", "Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, First-Realm character keys, and Forever-only paths gated off" },
+    }, fixed = {
+        { "Upstream", "Bag open freeze, half stacks, settings search hitch, options behind a high layer, module switches, fade groups, map resize with the quest list, quest log opacity, spell cost preview, nameplate class colors, tooltip fight pill, spellbook section buttons in a fight, controller recipe menu, Cooldown Manager glow fit, gradient border glow, compare tooltips, offhand bag search" },
+    } },
     { version = "0.2.19", date = "2026-12-16", summary = "Folds upstream Daylight UI 3.0 into the Retail fork while Forever and Classic still never load it.", new = {
         { "Upstream", "A rebuilt options window, controller bars and HUD, Daylight Special, and the rest of 3.0 from dayightt/DaylightUI" },
         { "Retail", "Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, First-Realm character keys, and Forever-only paths gated off" },
