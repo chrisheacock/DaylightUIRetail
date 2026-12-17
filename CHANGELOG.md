@@ -1,3 +1,14 @@
+# DaylightUI 0.2.16
+
+Folds upstream Daylight UI 2.8.4 into the Retail fork while Forever and Classic still never load it.
+
+## New
+- Upstream: Personal display bars can have their own background color, and the rest of 2.8.4 from dayightt/DaylightUI
+- Retail: Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, and Forever-only paths gated off
+
+## Fixed
+- Upstream: 3D portraits of far targets, druid form-bar stutter, personal display gradient colors, shared fade on the target frame, raid debuffs shown three times, priest execute range, bag drop in combat, bag load hitch, bag-only tooltip counts, tooltip frame rate with other addons, long quest names, battleground score text size, login and fight performance, engineering scene gears
+
 # DaylightUI 0.2.15
 
 Folds upstream Daylight UI 2.8.3 into the Retail fork while Forever and Classic still never load it.
