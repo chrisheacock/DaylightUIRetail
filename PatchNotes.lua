@@ -12,6 +12,14 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased" },
+    { version = "0.2.15", date = "2026-12-16", summary = "Folds upstream Daylight UI 2.8.3 into the Retail fork while Forever and Classic still never load it.", new = {
+        { "Upstream", "Per-window skin switches, Traditional Chinese, controller loot/tooltip placement and bar-hint hides, and the rest of 2.8.3 from dayightt/DaylightUI" },
+        { "Retail", "Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, and Forever-only paths gated off" },
+    }, changed = {
+        { "Upstream", "A frame's Portrait menu now decides what NPCs and your pet show too" },
+    }, fixed = {
+        { "Upstream", "Ready check skins, player combat icon, level/elite/resting row placement, pet spells in the Cooldown Manager, smooth bar steps, seal slide-over, bag-in-bag swap, profession window with other addons, NPC window recall, Shift-compare on chat links, whisper tile clicks, controller join-request Select, stray tooltip dots and early fishing/crafting light" },
+    } },
     { version = "0.2.14", date = "2026-12-10", summary = "Folds upstream Daylight UI 2.8.2 into the Retail fork while Forever and Classic still never load it.", new = {
         { "Upstream", "Plugins can hide/move/restyle small icon buttons and add class icon sets; Portrait Icons page; Enter no longer accepts summons; and the rest of 2.8.2 from dayightt/DaylightUI" },
         { "Retail", "Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, and Forever-only paths gated off" },

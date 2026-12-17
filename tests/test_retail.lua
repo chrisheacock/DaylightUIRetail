@@ -137,12 +137,14 @@ T.test("talents: Midnight class and spec boards split on the largest X gap", fun
     if not ok then error(err, 0) end
 end)
 
-T.test("version: Retail fork is 0.2.14 after the Forever 2.8.2 fold", function()
+T.test("version: Retail fork is 0.2.15 after the Forever 2.8.3 fold", function()
     local DUI = stub.Load()
-    T.eq(DUI.Notes.Latest(), "0.2.14")
+    T.eq(DUI.Notes.Latest(), "0.2.15")
     local f = assert(io.open("DaylightUI.toc", "r"))
     local toc = f:read("*a"); f:close()
-    T.eq(string.match(toc, "## Version:%s*(%S+)"), "0.2.14")
+    T.eq(string.match(toc, "## Version:%s*(%S+)"), "0.2.15")
+    T.truthy(toc:find("ExcludeLoadGameType: classic, forever", 1, true))
+    T.truthy(toc:find("AllowLoadGameType: standard", 1, true))
 end)
 
 T.test("talents: entry type drives square / circle / octagon shapes", function()

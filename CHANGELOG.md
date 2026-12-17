@@ -1,3 +1,17 @@
+# DaylightUI 0.2.15
+
+Folds upstream Daylight UI 2.8.3 into the Retail fork while Forever and Classic still never load it.
+
+## New
+- Upstream: Per-window skin switches, Traditional Chinese, controller loot/tooltip placement and bar-hint hides, and the rest of 2.8.3 from dayightt/DaylightUI
+- Retail: Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, and Forever-only paths gated off
+
+## Changed
+- Upstream: A frame's Portrait menu now decides what NPCs and your pet show too
+
+## Fixed
+- Upstream: Ready check skins, player combat icon, level/elite/resting row placement, pet spells in the Cooldown Manager, smooth bar steps, seal slide-over, bag-in-bag swap, profession window with other addons, NPC window recall, Shift-compare on chat links, whisper tile clicks, controller join-request Select, stray tooltip dots and early fishing/crafting light
+
 # DaylightUI 0.2.14
 
 Folds upstream Daylight UI 2.8.2 into the Retail fork while Forever and Classic still never load it.
