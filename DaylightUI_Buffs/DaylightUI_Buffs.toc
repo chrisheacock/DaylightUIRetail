@@ -12,7 +12,7 @@
 ## Notes-deDE: Deine Stärkungszauber in farbige Kategorien sortiert, die du selbst bestimmst, und deine Schwächungszauber nach Bannart umrandet, im DaylightUI-Stil.
 ## Author: Daylight
 ## Category: DaylightUI
-## Version: 0.2.16
+## Version: 0.2.17
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## Dependencies: DaylightUI
 
