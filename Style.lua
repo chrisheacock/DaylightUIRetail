@@ -705,6 +705,16 @@ function Style.SetAuraTime(btn, fs, textColor, formatter)
     btn:SetDurationText(fs)
 end
 
+-- The frame an icon's time and count belong on when the icon has a cooldown: a
+-- child frame draws over its parent's own texts, so the sweep would shade them.
+-- Not on the cooldown itself, which hides with its sweep.
+function Style.OverSweep(btn, cd)
+    local top = CreateFrame("Frame", nil, btn)
+    top:SetAllPoints(btn)
+    top:SetFrameLevel(cd:GetFrameLevel() + 2)
+    return top
+end
+
 -- A soft light behind an aura button, shown by the client only on a buff you
 -- can purge or steal, in its dispel type's color. Nothing is read, so it stays
 -- correct in combat. colors maps dispel type -> { r, g, b }. harmful puts it
@@ -1364,6 +1374,17 @@ function Style.FinishShell(frame, s, outline)
 end
 
 function Style.GetShell(frame) return shellOf[frame] end
+
+-- Hides a whole shell (border, band, shadow, background, caps and glow) while
+-- another addon draws the frame's edge itself. The frame keeps its border size,
+-- so everything laid out inside the border stays where it was.
+function Style.HideShell(s, hidden)
+    if not s then return end
+    hidden = hidden == true
+    if (s.hiddenWhole == true) == hidden then return end
+    s.hiddenWhole = hidden or nil
+    s:SetShown(not hidden)
+end
 
 -- Puts a shell back under its frame, and its corner caps back over it, after
 -- the frame's level changed: the client doesn't keep a child below its parent
@@ -4497,7 +4518,20 @@ function Style.ButtonFace(fs)
     return made
 end
 
+-- In a block of its own: this file is at Lua's limit of 200 locals.
+do
+-- A text whose font another addon sets itself: Daylight UI stops writing its
+-- font, size, outline and shadow until it is released, then puts its own back.
+local heldFonts = setmetatable({}, { __mode = "k" })
+function Style.HoldFont(fs, held)
+    held = held == true
+    if (heldFonts[fs] == true) == held then return end
+    heldFonts[fs] = held or nil
+    if not held and textSize[fs] then Style.ApplyFont(fs) end
+end
+
 function Style.ApplyFont(fs)
+    if heldFonts[fs] then return end
     local g = general()
     local file = fontOf[fs] or Style.FontFile(fontSlot[fs])
     local size, flags = (textSize[fs] or 12) * g.fontScale, flagsOf[fs] or Style.Outline()
@@ -4506,6 +4540,12 @@ function Style.ApplyFont(fs)
     fs:SetShadowColor(0, 0, 0, shadow)
     gaveFile[fs], gaveSize[fs], gaveFlags[fs], gaveShadow[fs] = file, size, flags, shadow
 end
+end
+
+-- A text kept for secrets only: Style.ClearSecret leaves it alone.
+do
+local secretOnly = setmetatable({}, { __mode = "k" })
+function Style.KeepSecret(fs) secretOnly[fs] = true end
 
 -- A text made with Style.Text that once showed a secret keeps reading as one
 -- after it gets plain text again: its text and width come back secret (seen in
@@ -4514,6 +4554,7 @@ end
 -- shadow and justify go back on here, and a true return tells the caller to
 -- place the text again (left unanchored it draws nothing).
 function Style.ClearSecret(fs)
+    if secretOnly[fs] then return false end
     if type(fs.HasAnySecretAspect) ~= "function" or fs:HasAnySecretAspect() ~= true then return false end
     local justify = fs:GetJustifyH()
     local shown = fs:IsShown()
@@ -4524,6 +4565,7 @@ function Style.ClearSecret(fs)
     if justify then fs:SetJustifyH(justify) end
     Style.ApplyFont(fs)
     return true
+end
 end
 
 -- A General change repaints every text in every closed window once per slider
