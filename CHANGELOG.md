@@ -1,3 +1,17 @@
+# DaylightUI 0.2.11
+
+Folds upstream Daylight UI 2.6.4 and 2.7 into the Retail fork while Forever and Classic still never load it.
+
+## New
+- Upstream: Border glow, unit-frame ghost bar, elite/portrait toggles, nameplate borders and cast text, CDM group backgrounds, middle-click whisper close, plugin settings/chat draw, Slosh liquid-in-glass bars, and the rest of 2.6.4 + 2.7 from dayightt/DaylightUI
+- Retail: Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, and Forever-only paths gated off
+
+## Changed
+- Upstream: CDM icon settings on their own page, Color softness softens accent, simple tooltip/loot roll class-color top edge, BG capture fills in taker color
+
+## Fixed
+- Upstream: World map/profession blocked-action after Daylight windows, party/raid frame errors, BG class icon portraits, level tag/cast bar layering, color picker freeze, talent-set macros, Overpower non-target dodge (Forever-gated), guild offline chat, AH stack vs each price, bar anim colors, thick button borders, dungeon tooltip labels, loot roll Ctrl dress-up, profession loot icons, controller fixes, crisp angled bars, BG capture shift-click/tooltip, flight timer stale route, quest sparkle outline, Personal Display mana, dispel false positives, CDM Seals naming/loading sounds, craft/bags stutter, bags skip toggles, guild communities in fights, community invite click, minimap drawer clicks, Questie tooltip objectives, Attune skins, loot roll marks of ten
+
 # DaylightUI 0.2.10
 
 Folds upstream Daylight UI 2.6.3 into the Retail fork while Forever and Classic still never load it.

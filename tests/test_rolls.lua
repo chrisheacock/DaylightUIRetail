@@ -673,6 +673,35 @@ T.test("rolls card: text colors follow the look rules", function()
     T.rgb(rgbOf(card.time), Style.INK.WARN, "the last quarter warns")
 end)
 
+T.test("rolls card: the quality line is the card's top edge", function()
+    local S, RW = rollsLogin()
+    RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
+    stub.RunTimers()
+    local card = S.RollStack.Cards()[1]
+    local Style = DaylightUI.Style
+    local b = Style.GetShell(card).border
+    T.eq(b.TOP:GetAlpha(), 0, "no border line above the quality line")
+    local _, rel = card.line:GetPoint(1)
+    T.eq(rel, b.TOP, "the line lies where the top border was")
+    local function tinted(what)
+        local r1, g1, b1 = b.TOPLEFT:GetVertexColor()
+        local r2, g2, b2 = b.TOPRIGHT:GetVertexColor()
+        local border = Style.BORDER
+        T.truthy(not (r1 == border[1] and g1 == border[2] and b1 == border[3]), what .. ": the top left corner is the line's")
+        T.truthy(not (r2 == border[1] and g2 == border[2] and b2 == border[3]), what .. ": the top right too")
+    end
+    tinted("shown")
+    -- A General change repaints every shell's colors, then the rolls.
+    DaylightUI:Set("general", "borderAlpha", 0.8)
+    stub.RunTimers()
+    tinted("after a repaint")
+    T.eq(b.TOP:GetAlpha(), 0)
+    DaylightUI:Set("Skins", "rolls.qualityLine", false)
+    stub.RunTimers()
+    T.eq(b.TOP:GetAlpha(), 1, "no quality line: the top border is back")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("rolls card: everyone passed, a tie and no result each say so", function()
     local S, RW = rollsLogin()
     local C = S.RollCard
@@ -713,6 +742,38 @@ T.test("rolls lines: pips until everyone's in, so nothing grows while you pick",
     RW.Roll(id, "Sera Voss", 40); RW.Roll(id, "Mira Calloway", 88)
     S.RollCard.Fill(card, S.RollData.drops[id], look)
     T.truthy(lineOf(card, "greed"):find(DaylightUI.L["You"] .. " 88", 1, true), "rolls next to the names")
+end)
+
+T.test("rolls lines: a raid's pips sit in rows of ten, whole pixels, the summary on one line", function()
+    local S, RW = rollsLogin()
+    local raid = {}
+    for i = 1, 40 do raid[i] = { name = "Raider" .. i, class = "WARRIOR", self = i == 3 } end
+    local id = RW.Drop({ name = "Imbued Plate Greaves", link = RING, players = raid })
+    for i = 1, 6 do RW.Pick(id, "Raider" .. i + 10, "greed") end
+    RW.Pick(id, "Raider20", "pass")
+    local card, look = cardOf(S, id)
+    card.buttons.greed:Click()
+    for i = 21, 28 do RW.Pick(id, "Raider" .. i, "need") end
+    S.RollCard.Fill(card, S.RollData.drops[id], look)
+    settle()
+    local u = DaylightUI.Pixel.Unit(card.ticks)
+    local function whole(v) return math.abs(v / u - math.floor(v / u + 0.5)) < 0.01 end
+    local rows, cols = {}, {}
+    for i = 1, 40 do
+        local t = card.tickBars[i]
+        T.truthy(t:IsShown(), "a pip per player")
+        T.truthy(whole(t:GetWidth()), "pip " .. i .. " is a whole pixel wide")
+        local _, _, _, x, y = t:GetPoint(1)
+        T.truthy(whole(x) and whole(y), "pip " .. i .. " sits on a pixel")
+        rows[y] = true; cols[x] = true
+    end
+    local nr, nc = 0, 0
+    for _ in pairs(rows) do nr = nr + 1 end
+    for _ in pairs(cols) do nc = nc + 1 end
+    T.eq(nr, 4, "four rows")
+    T.eq(nc, 10, "of ten")
+    T.truthy(card.ticks:GetWidth() <= 42, "the grid stays narrow: " .. card.ticks:GetWidth())
+    T.eq(card.sumExtra or 0, 0, "the summary keeps one line")
 end)
 
 T.test("rolls lines: the first roll opens them when the group isn't known", function()
@@ -949,7 +1010,7 @@ T.test("rolls stack: in a fight a pick shows at once", function()
     local id = RW.Drop({ name = "Band of Accuria", link = RING, players = SEVEN })
     local card = cardFor(S, id)
     RW.Pick(id, "Bram Holloway", "need")
-    T.eq(card.tickBars[1]:GetHeight(), 8, "Bram's pip, at once")
+    T.near(card.tickBars[1]:GetHeight(), 8, 0.5, "Bram's pip, at once")
     card.buttons.pass:Click()
     T.eq(S.RollData.drops[id].mine, "pass")
     stub.LeaveCombat()
@@ -2017,5 +2078,87 @@ T.test("rolls lines: a click on the item's name opens them early, again shuts th
     card.nameHit:GetScript("OnMouseUp")(card.nameHit, "RightButton")
     tick(S, 0.5); settle()
     T.falsy(card:IsShown() and card.drop and card.drop.rollID == id, "a right-click on the name still puts it away")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The game's roll icon (GroupLootFrame.xml) asks GetLootRollItemLink at the
+-- moment of the click and hands it to HandleModifiedItemClick (Mainline
+-- ItemButtonTemplate.lua): Ctrl opens the dressing room. Its OnUpdate runs
+-- CursorOnUpdate, so holding Ctrl over it shows the try-on cursor. Here the
+-- link isn't known yet when the roll starts, only later, as with an item the
+-- client hasn't cached.
+T.test("rolls card: Ctrl-clicking the item opens the dressing room", function()
+    local S, RW = rollsLogin()
+    local gameLink = _G.GetLootRollItemLink
+    local known = false
+    _G.GetLootRollItemLink = function(rollID) if known then return gameLink(rollID) end end
+    local id = RW.Drop({ name = "Robe of Volatile Power", link = ROBE, players = SEVEN })
+    tick(S, 0.5); settle()
+    known = true
+    local card = cardFor(S, id)
+    T.truthy(card, "the roll has a card")
+    local tried, cursor
+    local was = { _G.HandleModifiedItemClick, _G.DressUpLink, _G.ShowInspectCursor, _G.ResetCursor }
+    _G.DressUpLink = function(link) tried = link; return true end
+    _G.HandleModifiedItemClick = function(link)
+        if not link then return false end
+        if IsModifiedClick("DRESSUP") then return DressUpLink(link) end
+        return false
+    end
+    _G.ShowInspectCursor = function() cursor = "inspect" end
+    _G.ResetCursor = function() cursor = "normal" end
+    stub.ctrl = true
+    stub.MouseEnter(card.icon); card.icon:GetScript("OnEnter")(card.icon)
+    T.eq(cursor, "inspect", "Ctrl over the item shows the try-on cursor")
+    card.icon:Click("LeftButton")
+    T.eq(tried, ROBE, "the dressing room got the item")
+    stub.MouseLeave(card.icon); card.icon:GetScript("OnLeave")(card.icon)
+    T.eq(cursor, "normal", "leaving it puts the cursor back")
+    stub.ctrl = nil
+    _G.HandleModifiedItemClick, _G.DressUpLink, _G.ShowInspectCursor, _G.ResetCursor = was[1], was[2], was[3], was[4]
+    _G.GetLootRollItemLink = gameLink
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- The game shows the dressing room through ShowUIPanel, which turns addons away
+-- in a fight (CheckProtectedFunctionsAllowed, UIParentPanelManager.lua). Closed,
+-- it opens with the item once the fight ends; open, the item goes on at once.
+T.test("rolls card: Ctrl-clicking the item in a fight opens the dressing room after it", function()
+    local S, RW = rollsLogin()
+    local id = RW.Drop({ name = "Robe of Volatile Power", link = ROBE, players = SEVEN })
+    tick(S, 0.5); settle()
+    local card = cardFor(S, id)
+    local tried = {}
+    local was = { _G.HandleModifiedItemClick, _G.DressUpLink, _G.DressUpFrame }
+    _G.DressUpFrame = CreateFrame("Frame")
+    _G.DressUpFrame:Hide()
+    _G.DressUpLink = function(link)
+        -- The game's DressUpFrame_Show: ShowUIPanel refuses addon code in a fight.
+        if InCombatLockdown() and not DressUpFrame:IsShown() then return true end
+        DressUpFrame:Show()
+        tried[#tried + 1] = link
+        return true
+    end
+    _G.HandleModifiedItemClick = function(link)
+        if not link then return false end
+        if IsModifiedClick("DRESSUP") then return DressUpLink(link) end
+        return false
+    end
+    stub.EnterCombat()
+    stub.ctrl = true
+    card.icon:Click("LeftButton")
+    stub.ctrl = nil
+    T.eq(#tried, 0, "nothing opens in the fight")
+    stub.LeaveCombat()
+    T.eq(tried[1], ROBE, "the dressing room opens with the item once the fight ends")
+    -- Already open: the item goes on in the fight too.
+    stub.EnterCombat()
+    stub.ctrl = true
+    card.icon:Click("LeftButton")
+    stub.ctrl = nil
+    T.eq(#tried, 2, "an open dressing room takes the item at once")
+    stub.LeaveCombat()
+    T.eq(#tried, 2, "and nothing more after the fight")
+    _G.HandleModifiedItemClick, _G.DressUpLink, _G.DressUpFrame = was[1], was[2], was[3]
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

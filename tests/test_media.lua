@@ -502,15 +502,18 @@ end
 
 local function mediaPngs()
     local list = {}
-    local p = io.popen("dir /b Media 2>nul")
+    -- One name per line. Prefer ls -1: on Linux `dir` is often columnar ls, and a
+    -- line like "bar-back.tga\t\tmask-trail-l.png" would look like a single .png.
+    local p = io.popen("ls -1 Media 2>/dev/null")
     for line in p:lines() do
-        local name = line:match("^(.-%.png)%s*$")
-        if name then list[#list + 1] = name end
+        if line:match("^[%w%._%-]+%.png$") then list[#list + 1] = line end
     end
     p:close()
     if #list == 0 then
-        p = io.popen("ls Media 2>/dev/null")
-        for line in p:lines() do if line:match("%.png$") then list[#list + 1] = line end end
+        p = io.popen("dir /b Media 2>nul")
+        for line in p:lines() do
+            if line:match("^[%w%._%-]+%.png$") then list[#list + 1] = line end
+        end
         p:close()
     end
     return list

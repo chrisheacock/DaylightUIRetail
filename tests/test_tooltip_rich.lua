@@ -1467,7 +1467,8 @@ T.test("rich tooltip: a quest reward's added price goes to the foot, not an addo
     end)
     GameTooltip.infoList = nil
     C_Item.GetItemInfo, _G.GetQuestLogChoiceInfo = was[1], was[2]
-    T.eq(GameTooltipTextLeft3:GetText(), "Vendor: " .. W.Money(175), "the price Daylight UI added")
+    T.eq(GameTooltipTextLeft3:GetText(), "Vendor", "the price Daylight UI added")
+    T.eq(GameTooltipTextRight3:GetText(), W.Money(175))
     local rows = kinds(Panel.Get(GameTooltip), "row")
     local foot = rows[#rows]
     T.eq(stub.Text(foot.label), "Vendor")
@@ -3823,6 +3824,24 @@ T.test("a card text that once showed a secret draws plain text and coins again w
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("a header tag that once showed a secret is measured again when reused", function()
+    foreignLogin()
+    local W = DaylightUI.Widgets
+    local Style = DaylightUI.Style
+    -- A mob's card in a dungeon wrote a secret creature type into a pooled
+    -- tag; an item card then reused it (every tag came out the same width).
+    local tag = W.Tag(UIParent)
+    tag.Set(stub.Secret("Humanoid"), Style.INK.LABEL)
+    tag.Set("Binds when picked up", Style.INK.LABEL)
+    T.falsy(tag.text:HasAnySecretAspect(), "the tag's text is plain again")
+    T.truthy(tag.text.__font, "its font back on")
+    local short = W.Tag(UIParent)
+    short.Set("Plate", Style.INK.LABEL)
+    T.truthy(tag:GetWidth() > short:GetWidth(), "a long tag is wider than a short one: "
+        .. tag:GetWidth() .. " vs " .. short:GetWidth())
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("other addons: a score popped; Questie's rows as a quest", function()
     foreignLogin()
     local p = withAddon({ "Aelindra" }, function(t)
@@ -4753,5 +4772,43 @@ T.test("rich tooltip: the fight pill follows the cursor and keeps its health wit
     T.truthy(#specs >= 2, "repainted on its clock")
     T.truthy(specs[1] == specs[#specs], "one spec, kept")
     T.isnil(pill.at)
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+-- A player: over a stack of cloth the Vendor price stayed the stack's with
+-- Shift held, where Simple shows one item's.
+T.test("rich tooltip: Shift over a stack puts one item's price in the foot", function()
+    local _, Panel = login("rich")
+    items()
+    local W = DaylightUI.Widgets
+    local was = { C_Item.GetItemInfo, _G.IsShiftKeyDown, _G.SELL_PRICE, Enum.TooltipDataLineType }
+    _G.SELL_PRICE = "Sell Price"
+    Enum.TooltipDataLineType = { SellPrice = 11 }
+    C_Item.GetItemInfo = function(link)
+        if link == "cloth" then return "Mageweave Cloth", link, 1, 30, 1, "", "", 20, "", 1, 250 end
+    end
+    local shift = false
+    _G.IsShiftKeyDown = function() return shift end
+    local list = { { "Mageweave Cloth", nil, { 1, 1, 1 } }, "Crafting Reagent",
+        "Sell Price: 17|A:coin-silver:0:0|a 50|A:coin-copper:0:0|a" }
+    local data = {
+        { type = 0, leftText = "Mageweave Cloth", lineIndex = 1 },
+        { type = 0, leftText = "Crafting Reagent", lineIndex = 2 },
+        { type = 11, price = 1750, lineIndex = 2 },
+    }
+    local function foot()
+        fillItem(GameTooltip, "cloth", list, nil, nil, nil, data)
+        local p = Panel.Get(GameTooltip)
+        for i = 1, p.count do
+            local it = p.items[i]
+            if it.label and stub.Text(it.label) == "Vendor" then return stub.Text(it.value) end
+        end
+    end
+    T.eq(foot(), W.Money(1750), "the stack at rest")
+    shift = true
+    T.eq(foot(), W.Money(250) .. " each", "one item with Shift")
+    shift = false
+    T.eq(foot(), W.Money(1750), "the stack again")
+    C_Item.GetItemInfo, _G.IsShiftKeyDown, _G.SELL_PRICE, Enum.TooltipDataLineType = unpack(was, 1, 4)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

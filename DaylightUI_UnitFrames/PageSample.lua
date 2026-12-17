@@ -81,7 +81,7 @@ PageSample.PARTS = {
     -- A classic portrait on the frame is nudged off its place; set into the
     -- frame (2.0) it stays at the frame's end, and on its own it moves in
     -- unlock mode instead.
-    { label = "Portrait", at = at("portrait"), keys = { "%s.portrait", "%s.portraitShape", "%s.portraitBox", "%s.portraitLook", "%s.portraitRing", "%s.portraitRingWidth",
+    { label = "Portrait", at = at("portrait"), keys = { "%s.portrait", "%s.portraitShape", "%s.portraitBox", "%s.portraitLook", "%s.portraitShade", "%s.portraitRing", "%s.portraitRingWidth",
                                                        "%s.portraitDragon", "%s.portraitDragonColor", "%s.portraitScale", "%s.portraitX", "%s.portraitY" },
       move = { home = true, x = "%s.portraitX", y = "%s.portraitY" },
       moveIf = function(f) return f.portraitNudge == true end },
@@ -104,7 +104,8 @@ PageSample.PARTS = {
       move = { home = true, x = "%s.powerTextX", y = "%s.powerTextY" } },
     { label = "Raid marker", at = at("marker"), keys = { "%s.showMarker", "%s.markerSize", "%s.markerPos" },
       move = { spot = "%s.markerPos", x = "%s.markerX", y = "%s.markerY" }, size = { s = "%s.markerSize" } },
-    { label = "Elite crest", at = at("crest"), keys = { "%s.showClassification", "%s.crestCircle", "%s.eliteOutline" } },
+    { label = "Elite crest", at = at("crest"), keys = { "%s.showClassification", "%s.eliteDragon", "%s.crestCircle", "%s.eliteOutline", "%s.crestPos" },
+      move = { spot = "%s.crestPos", x = "%s.crestX", y = "%s.crestY" } },
     { label = "Level", at = status("level"), keys = { "%s.showLevel", "%s.levelPos", "%s.levelCircle" },
       move = { spot = "%s.levelPos", x = "%s.levelX", y = "%s.levelY" } },
     -- With the name or portrait. A party button's moves to a spot (UF.IconSpot).
