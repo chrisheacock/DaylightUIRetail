@@ -501,21 +501,16 @@ local function pngSize(path)
 end
 
 local function mediaPngs()
+    -- git lists the same way on Windows and Linux. "dir" is in Linux's coreutils
+    -- too, where it prints several names to a line, so CI read them as one.
+    -- -o keeps a new image not yet added; only the folder's own files, as before.
     local list = {}
-    -- One name per line. Prefer ls -1: on Linux `dir` is often columnar ls, and a
-    -- line like "bar-back.tga\t\tmask-trail-l.png" would look like a single .png.
-    local p = io.popen("ls -1 Media 2>/dev/null")
+    local p = io.popen("git ls-files -co --exclude-standard -- Media")
     for line in p:lines() do
-        if line:match("^[%w%._%-]+%.png$") then list[#list + 1] = line end
+        local name = line:gsub("\r", ""):match("^Media/([^/]+%.png)$")
+        if name then list[#list + 1] = name end
     end
     p:close()
-    if #list == 0 then
-        p = io.popen("dir /b Media 2>nul")
-        for line in p:lines() do
-            if line:match("^[%w%._%-]+%.png$") then list[#list + 1] = line end
-        end
-        p:close()
-    end
     return list
 end
 
