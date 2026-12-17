@@ -1,3 +1,10 @@
+# DaylightUI 0.3.0
+
+Starts the Retail 0.3 line so it lines up with Forever 3, while Forever and Classic still never load it.
+
+## Changed
+- Retail: Version 0.3.0 lines the Retail release up with Forever 3. Keeps the Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, First-Realm character keys, and Forever-only paths gated off
+
 # DaylightUI 0.2.20
 
 Folds upstream Daylight UI 3.0.1 into the Retail fork while Forever and Classic still never load it.
