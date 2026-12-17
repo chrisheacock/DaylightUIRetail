@@ -1,3 +1,17 @@
+# DaylightUI 0.2.12
+
+Folds upstream Daylight UI 2.8 into the Retail fork while Forever and Classic still never load it.
+
+## New
+- Upstream: NPC portraits, red combat glow, incoming heal looks (Glow tip, Flow), instant-cast bar, swing timer inside cast bar, level number font/size/color, Show DEAD, Light the border, BG timer borders/shadows/background, hide empty XP bar at cap, and the rest of 2.8 from dayightt/DaylightUI
+- Retail: Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, and Forever-only paths gated off
+
+## Changed
+- Upstream: Long names fit letters not ellipsis, name styles on NPCs, leader tools/pull timer settings page move, Proc Alerts picker at top
+
+## Fixed
+- Upstream: Overheal draw, border corner/glow artifacts, unit frame layers/portrait/target outline, red ring combat toggle, swing timer after mid-swing cast, Overpower alert for unlearned, character stats refresh, CDM rank cooldown by ID, CDM buff slide-in, close button/group finder/stat tooltip errors, mailbox ledger/widening, CJK chat filters, vendor tab/prices, quest journal vs other addons, bags recipe from bank, Baganator import, bar animations vs plugin bars, loot roll card edges, damage meter option order, Spanish DoT text
+
 # DaylightUI 0.2.11
 
 Folds upstream Daylight UI 2.6.4 and 2.7 into the Retail fork while Forever and Classic still never load it.
