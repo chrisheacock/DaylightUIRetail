@@ -1068,6 +1068,32 @@ T.test("characters: the profile picked while the realm was missing doesn't repla
     _G.GetRealmName = nil
 end)
 
+-- Seen in a player's saved data: on some servers the realm name comes back empty
+-- on most logins, so a character is set up start to finish under "First-".
+-- The first login that reads the realm made a new entry, left the profile
+-- behind, and put the character on another character's profile and Edit Mode
+-- layout, with a reload asked each time the realm read differently.
+-- Retail keys stay First-Realm. UnitFullName's second value is the realm.
+T.test("characters: a character set up while the realm was missing keeps its profile once the realm reads", function()
+    talents(1, 1)
+    local DUI = stub.Load({ module = true, before = function()
+        fakeEncoding()
+        _G.GetRealmName = function() return "Realm 7 PvE" end
+        stub.units.player = { name = "Valandria", lastName = "Realm 7 PvE", isPlayer = true, class = "WARRIOR",
+            guid = "Player-6941-0BA3FD92" }
+        DaylightUIDB = { version = 2, profileData = { Drogha = {}, Valandria = {} }, characters = {
+            ["Valandria-"] = { profile = "Valandria", install = "installed", guid = "Player-6941-0BA3FD92" },
+            ["Drogha-Realm 7 PvE"] = { profile = "Drogha", install = "installed" },
+        } }
+    end })
+    local chars = DaylightUIDB.characters
+    T.eq(DUI.DB.CharKey(), "Valandria-Realm 7 PvE")
+    T.eq(chars["Valandria-Realm 7 PvE"].profile, "Valandria", "its own profile came along")
+    T.eq(DUI.DB.ActiveName(), "Valandria", "not the first profile A to Z")
+    T.isnil(chars["Valandria-"], "one entry left")
+    _G.GetRealmName = nil
+end)
+
 T.test("characters: a realm read under a new name still finds the character by its GUID", function()
     talents(1, 1)
     local DUI = stub.Load({ module = true, before = function()

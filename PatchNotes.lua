@@ -12,6 +12,12 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased" },
+    { version = "0.2.17", date = "2026-12-16", summary = "Folds upstream Daylight UI 2.8.5 into the Retail fork while Forever and Classic still never load it.", new = {
+        { "Upstream", "Tooltip item counts can include bags, bank, account bank, other characters, or a total, and the rest of 2.8.5 from dayightt/DaylightUI" },
+        { "Retail", "Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, First-Realm character keys, and Forever-only paths gated off" },
+    }, fixed = {
+        { "Upstream", "Characters jumping to another profile on some servers, controller loot rolls, Cooldown Manager target-debuff talents, Light's Vigil on heal indicators, tooltip zone and creature type, dressing room during immersive talk, bag load hitch, flight timer after relog, battleground timers stuck at 0:00, crafting scene item count, Attune steps in instances, rolling-number letter spacing" },
+    } },
     { version = "0.2.16", date = "2026-12-16", summary = "Folds upstream Daylight UI 2.8.4 into the Retail fork while Forever and Classic still never load it.", new = {
         { "Upstream", "Personal display bars can have their own background color, and the rest of 2.8.4 from dayightt/DaylightUI" },
         { "Retail", "Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, and Forever-only paths gated off" },
