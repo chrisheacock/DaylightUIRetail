@@ -1,3 +1,14 @@
+# DaylightUI 0.2.18
+
+Folds upstream Daylight UI 2.8.6 into the Retail fork while Forever and Classic still never load it.
+
+## New
+- Upstream: Portraits without a background, class and NPC icons without their circle, and the rest of 2.8.6 from dayightt/DaylightUI
+- Retail: Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, First-Realm character keys, and Forever-only paths gated off
+
+## Fixed
+- Upstream: Cast bar Interrupted at the last moment, spell-cost shade on angled power bars, rich tooltip tags, Tooltips options with other addons, Alterac Valley timer chat link, proc flare specks, hunter Track reminder icon, damage-number start distance, plugins replacing saved profiles
+
 # DaylightUI 0.2.17
 
 Folds upstream Daylight UI 2.8.5 into the Retail fork while Forever and Classic still never load it.
