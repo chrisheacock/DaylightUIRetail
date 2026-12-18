@@ -12,6 +12,12 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased" },
+    { version = "0.3.1", date = "2026-12-18", summary = "Folds upstream Daylight UI 3.0.2 into the Retail fork while Forever and Classic still never load it.", new = {
+        { "Upstream", "A Combine stacks button in the bag, hold-to-nudge in unlock mode, and the rest of 3.0.2 from dayightt/DaylightUI" },
+        { "Retail", "Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, First-Realm character keys, and Forever-only paths gated off" },
+    }, fixed = {
+        { "Upstream", "Shared action-bar background darkening neighbor bars, spell cost preview and druid mana strip after layer reorder, controller loot-roll quality edge and button overlap, minimap going empty indoors when its panel fades only partly" },
+    } },
     { version = "0.3.0", date = "2026-12-17", summary = "Starts the Retail 0.3 line so it lines up with Forever 3, while Forever and Classic still never load it.", changed = {
         { "Retail", "Version 0.3.0 lines the Retail release up with Forever 3. Keeps the Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, First-Realm character keys, and Forever-only paths gated off" },
     } },
