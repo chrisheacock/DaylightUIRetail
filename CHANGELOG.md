@@ -1,3 +1,17 @@
+# DaylightUI 0.3.2
+
+Folds upstream Daylight UI 3.0.3 into the Retail fork while Forever and Classic still never load it.
+
+## New
+- Upstream: A health bar color of your own for enemy players' nameplates, and the rest of 3.0.3 from dayightt/DaylightUI
+- Retail: Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, First-Realm character keys, and Forever-only paths gated off
+
+## Changed
+- Upstream: Korean now uses the Korean client's own words throughout
+
+## Fixed
+- Upstream: Quest marker on clients that refuse addon drawing, Questie map-icon hover and zoom, chat refresh on tab switch, equipment-set icon change on close, controller Back and interact after closing the game menu
+
 # DaylightUI 0.3.1
 
 Folds upstream Daylight UI 3.0.2 into the Retail fork while Forever and Classic still never load it.
