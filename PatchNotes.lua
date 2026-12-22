@@ -12,6 +12,14 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased" },
+    { version = "0.3.3", date = "2026-12-22", summary = "Folds upstream Daylight UI 3.0.4 into the Retail fork while Forever and Classic still never load it.", new = {
+        { "Upstream", "Enemy player short buffs on nameplates, friendly player cast bars, a faction crest size slider, a player cast-bar latency zone, a shaman combined Shield piece, flight-map flight times, profession craft time left, controller menu-wheel names, Brazilian Portuguese, and the rest of 3.0.4 from dayightt/DaylightUI" },
+        { "Retail", "Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, First-Realm character keys, and Forever-only paths gated off" },
+    }, changed = {
+        { "Upstream", "Controller options say \"Button prompts\", and 185 more texts in Korean" },
+    }, fixed = {
+        { "Upstream", "Spellbook close in combat, controller bar mouse click and drag, nameplate debuffs vs raid marker, CDM shaped out-of-range tint, info panel gold cutoff, bag slot blue squares and hover ring after sort, bank bag right-click category and Clean Up, AH Chinese random-bonus names and prices, nameplate options preview crest and click-to-settings" },
+    } },
     { version = "0.3.2", date = "2026-12-19", summary = "Folds upstream Daylight UI 3.0.3 into the Retail fork while Forever and Classic still never load it.", new = {
         { "Upstream", "A health bar color of your own for enemy players' nameplates, and the rest of 3.0.3 from dayightt/DaylightUI" },
         { "Retail", "Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, First-Realm character keys, and Forever-only paths gated off" },
