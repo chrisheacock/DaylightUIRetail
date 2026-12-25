@@ -1,3 +1,17 @@
+# DaylightUI 0.3.4
+
+Folds upstream Daylight UI 3.0.5 into the Retail fork while Forever and Classic still never load it.
+
+## New
+- Upstream: Controller tight layout, one button shape for all controller bars, changing all four controller bar sets at once, Y to place a mount, toy or pet on a controller bar, bank right-click group heading to move a whole bag group, hide bag search box, and the rest of 3.0.5 from dayightt/DaylightUI
+- Retail: Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, First-Realm character keys, bank taint guards, and Forever-only paths gated off
+
+## Changed
+- Upstream: Traditional Chinese checked by a native speaker, 200 more texts in Korean, and the newest options in Simplified Chinese
+
+## Fixed
+- Upstream: Ctrl-click map pin waypoint, clicks through the loot feed, Russian nameplate level duplicate, controller right stick scrolls the quest beside the map, Classic chat tab names, data bar Gear percent dots, CDM glow-to-recast while channeling, add friend with animations off, friendly target non-removable debuffs, hidden vehicle bar errors in dungeons
+
 # DaylightUI 0.3.3
 
 Folds upstream Daylight UI 3.0.4 into the Retail fork while Forever and Classic still never load it.
