@@ -2532,10 +2532,10 @@ T.test("cdm effects: the warrior stance you're in is lit, and the light moves wi
     stub.units.player = stub.units.player or { name = "Tester" }
     stub.units.player.class = "WARRIOR"
     local stance = 1
-    local spells = { 2457, 71, 2458 }
+    local spells = { 386164, 386208, 386196 }
     _G.GetNumShapeshiftForms = function() return #spells end
     _G.GetShapeshiftFormInfo = function(i) return 132349 + i, stance == i, true, spells[i] end
-    ess[1].cooldownInfo.overrideSpellID = 71    -- Defensive Stance
+    ess[1].cooldownInfo.overrideSpellID = 386208    -- Defensive Stance
     pass(AB)
     stub.FireEvent("UPDATE_SHAPESHIFT_FORM"); stub.RunTimers(); eased(DUI)
     T.eq(AB.CdmEffects.FormNow(), "Battle")
@@ -2598,7 +2598,7 @@ T.test("cdm effects: another mob's dodge doesn't invent Overpower on Retail", fu
     stub.units.player = stub.units.player or { name = "Tester" }
     stub.units.player.class = "WARRIOR"
     stub.units.player.comboPoints = 0
-    local spells = { 2457, 71, 2458 }
+    local spells = { 386164, 386208, 386196 }
     _G.GetNumShapeshiftForms = function() return #spells end
     _G.GetShapeshiftFormInfo = function(i) return 132349 + i, i == 3, true, spells[i] end
     C_Spell.IsSpellUsable = function() return false, false end
@@ -2638,7 +2638,7 @@ T.test("cdm window: a lit Overpower counts its 5 s down round the icon, renews, 
     stub.units.player = stub.units.player or { name = "Tester" }
     stub.units.player.class = "WARRIOR"
     local stance, says = 3, {}
-    local spells = { 2457, 71, 2458 }
+    local spells = { 386164, 386208, 386196 }
     _G.GetNumShapeshiftForms = function() return #spells end
     _G.GetShapeshiftFormInfo = function(i) return 132349 + i, stance == i, true, spells[i] end
     C_Spell.IsSpellUsable = function(sid) return says[sid] == true, false end
@@ -2724,7 +2724,7 @@ T.test("cdm window: a stance swap keeps Overpower's time left", function()
     stub.units.player = stub.units.player or { name = "Tester" }
     stub.units.player.class = "WARRIOR"
     local stance, says = 3, {}
-    local spells = { 2457, 71, 2458 }
+    local spells = { 386164, 386208, 386196 }
     _G.GetNumShapeshiftForms = function() return #spells end
     _G.GetShapeshiftFormInfo = function(i) return 132349 + i, stance == i, true, spells[i] end
     C_Spell.IsSpellUsable = function(sid) return says[sid] == true, false end

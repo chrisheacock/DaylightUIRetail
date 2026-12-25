@@ -2,8 +2,8 @@
 -- upgrades, the scrapper, the auction house, and the world map's frame. Each is
 -- Engine.Window plus anything unique to it.
 --
--- Deliberately left as the game draws them: the settings panel and the
--- dungeon-ready dialog.
+-- Deliberately left as the game draws them on WoW: Forever: the settings panel
+-- and the dungeon-ready dialog (retail's are in Packs/Retail.lua).
 
 local _, ns = ...
 local DUI = DaylightUI
@@ -108,7 +108,7 @@ end)
 -- pool the game fills on OnShow and again on OnEvent while it's open (store and
 -- trial changes), so a button made then is dressed as well.
 local menuEvents = false
-Engine.Window({ key = "gamemenu", pack = "system", frame = "GameMenuFrame", hide = { ".Border" }, combat = true,
+Engine.Window({ key = "gamemenu", pack = "system", frame = "GameMenuFrame", hide = { ".Border" }, combat = true, quiet = true,
     after = function(Kit, f, again)
         if type(f.Header) == "table" then Kit.Strip(f.Header) end
         if not menuEvents and again then

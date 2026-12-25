@@ -71,7 +71,7 @@ end
 local TODAY = {
     "home", "appearance", "fade", "damage", "combattext", "gradients", "layout", "profiles", "donators",
     "UnitFrames.player", "UnitFrames.target", "UnitFrames.focus", "UnitFrames.party", "UnitFrames.raid",
-    "UnitFrames.raid20", "UnitFrames.raid40", "UnitFrames.arena", "UnitFrames.targettarget",
+    "UnitFrames.raid20", "UnitFrames.raid40", "UnitFrames.arena", "UnitFrames.boss", "UnitFrames.targettarget",
     "UnitFrames.focustarget", "UnitFrames.partyTarget", "UnitFrames.pet", "UnitFrames.pettarget",
     "UnitFrames.colors", "UnitFrames.portraits", "UnitFrames.castbars", "UnitFrames.swing",
     "UnitFrames.druidbars", "UnitFrames.personal", "UnitFrames.extras", "UnitFrames.clickcast",
@@ -97,7 +97,7 @@ local TODAY = {
 -- groups starts under "On screen" or "Windows") and its pages in order.
 local UNIT_FRAMES = {
     "UnitFrames.player", "UnitFrames.target", "UnitFrames.focus", "UnitFrames.party", "UnitFrames.raid",
-    "UnitFrames.raid20", "UnitFrames.raid40", "UnitFrames.arena", "UnitFrames.targettarget",
+    "UnitFrames.raid20", "UnitFrames.raid40", "UnitFrames.arena", "UnitFrames.boss", "UnitFrames.targettarget",
     "UnitFrames.focustarget", "UnitFrames.partyTarget", "UnitFrames.pet", "UnitFrames.pettarget",
     "UnitFrames.colors", "UnitFrames.portraits", "UnitFrames.castbars", "UnitFrames.swing",
     "UnitFrames.druidbars", "UnitFrames.personal", "UnitFrames.extras", "UnitFrames.clickcast",

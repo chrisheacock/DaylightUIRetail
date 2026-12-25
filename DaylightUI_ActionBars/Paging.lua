@@ -389,6 +389,8 @@ Paging.STATES = {
     { id = "shadowform", class = "PRIEST", cond = "[bonusbar:1]", name = "Shadowform", when = "in Shadowform" },
 }
 
+-- This fork keeps Berserker Stance and Shadowform paging it already had.
+
 -- The number of pages (12 slots each); 0 = no change.
 Paging.PAGES = 15
 

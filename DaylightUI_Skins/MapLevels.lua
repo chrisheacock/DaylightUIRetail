@@ -176,6 +176,7 @@ local function findLabel()
     end
 end
 
+-- The ranges are WoW: Forever's; retail's map shows its own.
 ns.Engine.Register({ key = "worldmap.levels", apply = function()
     if label then return end
     label = findLabel()

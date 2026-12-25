@@ -1425,7 +1425,8 @@ local function apply()
 end
 
 -- who ("unitframes", "nameplates", "cdm") starts or stops needing DoTs. The
--- tracker only listens while someone does.
+-- tracker only listens while someone does. It reads classic spell descriptions
+-- and tick rhythms, so on retail it never starts and no mob has DoTs to show.
 function Dots.Want(who, on)
     wanted[who] = on and true or nil
     apply()

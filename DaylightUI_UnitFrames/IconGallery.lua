@@ -23,7 +23,7 @@ local CELL_W, CELL_H, CELL_GAP, CELL_ICON = 82, 74, 6, 44
 local OFF_ALPHA = 0.4
 
 -- An NPC set's icons on its card: the friendly one, then these creature types.
-local NPC_CELLS = { 0, 1, 2, 3, 4, 5, 6, 7, 9 }
+local NPC_CELLS = { 0, 1, 2, 3, 4, 5, 6, 7, 9, 8, 10, 11, 12 }
 
 -- ---------------------------------------------------------------------
 -- The settings

@@ -692,8 +692,8 @@ T.test("the Cast Bars page's strip has one chip for each kind of bar", function(
     local box = CreateFrame("Frame", nil, UIParent)
     local s = page.sample(box)
     local views = s.Views()
-    T.eq(#views, 4)
-    for _, kind in ipairs({ "player", "target", "focus", "party" }) do
+    T.eq(#views, 6)
+    for _, kind in ipairs({ "player", "target", "focus", "party", "boss", "arena" }) do
         s.SetView(kind)
         local h = s.Refresh(600, 120)
         T.truthy(h > 0, kind .. ": drawn")

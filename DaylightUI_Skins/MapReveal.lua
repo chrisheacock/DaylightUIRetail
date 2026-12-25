@@ -176,7 +176,7 @@ local function build()
 end
 
 -- Waits for the map like a skin (retried as addons load) but in no pack, so it
--- works whether or not the map is skinned.
+-- works whether or not the map is skinned. The pieces are WoW: Forever's maps.
 ns.Engine.Register({ key = "worldmap.reveal", apply = function()
     if frame then return end
     if not build() then return false end

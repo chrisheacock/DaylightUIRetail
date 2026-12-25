@@ -464,13 +464,14 @@ local function sayOver(chip)
 end
 
 -- Shift pressed or let go with the pointer on a chip.
-DUI.RegisterEvent("MODIFIER_STATE_CHANGED", function()
+local function onModifier()
     if IsShiftKeyDown() then
         if overChip then sayOver(overChip) end
     elseif sayButton and sayButton:IsShown() then
         sayOff()
     end
-end)
+end
+DUI.RegisterEvent("MODIFIER_STATE_CHANGED", onModifier)
 
 -- The chip's own click: the secure button takes Shift-clicks outside a fight,
 -- so this one is a fight's, where it fills an open chat box or says what to do.

@@ -235,6 +235,8 @@ local function showTooltip(self)
     GameTooltip:Show()
 end
 
+-- Returns nil on retail, where pets have no happiness. Everything here takes a
+-- missing indicator.
 function Happiness.Create(pet)
     -- Retail has no pet happiness and no UNIT_HAPPINESS event. Creating the
     -- widget would RegisterEvent an unknown name and error at login.

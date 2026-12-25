@@ -109,7 +109,7 @@ T.test("the Gradients page: a row per pair, swatches, resets", function()
     T.truthy(page, "page registered")
     T.eq(#O.ValidatePage(page), 0)
     T.eq(#page.groups, 1 + #G.GROUPS, "settings card, then one per group")
-    T.eq(#page.groups[2].items, #G.Keys("class") - 4, "not the four classes this client has not got")
+    T.eq(#page.groups[2].items, #G.Keys("class"), "every Retail class has a gradient row")
 
     local picked
     _G.ColorPickerFrame = { SetupColorPickerAndShow = function(_, info) picked = info end,

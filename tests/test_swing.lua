@@ -1772,11 +1772,11 @@ local function instants()
                     C_Spell.GetSpellTexture, stub.spells }
     stub.spells = { [2136] = { name = "Fire Blast" } }
     C_Spell.GetSpellCooldown = function(id)
-        local on = id == 29515
+        local on = id == 29515 or id == 61304
         return { isActive = on, isEnabled = true, startTime = on and GetTime() or 0, duration = on and 1.5 or 0 }
     end
     C_Spell.GetSpellCooldownDuration = function(id)
-        if id ~= 29515 then return nil end
+        if id ~= 29515 and id ~= 61304 then return nil end
         local d = C_DurationUtil.CreateDuration()
         d:SetTimeSpan(GetTime(), GetTime() + 1.5)
         return d

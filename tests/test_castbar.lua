@@ -50,6 +50,37 @@ T.test("a mob's channel with no display name still shows its bar", function()
     T.eq(stub.Text(t.text), "Mind Flay", "named by the spell when the display name is missing")
 end)
 
+-- The game hands every ordinary channel over as "Channeling" (its CHANNELING text).
+T.test("a channel shows its spell's name, not the word Channeling, on every cast bar", function()
+    local h, ns = setup()
+    local was = _G.CHANNELING
+    _G.CHANNELING = "Channeling"
+    stub.units.player = { channel = { name = "Wrack", displayName = "Channeling", duration = stub.Duration(3) } }
+    stub.FireEvent("UNIT_SPELLCAST_CHANNEL_START", "player")
+    T.eq(h.text.__text, "Wrack", "yours")
+    -- A readable display name that says something is still the one shown.
+    stub.units.player = { channel = { name = "Open", displayName = "Opening", duration = stub.Duration(3) } }
+    stub.FireEvent("UNIT_SPELLCAST_CHANNEL_START", "player")
+    T.eq(h.text.__text, "Opening", "a real display name stays")
+    for _, unit in ipairs({ "target", "focus" }) do
+        local t = ns.CastBar.Create(unit)
+        ns.CastBar.Layout(t, ns.DEFAULTS[unit .. "Castbar"])
+        stub.units[unit] = { name = "Foe", reaction = 2, channel = { name = "Drain Life", displayName = "Channeling", duration = stub.Duration(3) } }
+        stub.FireEvent("UNIT_SPELLCAST_CHANNEL_START", unit)
+        T.eq(stub.Text(t.text), "Drain Life", unit .. " out of a fight")
+        stub.EnterCombat()
+        stub.SetRestriction("Encounter", true)
+        T.truthy(issecretvalue((UnitChannelInfo(unit))), unit .. ": the name is secret now")
+        stub.units[unit].channel.name = "Mind Flay"
+        stub.FireEvent("UNIT_SPELLCAST_CHANNEL_START", unit)
+        T.eq(stub.Text(t.text), "Mind Flay", unit .. " in a boss fight")
+        stub.SetRestriction("Encounter", false)
+        stub.LeaveCombat()
+    end
+    _G.CHANNELING = was
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
 T.test("channel ticks: lines between a channel's ticks on your own bar only", function()
     local h, ns = setup()
     local CB = ns.CastBar
@@ -59,7 +90,7 @@ T.test("channel ticks: lines between a channel's ticks on your own bar only", fu
         return n
     end
     h.bar:SetSize(200, 20)   -- the fake game doesn't size a bar from its anchors
-    stub.units.player = { channel = { name = "Drain Life", spellID = 11700, duration = stub.Duration(5) } }
+    stub.units.player = { channel = { name = "Drain Life", spellID = 234153, duration = stub.Duration(5) } }
     stub.FireEvent("UNIT_SPELLCAST_CHANNEL_START", "player")
     T.eq(shown(h), 0, "off by default")
     CB.cfg.channelTicks = true
@@ -71,10 +102,10 @@ T.test("channel ticks: lines between a channel's ticks on your own bar only", fu
     stub.units.player = { channel = { name = "Unknown", spellID = 999999, duration = stub.Duration(3) } }
     stub.FireEvent("UNIT_SPELLCAST_CHANNEL_START", "player")
     T.eq(shown(h), 0, "a channel not on the list has none")
-    -- Wrack, Forever's Affliction channel: 6 seconds, a hit every second.
-    stub.units.player = { channel = { name = "Wrack", spellID = 1316697, duration = stub.Duration(6) } }
+    -- Mind Flay on Retail: six ticks, five lines.
+    stub.units.player = { channel = { name = "Mind Flay", spellID = 15407, duration = stub.Duration(6) } }
     stub.FireEvent("UNIT_SPELLCAST_CHANNEL_START", "player")
-    T.eq(shown(h), 5, "Wrack: six ticks, five lines")
+    T.eq(shown(h), 5, "Mind Flay: six ticks, five lines")
     local t = CB.Create("target")
     CB.Layout(t, ns.DEFAULTS.targetCastbar)
     t.bar:SetSize(200, 20)
@@ -2011,7 +2042,7 @@ end)
 -- cast time and empties over the global cooldown (Forever's GCD spell 29515).
 -- state.on = the GCD is running; state.secret = its start and length secret,
 -- as in a fight under restrictions (isActive never is).
-local GCD = 29515
+local GCD = 61304
 local function gcdWorld(state)
     local DUI, ns = stub.Load({ module = true })
     stub.RunTimers()
@@ -2566,11 +2597,11 @@ T.test("latency zone: a channel's tick lines draw one level over it", function()
     w.CB.cfg.latency, w.CB.cfg.channelTicks = true, true
     w.h.bar:SetSize(285, 27)   -- the fake game doesn't size a bar from its anchors
     stub.units.player = {}
-    stub.FireEvent("UNIT_SPELLCAST_SENT", "player", "", "guid", 11700)
+    stub.FireEvent("UNIT_SPELLCAST_SENT", "player", "", "guid", 234153)
     stub.Advance(0.3)
     local now = GetTime() * 1000
-    stub.units.player = { channel = { name = "Drain Life", spellID = 11700, from = now, to = now + 5000, duration = stub.Duration(5) } }
-    stub.FireEvent("UNIT_SPELLCAST_CHANNEL_START", "player", "guid", 11700)
+    stub.units.player = { channel = { name = "Drain Life", spellID = 234153, from = now, to = now + 5000, duration = stub.Duration(5) } }
+    stub.FireEvent("UNIT_SPELLCAST_CHANNEL_START", "player", "guid", 234153)
     T.truthy(w.zone(), "the zone shows")
     T.truthy(w.h.tickLines and w.h.tickLines[1]:IsShown(), "the ticks show")
     T.eq(w.h.tickFrame:GetFrameLevel(), w.h.lagZone:GetFrameLevel() + 1, "a tick near the end stays seen")

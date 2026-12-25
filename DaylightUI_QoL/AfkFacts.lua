@@ -16,6 +16,7 @@ Facts.PROFESSIONS = {             -- skill line ids: primary and secondary profe
     [171] = true, [164] = true, [333] = true, [202] = true, [182] = true, [165] = true,
     [186] = true, [393] = true, [197] = true, [185] = true, [129] = true, [356] = true,
 }
+if DUI.IS_RETAIL then Facts.PROFESSIONS[755], Facts.PROFESSIONS[773] = true, true end   -- jewelcrafting, inscription
 
 local function call(fn, ...)
     if type(fn) ~= "function" then return nil end
@@ -135,7 +136,7 @@ Facts.LIST = {
     { key = "gold", read = function()
         local money = call(GetMoney)
         if not number(money) or money <= 0 then return end
-        if atCap() and money < Facts.EPIC_MOUNT and Facts.Random(2) == 1 then
+        if not DUI.IS_RETAIL and atCap() and money < Facts.EPIC_MOUNT and Facts.Random(2) == 1 then
             return L["Gold"], string.format(L["Epic mount fund: %d%%. Keep saving!"], math.floor(money / Facts.EPIC_MOUNT * 100))
         end
         return L["Gold"], string.format(L["You carry %s."], DUI.MoneyString(money))

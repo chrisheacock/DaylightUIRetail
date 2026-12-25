@@ -1026,12 +1026,22 @@ DT.HEARTH = 6948
 -- Every item that takes you to your home location, the plain one first:
 -- Forever added the Scarlet Hearthstone, which a player may carry instead.
 DT.HEARTHS = { DT.HEARTH, 284163 }
+-- Retail's hearthstone toys: they live in the toy box, not the bags.
+DT.HEARTH_TOYS = DUI.ForGame({}, { 54452, 64488, 93672, 142542, 162973, 163045, 163206, 165669, 165670, 165802, 166746,
+    166747, 168907, 172179, 180290, 182773, 183716, 184353, 188952, 190196, 190237, 193588, 200630, 206195, 208704,
+    209035, 210455, 212337, 228940, 235016, 236687, 245970, 246565, 257736, 263489, 263933, 265100, 276370, 281136,
+    281615, 288912 })
 
--- The hearthstone in the bags (the first of DT.HEARTHS found), or nil.
+-- The hearthstone in the bags (the first of DT.HEARTHS found), else a toy you
+-- own and can use, or nil.
 function DT.HearthItem()
     local count = api("C_Item", "GetItemCount") or _G.GetItemCount
     for _, id in ipairs(DT.HEARTHS) do
         if num(call(count, id)) > 0 then return id end
+    end
+    local usable = api("C_ToyBox", "IsToyUsable")
+    for _, id in ipairs(DT.HEARTH_TOYS) do
+        if call(_G.PlayerHasToy, id) == true and (not usable or call(usable, id) ~= false) then return id end
     end
 end
 
@@ -1859,9 +1869,28 @@ DT.TEXTS = {
         end,
         tip = setsTip, click = setsClick },
 }
+-- Retail's stats: the character sheet's second group. The classic ones aren't there.
+if DUI.IS_RETAIL then
+    local function stat(name, id)
+        return { name = name, events = STAT_EVENTS,
+            text = function() return statText(name, DT.ReadStat("enhancements", id)) end,
+            tip = function() statTip(name, { { name, "enhancements", id } }) end,
+            click = openCharacter, opens = "character" }
+    end
+    -- Keep this fork's crit text. Add the Retail stats beside it.
+    DT.TEXTS.haste = stat(DUI.L["Haste"], "haste")
+    DT.TEXTS.mastery = stat(DUI.L["Mastery"], "mastery")
+    DT.TEXTS.versatility = stat(DUI.L["Versatility"], "versatility")
+    -- Keep shards, ammo, hit, AP and SP this fork already showed.
+end
 DT.ORDER = { "gold", "durability", "bags", "social", "friends", "guild", "system", "time", "xp", "xprate", "location", "coords",
              "combat", "volume", "ilvl", "played", "professions", "hearth",
              "crit", "ap", "sp", "hit", "shards", "ammo", "speed", "equipset" }
+if DUI.IS_RETAIL then
+    DT.ORDER = { "gold", "durability", "bags", "social", "friends", "guild", "system", "time", "xp", "xprate", "location",
+                 "coords", "combat", "volume", "ilvl", "played", "professions", "hearth",
+                 "crit", "haste", "mastery", "versatility", "ap", "sp", "hit", "shards", "ammo", "speed", "equipset" }
+end
 DT.NAMES = {}
 for key, t in pairs(DT.TEXTS) do DT.NAMES[key] = t.name end
 

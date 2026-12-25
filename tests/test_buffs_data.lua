@@ -15,12 +15,16 @@ T.test("every seed and pattern points at a shipped category id; English names ar
     for cat, list in pairs(BL.SEED_SPELLS) do
         T.truthy(valid[cat], "SEED_SPELLS." .. tostring(cat))
         for _, seed in ipairs(list) do
-            T.eq(type(seed[1]), "string", "a seed starts with its English name")
-            T.isnil(seen[seed[1]], "one seed per English name: " .. tostring(seed[1]))
-            seen[seed[1]] = cat
-            for i = 2, #seed do
-                T.eq(type(seed[i]), "number", seed[1] .. " id " .. i)
+            if type(seed) == "number" then
                 ids = ids + 1
+            else
+                T.eq(type(seed[1]), "string", "a seed starts with its English name")
+                T.isnil(seen[seed[1]], "one seed per English name: " .. tostring(seed[1]))
+                seen[seed[1]] = cat
+                for i = 2, #seed do
+                    T.eq(type(seed[i]), "number", seed[1] .. " id " .. i)
+                    ids = ids + 1
+                end
             end
             n = n + 1
         end

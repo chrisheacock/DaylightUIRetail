@@ -94,6 +94,31 @@ HealSpells.PRESET = {
     PALADIN = { 1022, 6940, 1328548 },
 }
 
+-- Keep this fork's heal families and picks. Retail classes with none are added.
+if DaylightUI.IS_RETAIL then
+    HealSpells.CLASSES.MONK = HealSpells.CLASSES.MONK or {
+        { 119611, color = { 0.35, 0.85, 0.8 } },
+        { 124682, color = { 0.45, 0.85, 0.45 } },
+        { 115175, 209525, color = { 0.65, 0.9, 0.3 } },
+        { 116849, color = { 1, 0.84, 0.35 } },
+        { 450769, color = { 0.6, 0.75, 1 } },
+    }
+    HealSpells.CLASSES.EVOKER = HealSpells.CLASSES.EVOKER or {
+        { 364343, color = { 1, 0.84, 0.35 } },
+        { 366155, 367364, color = { 0.45, 0.85, 0.45 } },
+        { 355941, 376788, color = { 0.35, 0.85, 0.8 } },
+        { 373267, color = { 0.95, 0.5, 0.75 } },
+        { 357170, color = { 0.6, 0.75, 1 } },
+        { 410089, color = { 0.95, 0.75, 0.45 } },
+        { 395152, color = { 0.78, 0.62, 0.38 } },
+        { 360827, color = { 0.95, 0.45, 0.35 }, long = true },
+        { 369459, color = { 0.4, 0.6, 1 }, long = true },
+        { 381748, color = { 0.92, 0.9, 0.8 }, buff = true },
+    }
+    HealSpells.PRESET.MONK = HealSpells.PRESET.MONK or { 119611, 124682, 115175, 116849 }
+    HealSpells.PRESET.EVOKER = HealSpells.PRESET.EVOKER or { 364343, 366155, 355941, 410089 }
+end
+
 -- Seconds left from which a `long` family's square shows its time.
 HealSpells.LONG_WARN = 60
 

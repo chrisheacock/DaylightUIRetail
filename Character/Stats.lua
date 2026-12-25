@@ -98,6 +98,20 @@ local function schoolSkip(school)
     end
 end
 local function className() local _, c = UnitClass("player"); return c end
+
+-- Your spec's role ("TANK", "HEALER", "DAMAGER") and main stat (1 Strength,
+-- 2 Agility, 4 Intellect) the way retail's sheet asks. nil without a spec.
+local function specInfo()
+    local S = C_SpecializationInfo
+    if type(S) ~= "table" or type(S.GetSpecialization) ~= "function" or type(S.GetSpecializationInfo) ~= "function" then return nil end
+    local index = S.GetSpecialization()
+    if isSecret(index) or type(index) ~= "number" then return nil end
+    local sex = type(UnitSex) == "function" and UnitSex("player") or nil
+    local _, _, _, _, role, primary = S.GetSpecializationInfo(index, false, false, nil, sex)
+    if isSecret(role) or type(role) ~= "string" then role = nil end
+    if isSecret(primary) or type(primary) ~= "number" then primary = nil end
+    return role, primary
+end
 local function dual() return call("IsDualWielding") == true end
 -- The game's own word for a unit's power (Mana, Rage, Energy, Focus).
 local function powerName(unit)
@@ -335,6 +349,7 @@ DUI.WithLanguage(function()
             read = function() local base, _, eff = call("UnitResistance", "pet", r[1]); return eff, base end,
             buff = overBase }
     end
+
 end)
 
 -- Row id -> its last plain sum, kept per character so a window first opened in a
@@ -371,6 +386,13 @@ function Stats.Row(def)
         for i = 1, (def.show or n) do row.values[i] = raw[i] end
     end
     if not secret and def.buff then row.buff = def.buff(unpack(raw, 1, n)) end
+    -- The rating a percent comes from. A fight hides it: the last one read stays.
+    if def.rating then
+        local key = def.id .. "_rating"
+        local v = call("GetCombatRating", def.rating)
+        if type(v) == "number" and not isSecret(v) then last[key] = v > 0 and v or nil end
+        row.rating = last[key]
+    end
     return row
 end
 

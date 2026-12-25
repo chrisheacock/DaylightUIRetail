@@ -391,6 +391,8 @@ function Rich.QuestPlayerClass(text)
     for _, unit in ipairs(groupUnits()) do
         local here = UnitExists(unit)
         if not isSecret(here) and here then
+            -- UnitFullName, not DUI.FullName: this fork's tests name a member
+            -- "First Last", and FullName drops the second value on Retail.
             local first, last = UnitFullName(unit)
             if isSecret(first) then first = nil end
             if isSecret(last) then last = nil end
@@ -719,7 +721,7 @@ function Rich.UnitExtras(unit, add)
     add(rank)
     add(Tip.ZoneOf(unit))
     add(Players.ItemLevel(unit))
-    add(Players.SpecOrClass(unit))
+    add((Players.SpecOrClass(unit)))
     add((UnitRace(unit)))
     add((UnitFactionGroup(unit)))
     local cfg = Tip.Config()

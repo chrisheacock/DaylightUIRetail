@@ -12,7 +12,7 @@
 ## Notes-deDE: Deine Quests im DaylightUI-Look, mit Gegenstandstasten und sanfter Bewegung.
 ## Author: Daylight
 ## Category: DaylightUI
-## Version: 0.3.4
+## Version: 0.3.5
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## Dependencies: DaylightUI
 ## OptionalDeps: !KalielsTracker, EllesmereUIQuestTracker, QuestieDB, GatherMate2
@@ -27,6 +27,8 @@ Animate.lua
 Items.lua
 Clicks.lua
 Details.lua
+Scenario.lua
+Sections.lua
 Journal.lua
 Scroll.lua
 Tracker.lua

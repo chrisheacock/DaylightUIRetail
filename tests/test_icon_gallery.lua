@@ -61,7 +61,7 @@ T.test("icon gallery: 40 icon sets stay inside the page, which grows to hold the
     local before = G.row:GetHeight()
     for i = 1, 40 do oldStyle(ns, "p" .. i, "Pack " .. i, "BigPack") end
     DUI.OptionsPanel.Refresh()
-    T.eq(#G.tiles, 11, "all, nine classes and the NPCs")
+    T.eq(#G.tiles, 15, "all, thirteen classes and the NPCs")
     T.eq(#shown(G.cards), #ns.UF.ICON_STYLE_ORDER)
     T.truthy(G.row:GetHeight() > before + 1000, "the page scrolls")
     local last = 0
@@ -279,7 +279,7 @@ T.test("icon gallery: its page is under Look in the sidebar, the tiles pick the 
     for i, name in ipairs(pages) do if name == "Portrait Icons" then at = i end end
     T.eq(pages[at - 1], "Look", "its own page in the sidebar, under Look")
     G.Open("all")
-    for i, view in ipairs({ "all", "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID", "npc" }) do
+    for i, view in ipairs({ "all", "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID", "DEATHKNIGHT", "MONK", "DEMONHUNTER", "EVOKER", "npc" }) do
         click(G.tiles[i])
         T.eq(G.view, view)
     end

@@ -106,7 +106,8 @@ T.test("stats: a resistance named twice on one item counts once, under one row",
     T.isnil(row(side, "ITEM_MOD_FIRE_RESISTANCE_SHORT"), "no second fire resistance row under Other")
 end)
 
--- Their gear's attributes turned into what the character sheet shows, for their class.
+-- Retail gear shows the stats it lists. Attributes do not turn into attack power,
+-- health, or percent crit the way Forever's sheet does.
 local function attrs(class, level, offhand)
     local gear = { target = {
         [1] = CW.item("Helm of Might", { stats = { ITEM_MOD_STRENGTH_SHORT = 50, ITEM_MOD_STAMINA_SHORT = 30 } }),
@@ -121,47 +122,41 @@ local function attrs(class, level, offhand)
 end
 local function num(side, key) local r = row(side, key); return r and r.them:GetText() end
 
-T.test("stats: a warrior's strength, agility and stamina turn into attack power, armor, health and crit", function()
-    local _, _, side = attrs("WARRIOR", 60, CW.item("Aegis", { loc = "INVTYPE_SHIELD" }))
-    T.eq(num(side, "ITEM_MOD_ATTACK_POWER_SHORT"), "100", "2 per strength")
-    T.eq(num(side, "ITEM_MOD_RANGED_ATTACK_POWER_SHORT"), "80", "2 per agility on Forever, ranged only")
-    T.eq(num(side, "RESISTANCE0_NAME"), "80", "2 armor per agility")
-    T.eq(num(side, "ITEM_MOD_BLOCK_VALUE_SHORT"), "2", "1 block value per 20 strength, with a shield")
-    T.eq(num(side, "HEALTH"), "450", "15 health per stamina at 60 when the game won't say")
+T.test("stats: a warrior's listed attributes stay themselves, nothing converted", function()
+    local ns, _, side = attrs("WARRIOR", 60, CW.item("Aegis", { loc = "INVTYPE_SHIELD" }))
+    T.eq(num(side, "ITEM_MOD_STRENGTH_SHORT"), "50")
+    T.eq(num(side, "ITEM_MOD_STAMINA_SHORT"), "30")
+    T.isnil(row(side, "ITEM_MOD_ATTACK_POWER_SHORT"), "strength does not become attack power")
+    T.isnil(row(side, "HEALTH"), "stamina does not become health")
+    T.isnil(row(side, "CRIT_PCT"), "agility does not become crit percent")
     T.isnil(row(side, "MANA"), "a warrior has no mana")
-    T.eq(num(side, "CRIT_PCT"), "2.0%", "20 agility per 1% at 60")
-    T.eq(num(side, "DODGE_PCT"), "2.0%")
-    T.isnil(row(side, "SPELL_CRIT_PCT"), "no spell crit from intellect for a warrior")
-    T.eq(row(side, "HEALTH").group, "attributes")
+    T.eq(ns.Stats.GroupOf("ITEM_MOD_MASTERY_RATING_SHORT"), "enhancements")
+    T.eq(row(side, "ITEM_MOD_STRENGTH_SHORT").group, "attributes")
 end)
 
-T.test("stats: a rogue gets attack power from agility too, a mage mana and spell crit", function()
+T.test("stats: a rogue and a mage keep their listed attributes, nothing converted", function()
     local _, _, side = attrs("ROGUE", 60)
-    T.eq(num(side, "ITEM_MOD_ATTACK_POWER_SHORT"), "90", "1 per strength and 1 per agility")
-    T.eq(num(side, "CRIT_PCT"), "1.4%", "29 agility per 1%")
-    T.isnil(row(side, "ITEM_MOD_BLOCK_VALUE_SHORT"), "no shield, no block value")
+    T.eq(num(side, "ITEM_MOD_AGILITY_SHORT"), "40")
+    T.isnil(row(side, "ITEM_MOD_ATTACK_POWER_SHORT"))
+    T.isnil(row(side, "CRIT_PCT"))
     local _, _, mage = attrs("MAGE", 60)
-    T.eq(num(mage, "MANA"), "300", "15 mana per intellect")
-    T.eq(num(mage, "SPELL_CRIT_PCT"), "0.3%", "59.5 intellect per 1%")
-    T.eq(num(mage, "ITEM_MOD_ATTACK_POWER_SHORT"), "50", "1 per strength")
+    T.eq(num(mage, "ITEM_MOD_INTELLECT_SHORT"), "20")
+    T.isnil(row(mage, "MANA"))
+    T.isnil(row(mage, "SPELL_CRIT_PCT"))
 end)
 
-T.test("stats: crit from agility below 60 only when the game can say (your class and level)", function()
+T.test("stats: level does not convert attributes", function()
     local _, _, side = attrs("WARRIOR", 40)
-    T.isnil(row(side, "CRIT_PCT"), "a level 40 warrior's rate isn't known to a mage")
-    T.eq(num(side, "ITEM_MOD_ATTACK_POWER_SHORT"), "100", "attack power doesn't change with level")
-    _G.GetCritChanceFromStat = function(stat, n) return stat == 2 and n * 0.0005 or 0 end
-    _G.GetDodgeChanceFromAttribute = function() return 0 end
-    local _, _, mage = attrs("MAGE", 60)
-    T.eq(num(mage, "CRIT_PCT"), "2.0%", "your own class and level: the game's own rate (0.05 per agility)")
-    _G.GetCritChanceFromStat, _G.GetDodgeChanceFromAttribute = nil, nil
+    T.isnil(row(side, "CRIT_PCT"))
+    T.isnil(row(side, "ITEM_MOD_ATTACK_POWER_SHORT"))
+    T.eq(num(side, "ITEM_MOD_STRENGTH_SHORT"), "50")
 end)
 
-T.test("stats: hovering a converted stat says what it came from", function()
+T.test("stats: hovering a listed stat names the items that give it", function()
     local _, _, side = attrs("WARRIOR", 60)
-    local ap = row(side, "ITEM_MOD_ATTACK_POWER_SHORT")
-    T.eq(ap.piece.data.from[1].name, "From Strength")
-    T.eq(ap.piece.data.from[1].n, 100)
+    local str = row(side, "ITEM_MOD_STRENGTH_SHORT")
+    T.eq(str.piece.data.from[1].name, "Helm of Might")
+    T.eq(str.piece.data.from[1].n, 50)
 end)
 
 T.test("stats: a key the game has no word for reads like one, a zero stat stays out", function()
@@ -264,9 +259,7 @@ T.test("stats: setting off, the window opens without it", function()
     T.eq(f.sideW, 0)
 end)
 
--- On Forever hit and crit are Equip sentences in percent ("Equip: Improves your chance
--- to get a critical strike by 1.0%."), shown "+1.0% Crit" on the tooltip; the game's
--- stat list may hold a number of its own for the same bonus.
+-- On Retail, Equip sentences are effects. The game's stat list is what counts.
 local function percents()
     return { target = {
         [2] = CW.item("Mark of Fordring", { stats = { ITEM_MOD_ATTACK_POWER_SHORT = 26, ITEM_MOD_CRIT_RATING_SHORT = 14 },
@@ -282,29 +275,27 @@ local function percents()
     } }
 end
 
-T.test("stats: hit and crit read from Equip lines, in percent like the tooltip, never counted twice", function()
+T.test("stats: Equip sentences stay effects; the game's stat list is what counts", function()
     local _, _, side = opened({ gear = percents(), char = { items = { Head = CW.item("Lionheart Helm",
         { equip = { "Improves your chance to get a critical strike by 2%." } }) } } })
-    local crit = row(side, "CRIT_PCT")
-    T.truthy(crit, "crit in percent")
-    T.eq(crit.them:GetText(), "1.0%")
-    T.eq(row(side, "HIT_PCT").them:GetText(), "2.0%", "melee and spell hit are one stat on Forever")
-    T.eq(row(side, "SPELL_CRIT_PCT").them:GetText(), "1.0%")
-    T.eq(row(side, "ITEM_MOD_ATTACK_POWER_SHORT").them:GetText(), "46", "a plain stat and an Equip one add up")
-    T.eq(row(side, "ITEM_MOD_SPELL_POWER_SHORT").them:GetText(), "33", "the same bonus in both lists counts once")
-    T.isnil(row(side, "ITEM_MOD_CRIT_RATING_SHORT"), "no crit number beside the percent")
-    T.eq(row(side, "ITEM_MOD_HIT_RATING_SHORT").them:GetText(), "7", "an item with hit only as a number keeps it")
+    T.isnil(row(side, "CRIT_PCT"), "an Equip crit sentence is not a stat")
+    T.isnil(row(side, "HIT_PCT"))
+    T.isnil(row(side, "SPELL_CRIT_PCT"))
+    T.eq(row(side, "ITEM_MOD_ATTACK_POWER_SHORT").them:GetText(), "26", "the listed attack power, not the Equip sentence")
+    T.eq(row(side, "ITEM_MOD_SPELL_POWER_SHORT").them:GetText(), "33")
+    T.eq(row(side, "ITEM_MOD_CRIT_RATING_SHORT").them:GetText(), "14")
+    T.eq(row(side, "ITEM_MOD_HIT_RATING_SHORT").them:GetText(), "43", "hit ratings from every item add up")
 end)
 
 T.test("stats: an item still loading is read again once it has loaded", function()
     local gear = percents()
     gear.target[2].loading = true
     local ns, _, side = opened({ gear = gear })
-    T.isnil(row(side, "CRIT_PCT"), "nothing to read yet")
+    T.isnil(row(side, "ITEM_MOD_ATTACK_POWER_SHORT"), "nothing to read yet")
     gear.target[2].loading = nil
     ns.Window.Refill()
     frame(40)
-    T.eq(row(side, "CRIT_PCT").them:GetText(), "1.0%")
+    T.eq(row(side, "ITEM_MOD_ATTACK_POWER_SHORT").them:GetText(), "26")
 end)
 
 -- Existing players: the panel is new, so a profile from before keeps the window as it was.

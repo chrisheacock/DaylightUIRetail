@@ -8,12 +8,13 @@ local function loadBL(opts)
 end
 
 local DEFAULT_ORDER = { "warrior", "paladin", "hunter", "rogue", "priest", "shaman", "mage", "warlock", "druid",
+    "deathknight", "monk", "demonhunter", "evoker",
     "weapon", "consumable", "world", "other" }
 
-T.test("Seed populates the 13 defaults in shipped order, once", function()
+T.test("Seed populates the Retail defaults in shipped order, once", function()
     local BL = loadBL()
     T.deq(BL.Categories.Order(), DEFAULT_ORDER)
-    T.eq(T.count(BL.DB.categories), 13)
+    T.eq(T.count(BL.DB.categories), 17)
     local priest = BL.Categories.Get("priest")
     T.eq(priest.name, "Priest")
     T.eq(priest.builtin, true)
