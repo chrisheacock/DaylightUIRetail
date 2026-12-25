@@ -103,6 +103,7 @@ def get(url):
                 return r.read()
         except urllib.error.HTTPError as err:
             last = err
+            err.close()
             if err.code not in (429, 500, 502, 503, 504) or attempt == 4:
                 raise
         except urllib.error.URLError as err:
@@ -124,7 +125,9 @@ def download(paths, out):
             f.write(get(f"https://raw.githubusercontent.com/{REPO}/{COMMIT}/{p}"))
         return name
 
-    with ThreadPoolExecutor(max_workers=16) as pool:
+    # GitHub's raw host answers 503 Backend.max_conn when too many files
+    # download at once. Four at a time stays under that on the test runner.
+    with ThreadPoolExecutor(max_workers=4) as pool:
         names = list(pool.map(one, paths))
     with open(os.path.join(out, "FILES.txt"), "w") as f:
         f.write("\n".join(names) + "\n")
