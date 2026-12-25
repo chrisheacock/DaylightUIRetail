@@ -34,6 +34,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
@@ -91,9 +92,26 @@ def is_widget_doc(name):
 
 
 def get(url):
+    """One download. GitHub's raw host answers 503 when too many files land at
+    once, so a busy or dropped request is tried again before the fetch fails."""
     req = urllib.request.Request(url, headers={"User-Agent": "DaylightUI-tests"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return r.read()
+    delay = 1
+    last = None
+    for attempt in range(5):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return r.read()
+        except urllib.error.HTTPError as err:
+            last = err
+            if err.code not in (429, 500, 502, 503, 504) or attempt == 4:
+                raise
+        except urllib.error.URLError as err:
+            last = err
+            if attempt == 4:
+                raise
+        time.sleep(delay)
+        delay *= 2
+    raise last
 
 
 def download(paths, out):
