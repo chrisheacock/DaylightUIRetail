@@ -82,10 +82,14 @@ Auras.MOB_DEFENSIVE_SECONDS = 60
 Auras.MOB_CANDIDATES = { maxDuration = Auras.MOB_DEFENSIVE_SECONDS }
 Auras.PLAYER_CANDIDATES = { maxDuration = 20 }
 
+-- This fork names the classic defensives. Retail's tag is added beside them
+-- only when the client has it; the named list still matches.
+local DEFENSIVES = { key = "big", filter = "HELPFUL", candidateFilters = { includeSpellIDs = Auras.BIG_DEFENSIVES } }
+
 Auras.KINDS = {
     debuffs = { key = "mine", filter = "HARMFUL|PLAYER|!CROWD_CONTROL" },
     cc = { key = "cc", filter = "HARMFUL|CROWD_CONTROL" },
-    defensives = { key = "big", filter = "HELPFUL", candidateFilters = { includeSpellIDs = Auras.BIG_DEFENSIVES } },
+    defensives = DEFENSIVES,
     -- The client picks these from what you (and your group) can remove, so no spell
     -- list here. Use a filter string, never candidateFilters: those read aura data,
     -- which is secret on enemies in PvP, and the row would show nothing.

@@ -12,6 +12,16 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased" },
+    { version = "0.3.5", date = "2026-12-25", summary = "Folds upstream Daylight UI 3.1 into the Retail fork while Forever and Classic still never load it.", new = {
+        { "Upstream", "Class resources and a skyriding charges bar, boss frames, arena frames with trinkets and diminishing returns, Mythic+ and dungeon tracker rows, proc alerts for death knight, monk, demon hunter and evoker, inspect PvP ratings and guild card, vendor limited-stock glow, Always on a fading action bar, and the rest of 3.1 QOL from dayightt/DaylightUI", "retail" },
+        { "Controller", "Bars height and Bars sideways move Daylight UI's controller bars together, Select empties a button while binding, and a panel sits behind the spell and pet wheels and the loot roll list", "both" },
+        { "Retail", "Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, First-Realm character keys, bank taint guards, and Forever-only paths gated off", "retail" },
+    }, changed = {
+        { "Translations", "Traditional Chinese Automatic language, 166 more Korean texts, and 146 more Traditional Chinese texts", "both" },
+    }, fixed = {
+        { "Upstream", "Quest tracker progress bar after the quest is done, tracker filter All beside This zone, still bars in the setup guide, Glow tip heal look on square raid tiles, channeled spell name on cast bars and nameplates, power bar fade with a group, plugin switch saved as off before login", "both" },
+        { "Controller", "Action bar buttons work again after options opened from the game menu", "both" },
+    } },
     { version = "0.3.4", date = "2026-12-24", summary = "Folds upstream Daylight UI 3.0.5 into the Retail fork while Forever and Classic still never load it.", new = {
         { "Upstream", "Controller tight layout, one button shape for all controller bars, changing all four controller bar sets at once, Y to place a mount, toy or pet on a controller bar, bank right-click group heading to move a whole bag group, hide bag search box, and the rest of 3.0.5 from dayightt/DaylightUI" },
         { "Retail", "Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, First-Realm character keys, bank taint guards, and Forever-only paths gated off" },

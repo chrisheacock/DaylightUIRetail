@@ -31,6 +31,7 @@ local FAMILIES = {
     counterattack = { ids = { 19306, 1242634, 20909, 20910 }, unit = "player", on = { PARRY = true } },
     mongoose = { ids = { 1495, 14269, 14270, 14271 }, unit = "player", on = { DODGE = true } },
 }
+-- Keep the strike families this fork already used.
 local familyOf = {}
 for key, fam in pairs(FAMILIES) do
     for _, id in ipairs(fam.ids) do familyOf[id] = key end

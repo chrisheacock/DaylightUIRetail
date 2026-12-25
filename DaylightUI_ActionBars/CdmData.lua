@@ -117,6 +117,7 @@ local function copy(v)
 end
 
 Data.SETS = 2        -- layouts per character, one per talent set
+Data.MAX_SPECS = 4   -- on retail a layout per spec instead; no class has more specs
 Data.MOVE = 2        -- version of the one-time move from profiles; bump when it has more to do
 
 -- Profile keys from before the layout was per character. The move removes them.
@@ -172,6 +173,7 @@ function Data.Store()
     Data.MoveToProfiles()
     Data.TakeSaved()
     Data.MendShared()
+    Data.SplitSpecs(c.cdm.use)
     return c.cdm
 end
 
@@ -231,8 +233,9 @@ end
 
 -- ---------------------------------------------------------------------
 -- Profiles: named, account-wide layouts, each for one class. A class can have any
--- number, with one picked per talent set.
--- DB.Root().cdmProfiles[id] = { name, class, set }; a character's picks live in
+-- number, with one picked per talent set. On retail each also belongs to one spec
+-- (spec = its number), and a spec only lists its own.
+-- DB.Root().cdmProfiles[id] = { name, class, set, spec }; a character's picks live in
 -- DB.Character().cdm.use[g] = id.
 -- ---------------------------------------------------------------------
 
@@ -241,6 +244,37 @@ local function myClass()
     if type(token) == "string" and not isSecret(token) then return token end
 end
 Data.MyClass = myClass
+
+-- How many layouts this character picks: one per talent set.
+-- This fork already kept two talent-set layouts on Retail; per-spec layouts
+-- would rekey saved picks.
+function Data.Count()
+    return Data.SETS
+end
+
+-- The most layouts any character can pick, for what is made once at load.
+function Data.Max() return Data.SETS end
+
+-- The one in use: the active talent set.
+function Data.Active()
+    return DUI.DB.SpecGroup()
+end
+
+-- What a layout slot is called: "Talent set 2".
+function Data.SetName(g, inUse)
+    local L = DUI.L
+    return string.format(inUse and L["Talent set %d (in use)"] or L["Talent set %d"], g)
+end
+
+-- The spec's color for a layout slot on retail, or nil.
+function Data.SetColor(g)
+    return nil
+end
+
+-- Runs fn when the layout in use changes with the talent set.
+function Data.OnSetChanged(fn)
+    DUI.RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED", fn)
+end
 
 local function profiles()
     local root = DUI.DB.Root()
@@ -255,12 +289,19 @@ function Data.Profile(id)
     if type(p) == "table" and type(p.set) == "table" then return p end
 end
 
+-- Whether layout p is one talent set or spec g can pick. On retail one that has no
+-- spec yet can go to any.
+local function fits(p, g)
+    return true
+end
+
 -- A class's profiles (the player's class when nil), by name: { { id, name } }.
-function Data.Profiles(class)
+-- With g, only the ones that talent set or spec can pick.
+function Data.Profiles(class, g)
     class = class or myClass()
     local out = {}
     for id, p in pairs(profiles()) do
-        if type(p) == "table" and type(p.set) == "table" and p.class == class then
+        if type(p) == "table" and type(p.set) == "table" and p.class == class and fits(p, g) then
             out[#out + 1] = { id = id, name = tostring(p.name or id) }
         end
     end
@@ -281,11 +322,12 @@ function Data.AnyPlaced()
     return false
 end
 
--- A name no other profile of the class uses: name, else "name 2", "name 3"...
-function Data.FreeName(name, class, except)
+-- A name no other profile of the class (on retail, of the spec) uses: name, else
+-- "name 2", "name 3"...
+function Data.FreeName(name, class, except, spec)
     local taken = {}
     for id, p in pairs(profiles()) do
-        if id ~= except and type(p) == "table" and p.class == class and type(p.name) == "string" then
+        if id ~= except and type(p) == "table" and p.class == class and type(p.name) == "string" and fits(p, spec) then
             taken[p.name:lower()] = true
         end
     end
@@ -295,8 +337,8 @@ function Data.FreeName(name, class, except)
 end
 
 -- Creates a profile for class (the player's when nil) with the given layout set
--- (kept as is) or an empty one. Returns its id.
-function Data.NewProfile(name, class, set)
+-- (kept as is) or an empty one. g is the spec it belongs to on retail. Returns its id.
+function Data.NewProfile(name, class, set, g)
     class = class or myClass()
     local root = DUI.DB.Root()
     local list = profiles()
@@ -316,7 +358,7 @@ function Data.RenameProfile(id, name)
     local p = Data.Profile(id)
     name = trim(name)
     if not p or name == "" then return false end
-    p.name = Data.FreeName(name, p.class, id)
+    p.name = Data.FreeName(name, p.class, id, p.spec)
     return true
 end
 
@@ -328,11 +370,22 @@ function Data.DeleteProfile(id)
     return true
 end
 
--- A new profile of the same class with a deep copy of id's layout. Returns its id.
+-- A new profile of the same class (and spec) with a deep copy of id's layout. Returns its id.
 function Data.CopyProfile(id, name)
     local p = Data.Profile(id)
     if not p then return nil end
-    return Data.NewProfile(name or p.name, p.class, copy(normalize(p.set)))
+    return Data.NewProfile(name or p.name, p.class, copy(normalize(p.set)), p.spec)
+end
+
+-- On retail, the layout spec g uses when it picks id: id itself, which becomes the
+-- spec's own, or a copy when it is another spec's. Shared, a change made in one spec
+-- would change the other.
+local function ownedBy(g, id)
+    return id
+end
+
+-- Per-spec copies stay off: this fork keeps talent-set picks.
+function Data.SplitSpecs(use)
 end
 
 -- The profile talent set g uses, or nil (none picked, deleted, or another class).
@@ -346,9 +399,9 @@ end
 
 -- Talent set g uses profile id from now on (nil for none).
 function Data.Assign(g, id)
-    if type(g) ~= "number" or g < 1 or g > Data.SETS or g % 1 ~= 0 then return false end
+    if type(g) ~= "number" or g < 1 or g > Data.Count() or g % 1 ~= 0 then return false end
     if id ~= nil and not Data.Profile(id) then return false end
-    Data.Store().use[g] = id
+    Data.Store().use[g] = ownedBy(g, id)
     Data.Changed()
     return true
 end
@@ -357,7 +410,7 @@ end
 -- session only (Data.Ensure saves it as a profile once it's edited).
 local scratch = {}
 function Data.Get(g)
-    if type(g) ~= "number" or g < 1 or g > Data.SETS or g % 1 ~= 0 then return emptySet() end
+    if type(g) ~= "number" or g < 1 or g > Data.Count() or g % 1 ~= 0 then return emptySet() end
     Data.Store()
     local p = Data.Profile(Data.Use(g))
     if p then return normalize(p.set) end
@@ -365,13 +418,14 @@ function Data.Get(g)
     return normalize(scratch[g])
 end
 
--- Talent set g's layout, saved. With no profile picked, a new one named after the
--- class is made from it and picked. The editor calls this before any change.
+-- Talent set g's layout, saved. With no profile picked, a new one is made from it and
+-- picked, named after the class (on retail "Layout": it sits under its spec's name).
+-- The editor calls this before any change.
 function Data.Ensure(g)
     local set = Data.Get(g)
     if Data.Use(g) or not myClass() then return set end
     local name = UnitClass("player")
-    local id = Data.NewProfile(type(name) == "string" and name or nil, nil, set)
+    local id = Data.NewProfile(type(name) == "string" and name or nil, nil, set, g)
     scratch[g] = nil
     Data.Assign(g, id)
     return set
@@ -662,7 +716,7 @@ end
 -- (nil = follow talents).
 local viewing
 function Data.SetViewing(g) viewing = g end
-function Data.CurrentIndex() return viewing or DUI.DB.SpecGroup() end
+function Data.CurrentIndex() return viewing or Data.Active() end
 
 function Data.Current()
     return Data.Get(Data.CurrentIndex())

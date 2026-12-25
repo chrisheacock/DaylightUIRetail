@@ -11,6 +11,8 @@ local isSecret = DUI.IsSecret
 local Custom = {}
 ns.CdmCustom = Custom
 
+-- This fork already ran CdmSpells on Retail. Keep that list.
+
 local index        -- [key] = { ids, cd, aura, group }, class spells then GROUP
 local totemRanks   -- [any rank id] = { slot, key, noBuff } for TOTEMS and TOTEM_SLOTS (build)
 local slotRanks    -- [any rank id] = { slot, cools } for every totem on the three lists (build)

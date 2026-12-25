@@ -137,9 +137,9 @@ T.test("talents: Midnight class and spec boards split on the largest X gap", fun
     if not ok then error(err, 0) end
 end)
 
-T.test("version: Retail fork is 0.3.4, lined up with Forever 3", function()
+T.test("version: Retail fork is 0.3.5, lined up with Forever 3", function()
     local DUI = stub.Load()
-    T.eq(DUI.Notes.Latest(), "0.3.4")
+    T.eq(DUI.Notes.Latest(), "0.3.5")
     local p = assert(io.popen("git ls-files -- '*.toc'"))
     local n = 0
     for line in p:lines() do
@@ -148,7 +148,7 @@ T.test("version: Retail fork is 0.3.4, lined up with Forever 3", function()
             local f = assert(io.open(name, "r"))
             local toc = f:read("*a"); f:close()
             n = n + 1
-            T.eq(string.match(toc, "## Version:%s*(%S+)"), "0.3.4", name)
+            T.eq(string.match(toc, "## Version:%s*(%S+)"), "0.3.5", name)
             T.truthy(toc:find("AllowLoadGameType: standard", 1, true), name)
             T.truthy(toc:find("ExcludeLoadGameType: classic, forever", 1, true), name)
             T.truthy(toc:find("## Interface: 120105, 120107", 1, true), name)
@@ -377,10 +377,10 @@ T.test("character stats: Retail sheet drops Forever hit/expertise and offers mas
     stub.Load({ character = true })
     local S = stub.character.Stats
     local defs = {}
-    for _, g in ipairs({ "attributes", "attack", "spell" }) do
+    for _, g in ipairs({ "attributes", "attack", "spell", "enhancements" }) do
         for _, d in ipairs(S.ROWS[g] or {}) do defs[d.id] = d end
     end
-    T.truthy(defs.mastery and defs.mastery.skip and not defs.mastery.skip(), "mastery on Retail")
+    T.truthy(defs.mastery and (not defs.mastery.skip or not defs.mastery.skip()), "mastery on Retail")
     T.truthy(defs.versatility)
     T.truthy(defs.expertise and defs.expertise.skip and defs.expertise.skip(), "expertise gated off")
     T.truthy(defs.hit and defs.hit.skip and defs.hit.skip(), "hit gated off")

@@ -34,6 +34,12 @@ Range.FORMS = {
     [5] = { { 6795 }, { 5211 } },  -- Growl, Bash
     [8] = { { 6795 }, { 5211 } },
 }
+if DUI.IS_RETAIL then
+    Range.SPELLS.DEATHKNIGHT = { { 49998 }, { 47528, alt = true } }
+    Range.SPELLS.MONK = { { 100780 } }
+    Range.SPELLS.DEMONHUNTER = { { 473662 }, { 162794 }, { 162243 }, { 183752 } }
+    Range.SPELLS.EVOKER = { { 361469 }, { 362969 } }
+end
 Range.EVERY = 0.2 -- seconds between checks while it's on
 
 local spells       -- what to ask, by name (or id when the name can't be read)

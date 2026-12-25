@@ -323,7 +323,7 @@ local function build()
 end
 
 -- Waits for the map like a skin, but in no pack, so it works whether or not
--- the map is skinned.
+-- the map is skinned. This fork already drew these pins.
 ns.Engine.Register({ key = "worldmap.pins", apply = function()
     if frame then return end
     if not build() then return false end

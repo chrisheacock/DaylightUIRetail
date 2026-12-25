@@ -35,6 +35,15 @@ Interrupt.SPELLS = {
     WARLOCK = { { 19244, 19647, pet = true } }, -- Spell Lock
     DRUID = { { 16979, forms = { 5, 8 } } }, -- Feral Charge: bear, dire bear
 }
+-- Keep this fork's ranked interrupts. Add Retail classes that had none.
+if DUI.IS_RETAIL then
+    Interrupt.SPELLS.PALADIN = Interrupt.SPELLS.PALADIN or { { 96231 } } -- Rebuke
+    Interrupt.SPELLS.HUNTER = Interrupt.SPELLS.HUNTER or { { 147362, 187707 } } -- Counter Shot, Muzzle
+    Interrupt.SPELLS.DEATHKNIGHT = { { 47528 } } -- Mind Freeze
+    Interrupt.SPELLS.MONK = { { 116705 } } -- Spear Hand Strike
+    Interrupt.SPELLS.DEMONHUNTER = { { 183752 } } -- Disrupt
+    Interrupt.SPELLS.EVOKER = { { 351338 } } -- Quell
+end
 Interrupt.MARK_PX = 3 -- the mark's width
 
 local isSecret = DUI.IsSecret

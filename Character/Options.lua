@@ -21,9 +21,16 @@ local function color(key, label, when, desc)
     return { type = "color", key = "colors." .. key, label = label, desc = desc,
              hidden = function(get) return get("colors." .. when.key .. "Mode") ~= when.mode end }
 end
-local function groupColor(key, label)
-    return color(key, label, { key = "head", mode = "group" },
-                 "This group's header. The other pages use the six colors in turn.")
+-- game: "forever" or "retail" when the group is only on that sheet.
+local function groupColor(key, label, game)
+    local c = color(key, label, { key = "head", mode = "group" },
+                    "This group's header. The other pages use the six colors in turn.")
+    local hidden = c.hidden
+    c.hidden = function(get)
+        if game and (game == "retail") ~= (DaylightUI.IS_RETAIL == true) then return true end
+        return hidden(get)
+    end
+    return c
 end
 
 ns.OPTIONS = { pages = {

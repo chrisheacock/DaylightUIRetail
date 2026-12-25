@@ -660,6 +660,7 @@ local function refresh(s, width, maxH)
         for _, pip in ipairs(row.pips) do
             pip.bar:SetValue(u.combo)
             pip.full:SetValue(u.combo)
+            if pip.ready then pip.ready:SetValue(u.combo) end
         end
         row:Show()
     elseif s.combo then

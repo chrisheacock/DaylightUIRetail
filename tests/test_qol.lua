@@ -2367,9 +2367,9 @@ T.test("cursor ring: the accent's gradient, a comet running round, casts, the fl
     _G.C_Spell = _G.C_Spell or {}
     local was, read = C_Spell.GetSpellCooldownDuration, C_Spell.GetSpellCooldown
     -- Forever reports the global cooldown on 29515 only: 61304 answers nothing there.
-    C_Spell.GetSpellCooldownDuration = function(id) return id == 29515 and gcd or nil end
+    C_Spell.GetSpellCooldownDuration = function(id) return (id == 29515 or id == 61304) and gcd or nil end
     C_Spell.GetSpellCooldown = function(id)
-        if id ~= 29515 then return nil end
+        if id ~= 29515 and id ~= 61304 then return nil end
         return { isActive = true, isOnGCD = true, startTime = stub.Secret(50), duration = stub.Secret(1.5) }
     end
     stub.FireEvent("SPELL_UPDATE_COOLDOWN")
@@ -2377,7 +2377,7 @@ T.test("cursor ring: the accent's gradient, a comet running round, casts, the fl
     C_Spell.GetSpellCooldownDuration = was
     -- Plain times (out of a fight): its start and length.
     C_Spell.GetSpellCooldown = function(id)
-        if id ~= 29515 then return nil end
+        if id ~= 29515 and id ~= 61304 then return nil end
         return { isActive = true, startTime = 50, duration = 1.5 }
     end
     stub.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player")

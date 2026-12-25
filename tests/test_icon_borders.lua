@@ -174,7 +174,8 @@ T.test("each frame page has its own Icon borders card; the glow only where icons
     local DUI = stub.Load({ module = true })
     local want = { ["UnitFrames.player"] = "playerAuras", ["UnitFrames.target"] = "targetAuras", ["UnitFrames.focus"] = "focusAuras",
                    ["UnitFrames.pet"] = "petAuras", ["UnitFrames.personal"] = "personal.auras", ["UnitFrames.party"] = "party",
-                   ["UnitFrames.raid"] = "raid", ["UnitFrames.raid20"] = "raid", ["UnitFrames.raid40"] = "raid" }
+                   ["UnitFrames.raid"] = "raid", ["UnitFrames.raid20"] = "raid", ["UnitFrames.raid40"] = "raid",
+                   ["UnitFrames.boss"] = "bossAuras", ["UnitFrames.arena"] = "arenaAuras" }
     local seen = {}
     for id, page in DUI.Options.Pages() do
         for _, g in ipairs(page.groups) do
@@ -186,7 +187,7 @@ T.test("each frame page has its own Icon borders card; the glow only where icons
                 if base then
                     T.truthy(keys[base .. ".iconBorder.px"] and keys[base .. ".iconBorder.debuff"] and keys[base .. ".iconBorder.buff"]
                              and keys[base .. ".iconBorder.noType"] and keys[base .. ".iconBorder.color"], id .. ": its own keys")
-                    local glow = id == "UnitFrames.target" or id == "UnitFrames.focus"
+                    local glow = id == "UnitFrames.target" or id == "UnitFrames.focus" or id == "UnitFrames.boss" or id == "UnitFrames.arena"
                     T.eq(keys[base .. ".iconBorder.glow"] == true, glow, id .. ": glow row")
                 end
                 seen[id] = true
