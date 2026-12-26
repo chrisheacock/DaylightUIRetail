@@ -12,7 +12,7 @@
 ## Notes-deDE: Deine Stärkungszauber in farbige Kategorien sortiert, die du selbst bestimmst, und deine Schwächungszauber nach Bannart umrandet, im DaylightUI-Stil.
 ## Author: Daylight
 ## Category: DaylightUI
-## Version: 0.3.5
+## Version: 0.3.6
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## Dependencies: DaylightUI
 
@@ -37,6 +37,7 @@ ReminderDataRetail.lua
 ReminderRow.lua
 Reminder.lua
 ReminderSelf.lua
+ReminderRetail.lua
 ReminderItems.lua
 ReminderPicker.lua
 EdgeEditor.lua

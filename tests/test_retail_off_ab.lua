@@ -4,10 +4,11 @@ local stub = require("stub")
 local ABW = require("abworld")
 
 local function login(class)
-    return stub.Load({ game = "retail", actionbars = true, before = function()
+    return stub.Load({ game = "retail", actionbars = true, module = true, before = function()
         ABW.newWorld({ class = class or "SHAMAN", totemSlots = 4 })
         stub.MultiCast({})
         stub.knownSpells = { [66842] = true }
+        stub.units.player = { name = "Me", class = class or "SHAMAN", isPlayer = true }
     end })
 end
 

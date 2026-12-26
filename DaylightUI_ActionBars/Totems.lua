@@ -2,7 +2,8 @@
 -- frame, which the unit frames hide, so they move to Daylight UI's: just above its right end,
 -- clear of the name tab, unless moved in unlock mode (TIMERS_KEY). They're styled
 -- like the buff bar's icons (square element-colored edge, inner shade, time on the
--- top edge, or middle, or bottom). Their size, spacing, time text, sweep and
+-- top edge, or middle, or bottom). On retail they show what any class puts down
+-- (totems, guardians, statues), not only a shaman's. Their size, spacing, time text, sweep and
 -- colors come from the Totem timers card (Totems.Timers). The classic totem bar (MultiCastActionBarFrame) takes the stance bar's
 -- spot by default, since a shaman has no stance bar. It sits in its own holder
 -- (Totems.KIND, settings db.bars.totem) and gets the buttons' skin.
@@ -43,7 +44,9 @@ function Totems.Timers()
         timePos = Totems.TIME_SPOTS[db.totemTimersTimePos] and db.totemTimersTimePos or "top",
         timeSize = num(db.totemTimersTimeSize, 11),
         swipe = db.totemTimersSwipe ~= false,
-        elements = db.totemTimersElements ~= false,
+        -- Retail fills its totem slots in the order things are put down, for every
+        -- class, so a slot says nothing about an element there.
+        elements = not DUI.IS_RETAIL and db.totemTimersElements ~= false,
     }
 end
 
@@ -294,7 +297,8 @@ local function skinTotem(btn, opts)
         d.fs = fs
         if fs:GetParent() ~= d.top then fs:SetParent(d.top) end
         styleTime(fs, opts.timeSize)
-        if not d.hooked then
+        -- Not on retail, where the game never sets either again.
+        if not d.hooked and not DUI.IS_RETAIL then
             d.hooked = true
             local busy = false
             local function again(self)
@@ -368,11 +372,59 @@ function Totems.SkinTimers()
     if lost then Totems.CloseUp(tf, lost) end
 end
 
+-- Whether the timers are Daylight UI's to place. Always on WoW: Forever. On retail
+-- they hang on the game's player frame (TotemFrame.xml), for every class that puts
+-- something down: with that frame hidden behind Daylight UI's they'd show nowhere,
+-- so they're taken along. A player who keeps the game's player frame keeps them on
+-- it, untouched. Once hidden, that frame stays hidden until a reload.
+function Totems.Ours()
+    if not DUI.IS_RETAIL or Totems.taken then return true end
+    local game = _G.PlayerFrame
+    local home = type(game) == "table" and game:GetParent()
+    Totems.taken = type(_G[Totems.PLAYER]) == "table" and type(home) == "table" and home ~= UIParent
+        and not home:IsShown()
+    return Totems.taken
+end
+
+-- The unit frames may load after this, and a load in a fight hides the game's frame
+-- only when the fight ends, so it's looked at again until the timers are taken.
+Totems.TAKE_EVENTS = { "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "PLAYER_TOTEM_UPDATE" }
+function Totems.WaitForTimers()
+    if Totems.waiting then return end
+    Totems.waiting = true
+    local function take()
+        if Totems.taken or not Totems.Ours() then return end
+        Totems.Apply()
+        DUI.Movers.Recheck(Totems.TIMERS_KEY)
+    end
+    local look = DUI.Soon(function()
+        if not Totems.taken then DUI.AfterCombat(function() DUI.SafeCall(take) end, "totems:take") end
+    end)
+    for _, event in ipairs(Totems.TAKE_EVENTS) do DUI.RegisterEvent(event, look) end
+end
+
 -- The timers' toggle (setting totemTimers). Off, they wait in the same hidden frame
 -- the bag bar uses, so the game showing them shows nothing.
 function Totems.TimersOn()
+    if not Totems.Ours() then return false end
     local db = ns.Settings()
     return not (type(db) == "table" and db.totemTimers == false)
+end
+
+-- What the timers sit above: Daylight UI's player frame, or on retail the topmost
+-- class resource row on it (Holy Power, runes...), so they never cover one. A row
+-- keeps its place while it's hidden, so it counts then too.
+function Totems.Under(player)
+    local top, pieces = player, DUI.IS_RETAIL and player.pieces
+    if type(pieces) ~= "table" then return top end
+    local _, class = UnitClass("player")
+    for _, piece in ipairs(pieces) do
+        local row = piece.resourceRow
+        local cfg = type(row) == "table" and row.cfg
+        if type(cfg) == "table" and row.at == "player" and cfg.side ~= "below" and cfg.enabled == true
+            and DUI.ResourceKinds.Applies(row.kind, class) then top = row end
+    end
+    return top
 end
 
 -- The timers' spot: a saved spot from unlock mode, else above Daylight UI's player frame (only
@@ -390,7 +442,7 @@ local function placeTimers(tf, player)
         local r = tf:GetEffectiveScale() / UIParent:GetEffectiveScale()
         tf:SetPoint("CENTER", UIParent, "CENTER", saved[1] / r, saved[2] / r)
     elseif player then
-        tf:SetPoint("BOTTOMRIGHT", player, "TOPRIGHT", 0, Totems.GAP)
+        tf:SetPoint("BOTTOMRIGHT", Totems.Under(player), "TOPRIGHT", 0, Totems.GAP)
     end
 end
 
@@ -571,46 +623,60 @@ function Totems.SkinArrows()
 end
 
 function Totems.Apply()
-    local tf = TotemFrame
-    local player = _G[Totems.PLAYER]
-    if tf then
-        if not Totems.timersMoverRegistered then
-            Totems.timersMoverRegistered = true
-            DUI.Movers.Register(tf, Totems.TIMERS_KEY, "Totem Timers", nil, { proxy = true,
-                minW = 150, minH = 40, active = Totems.TimersOn,
-                onMoved = function()
-                    DUI.AfterCombat(function() placeTimers(tf, _G[Totems.PLAYER]) end, "totems:timers")
-                end })
-        end
-        -- The game's managed-frame system pulls the timers back under its (hidden)
-        -- player frame every time they show, so they vanished with each new totem.
-        -- This flag tells it to leave them alone (a plain field, not a hook). It's
-        -- still a Daylight UI value the game reads as a timer shows, and it's the only
-        -- one left; in a fight nothing else keeps them out of its hidden player frame.
-        tf.ignoreFramePositionManager = true
-        pin(tf, function() placeTimers(tf, _G[Totems.PLAYER]) end)
-        if not Totems.showHooked then
-            Totems.showHooked = true
-            tf:HookScript("OnShow", soon)
-        end
-        Totems.SkinTimers()
-        if not Totems.hooked then
-            Totems.hooked = true
-            -- The game creates timer buttons as totems go down, in the frame's
-            -- Update, which runs from its own OnEvent, the pet frame showing or
-            -- hiding, and the player frame's art swap (TotemFrame.lua, PetFrame.lua,
-            -- PlayerFrame.lua). Follow those, never with a hook on the frame's
-            -- methods.
-            local function again() Totems.SkinTimers() end
-            tf:HookScript("OnEvent", again)
-            local pet = _G.PetFrame
-            if type(pet) == "table" and pet.HookScript then
-                pet:HookScript("OnShow", again)
-                pet:HookScript("OnHide", again)
+    -- Timers stay on the game player frame until that frame is parked. The
+    -- classic totem bar still skins when it is there, the same as 0.3.5.
+    if Totems.Ours() then
+        local tf = TotemFrame
+        local player = _G[Totems.PLAYER]
+        if tf then
+            if not Totems.timersMoverRegistered then
+                Totems.timersMoverRegistered = true
+                DUI.Movers.Register(tf, Totems.TIMERS_KEY, "Totem Timers", nil, { proxy = true,
+                    minW = 150, minH = 40, active = Totems.TimersOn,
+                    onMoved = function()
+                        DUI.AfterCombat(function() placeTimers(tf, _G[Totems.PLAYER]) end, "totems:timers")
+                    end })
+                -- A resource row that moves, hides or grows takes the timers above it along.
+                if DUI.IS_RETAIL then
+                    DUI.On("SettingChanged", function(scope, path)
+                        if scope == "UnitFrames" and type(path) == "string" and string.find(path, "^resources%.") then soon() end
+                    end)
+                end
             end
-            if type(PlayerFrame_ToPlayerArt) == "function" then hooksecurefunc("PlayerFrame_ToPlayerArt", again) end
+            -- The game's managed-frame system pulls the timers back under its (hidden)
+            -- player frame every time they show, so they vanished with each new totem.
+            -- This flag tells it to leave them alone (a plain field, not a hook). It's
+            -- still a Daylight UI value the game reads as a timer shows, and it's the only
+            -- one left; in a fight nothing else keeps them out of its hidden player frame.
+            tf.ignoreFramePositionManager = true
+            pin(tf, function() placeTimers(tf, _G[Totems.PLAYER]) end)
+            if not Totems.showHooked then
+                Totems.showHooked = true
+                tf:HookScript("OnShow", soon)
+            end
+            Totems.SkinTimers()
+            if not Totems.hooked then
+                Totems.hooked = true
+                -- The game creates timer buttons as totems go down, in the frame's
+                -- Update, which runs from its own OnEvent, the pet frame showing or
+                -- hiding, and the player frame's art swap (TotemFrame.lua, PetFrame.lua,
+                -- PlayerFrame.lua). Follow those, never with a hook on the frame's
+                -- methods.
+                local function again() Totems.SkinTimers() end
+                tf:HookScript("OnEvent", again)
+                local pet = _G.PetFrame
+                if type(pet) == "table" and pet.HookScript then
+                    pet:HookScript("OnShow", again)
+                    pet:HookScript("OnHide", again)
+                end
+                if type(PlayerFrame_ToPlayerArt) == "function" then hooksecurefunc("PlayerFrame_ToPlayerArt", again) end
+            end
         end
+    else
+        Totems.WaitForTimers()
     end
+    -- Retail Midnight has no classic totem bar. Keep skinning it when the
+    -- frame is there, as this fork already did.
     DUI.SafeCall(ns.TotemSets.Skin)
     local mc = Totems.IsShaman() and MultiCastActionBarFrame
     if mc then

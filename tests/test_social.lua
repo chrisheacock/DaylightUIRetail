@@ -1227,7 +1227,8 @@ T.test("social: Add friend is a square button beside the search", function()
     local page = ns.Friends.page
     T.eq(page.add:GetWidth(), page.add:GetHeight(), "square")
     local p, rel = page.search:GetPoint(2)
-    T.eq(rel, page.add, "the search stops short of it")
+    -- Retail puts the friends filter between the search and Add friend.
+    T.eq(rel, page.filter or page.add, "the search stops short of it")
     T.truthy(page.add:IsShown())
     local q = ns.Friends.Pieces(page)
     local found
@@ -1891,13 +1892,15 @@ T.test("social: Battle.net blocked players are on the Ignore list, and can be un
     ns.Friends.folds.ignored = nil
     ns.Friends.Render()
     local list = rows(ns.Friends.page.stack, "ignored")
-    T.eq(#list, 3, "two ignored, one blocked")
-    local m = menuOf(function() list[3].spec.onMenu(list[3]) end)
+    -- Retail also lists "Ignore a player..." above the names.
+    local extra = DaylightUI.Client.Retail() and 1 or 0
+    T.eq(#list, 3 + extra, "two ignored, one blocked")
+    local m = menuOf(function() list[3 + extra].spec.onMenu(list[3 + extra]) end)
     m.pick("unignore")
     T.eq(SW.Calls("SetBlocked")[1][1], 71)
     T.eq(SW.Calls("SetBlocked")[1][2], false)
     frame(3)
-    T.eq(#rows(ns.Friends.page.stack, "ignored"), 2, "BN_BLOCK_LIST_UPDATED refreshed it")
+    T.eq(#rows(ns.Friends.page.stack, "ignored"), DaylightUI.Client.Retail() and 3 or 2, "BN_BLOCK_LIST_UPDATED refreshed it")
     ns.Friends.folds.ignored = true
     clean()
 end)
@@ -1910,7 +1913,7 @@ T.test("social: the Ignore list key opens Friends with the ignored players unfol
     T.truthy(DaylightUI.Win.IsOpen(ns.Window.frame))
     T.eq(ns.Window.frame.current, "friends")
     T.isnil(ns.Friends.folds.ignored, "unfolded")
-    T.eq(#rows(ns.Friends.page.stack, "ignored"), 2)
+    T.eq(#rows(ns.Friends.page.stack, "ignored"), DaylightUI.Client.Retail() and 3 or 2)
     ns.Friends.folds.ignored = true
     clean()
 end)

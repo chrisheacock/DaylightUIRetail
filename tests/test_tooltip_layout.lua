@@ -951,7 +951,7 @@ T.test("a list drag dropped outside any slot changes nothing; nor does a window 
     local b = spot(P, "Guild")
     local shown = drag(P, b, 1500, 40)
     T.falsy(shown, "far off the card: no line")
-    T.eq(DaylightUI:Get("Tooltip", "layout.player"), stub.tooltip.RichLayout.DefaultText("player"), "nothing moved")
+    T.eq(DaylightUI:Get("Tooltip", "layout.player"), stub.tooltip.DEFAULTS.layout.player, "nothing moved")
     T.eq(DaylightUI:Get("Tooltip", "pieces.player.guild"), true)
     -- Held, then the window closes: dropped unsaved.
     b = spot(P, "Guild")
@@ -967,7 +967,7 @@ T.test("a list drag dropped outside any slot changes nothing; nor does a window 
     stub.FinishFade(P.Frame())
     T.falsy(P.Frame():IsShown(), "the window closed")
     T.falsy(strip.Lifted():IsShown(), "the lifted box goes")
-    T.eq(DaylightUI:Get("Tooltip", "layout.player"), stub.tooltip.RichLayout.DefaultText("player"), "still nothing moved")
+    T.eq(DaylightUI:Get("Tooltip", "layout.player"), stub.tooltip.DEFAULTS.layout.player, "still nothing moved")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 

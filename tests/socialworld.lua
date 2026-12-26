@@ -58,6 +58,7 @@ local function hardware(what)
     return stub.HardwareOnly(what)
 end
 SW.AsGame = asGame
+SW.Hardware = hardware
 
 SW.TAB = { Friends = 1, FriendRequests = 2, QuickJoin = 3, RaidList = 4, RecruitAFriend = 5, RecentAllies = 6 }
 SW.ORDER = { 1, 6, 2, 4 }   -- the tabs this client has (tabOrder: Friends, RecentAllies, QuickJoin, FriendRequests, RAF, RaidList; QuickJoin and RAF off)
@@ -309,6 +310,10 @@ local function install()
     _G.ToggleFriendsFrame = function(tab) SW.Toggle(tab) end
     _G.ToggleRaidFrame = function() SW.Toggle(SW.TAB.RaidList) end
     _G.WOW_PROJECT_ID = _G.WOW_PROJECT_ID or 18
+    -- Retail's social window asks whether a story raid locked the raid list.
+    _G.DifficultyUtil = _G.DifficultyUtil or { InStoryRaid = function() return S().storyRaid == true end }
+    _G.GetCVarBool = _G.GetCVarBool or function(k) if k == "pendingInviteInfoShown" then return S().realIDSeen == true end end
+    _G.SetCVar = _G.SetCVar or function(k, v) if k == "pendingInviteInfoShown" then S().realIDSeen = true end end
 
     -- Battle.net
     _G.BNConnected = function() return S().connected ~= false end
