@@ -1,3 +1,24 @@
+# DaylightUI 0.3.6
+
+Folds upstream Daylight UI 3.2 into the Retail fork while Forever and Classic still never load it.
+
+## Retail only
+
+### New
+- Upstream: Spec icons on portraits, meters, nameplates and chat, a social window, a detailed Mythic+ timer, a battle res tracker, class missing-buff reminders, interrupt colors, a hearthstone travel menu, per-spec profiles and click-casts, talking heads, housing notice skins, and talking-head and keystone helpers from dayightt/DaylightUI
+- Retail: Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, First-Realm character keys, bank taint guards, and Forever-only paths gated off
+
+### Changed
+- Reminders: Retail class reminders sit beside the lists this fork already shipped
+
+## Both games
+
+### New
+- Upstream: Options Undo, profile backup and restore, a portrait icon page, combat logging by place, and plugin spec icons from dayightt/DaylightUI
+
+### Fixed
+- Upstream: Bag right-click on hearthstones, recipes, pets and other usable items stays on the secure overlay; evoker charged casts, summon timers, Assisted Highlight, reputation bar, minimap difficulty badge, rogue shaman and paladin reminders, Mythic+ +2/+3 marks, missing enchants, Hearthstone click after login, tooltip tags, nameplate target glow, ready check and pull timer in instances, Cooldown Manager short buffs, another paladin's aura, and tracking a quest with the world map open
+
 # DaylightUI 0.3.5
 
 Folds upstream Daylight UI 3.1 into the Retail fork while Forever and Classic still never load it.

@@ -216,7 +216,7 @@ T.test("the game's own class icons: its classicon atlas, Daylight UI's own when 
     end)
     local UF = ns.UF
     local _, order = UF.IconStyleChoices()
-    T.eq(order[2], "game", "in the menu with no icon pack installed")
+    T.eq(order[2], "daylightbare", "in the menu with no icon pack installed")
     local had = C_Texture and C_Texture.GetAtlasInfo
     _G.C_Texture = _G.C_Texture or {}
     C_Texture.GetAtlasInfo = function(name)

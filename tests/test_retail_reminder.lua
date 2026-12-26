@@ -1,5 +1,5 @@
--- Missing-buff reminders on this fork. Upstream 3.1's Retail reminder lists stay
--- out so the lists this fork already shipped are unchanged.
+-- Missing-buff reminders on this fork. Group-buff lists stay the ones this fork
+-- shipped. Retail class reminders from upstream 3.2 are added beside them.
 local stub = require("stub")
 local RW = require("retailworld")
 local World = require("reminderworld")
