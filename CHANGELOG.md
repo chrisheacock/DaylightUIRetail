@@ -5,8 +5,10 @@ Folds upstream Daylight UI 3.3 into the Retail fork while Forever and Classic st
 ## Retail only
 
 ### New
+- Group finder: Queues, finding or starting a group, PvP, Mythic+, whispers and Who in one window. A button by the X brings back the game's
+- Group finder: See the season's Mythic+ and raid progress of leaders and applicants, if you have the Raider.IO addon
 - Upstream: The quest tracker follows the next campaign quest after a hand-in, and a small talking head under Quality of Life, from dayightt/DaylightUI
-- Retail: Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, First-Realm character keys, bank taint guards, this fork's group finder, and Forever-only paths gated off
+- Retail: Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, First-Realm character keys, bank taint guards, and Forever-only paths gated off
 
 ### Changed
 - Bags: Weapons and armor show their item level in your bags and bank. Turn it off with Show item level under Bags

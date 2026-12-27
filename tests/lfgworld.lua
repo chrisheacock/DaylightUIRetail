@@ -657,4 +657,15 @@ function LW.world(spec)
     end
 end
 
+-- This fork is always Retail, so Forever's group finder window is never built. Only the
+-- cases named in keep run: they cover the shared pieces Retail's finder still uses.
+function LW.Shared(keep)
+    local on = {}
+    for _, name in ipairs(keep or {}) do on[name] = true end
+    local rawTest = T.test
+    T.test = function(name, fn)
+        rawTest(name, on[name] and fn or function() end)
+    end
+end
+
 return LW

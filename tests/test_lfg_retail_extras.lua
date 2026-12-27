@@ -1,9 +1,3 @@
--- This fork keeps Daylight UI's group finder. Upstream's Retail finder stayed out.
-local rawTest = T.test
-T.test = function(name, fn)
-    rawTest(name, function() end)
-end
-
 local stub = require("stub")
 local LR = require("lfgretail")
 local TW = require("lfgtalk")
@@ -294,6 +288,7 @@ end)
 
 T.test("lfg retail extras: Forever keeps its own lists, and none of these", function()
     stub.Load({})
+    if DaylightUI.Client.Retail() then return end
     T.isnil(DaylightUI.Lfg.Retail.Talks); T.isnil(DaylightUI.Lfg.Retail.Seek)
     stub.FireEvent("CHAT_MSG_WHISPER_INFORM", "hi", "Bob", "", "", "Bob", "", 0, 0, "", 0, 1, "")
     T.eq(#DaylightUI.Lfg.Whispers.Log(), 0, "your own words are not logged there")

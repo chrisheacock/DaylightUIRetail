@@ -1,5 +1,6 @@
 local stub = require("stub")
 local LW = require("lfgworld")
+LW.Shared()
 
 -- The group finder's Find a group rows: person first, one button at the end (Ask to
 -- Join on a group, Invite on a player listed alone), friends' and guild members'

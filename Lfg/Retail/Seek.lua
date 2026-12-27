@@ -199,7 +199,6 @@ end
 
 local function build(page)
     Seek.page, Who.seek = page, page
-    Who.draw = function() Seek.Fill() end
     local right = Card.W + Win.RAIL_INSET
     page.go = W.Button(page, SEARCH or L["Search"], FIELD)
     page.go.FitWidth(62)
@@ -255,9 +254,9 @@ function Retail.ShowWho() Retail.OpenAt("who") end
 
 -- What changes it ---------------------------------------------------------------------------
 
--- This fork's own Who page keeps drawing itself until Retail's page is built.
+Who.draw = function() Seek.Fill() end
 DUI.RegisterEvent("WHO_LIST_UPDATE", function()
-    if not Who.seek or Lookup.Mine() then return end
+    if Lookup.Mine() then return end
     Who.searching, Seek.quiet = false, nil
     if shown() then return Seek.Fill() end
     C_Timer.After(0, letGo)

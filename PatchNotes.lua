@@ -13,9 +13,11 @@ local _, DUI = ...
 DUI.PatchNotes = {
     { version = "Unreleased" },
     { version = "0.3.7", date = "2026-12-27", summary = "Folds upstream Daylight UI 3.3 into the Retail fork while Forever and Classic still never load it.", new = {
+        { "Group finder", "Queues, finding or starting a group, PvP, Mythic+, whispers and Who in one window. A button by the X brings back the game's", "retail" },
+        { "Group finder", "See the season's Mythic+ and raid progress of leaders and applicants, if you have the Raider.IO addon", "retail" },
         { "Upstream", "The quest tracker follows the next campaign quest after a hand-in, and a small talking head under Quality of Life, from dayightt/DaylightUI", "retail" },
         { "Upstream", "Hide buffs or debuffs that have no timer on each unit frame, from dayightt/DaylightUI", "both" },
-        { "Retail", "Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, First-Realm character keys, bank taint guards, this fork's group finder, and Forever-only paths gated off", "retail" },
+        { "Retail", "Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, First-Realm character keys, bank taint guards, and Forever-only paths gated off", "retail" },
     }, changed = {
         { "Bags", "Weapons and armor show their item level in your bags and bank. Turn it off with Show item level under Bags", "retail" },
         { "Tooltips", "A player's class and spec are in their class color on Simple and Very simple tooltips too", "both" },

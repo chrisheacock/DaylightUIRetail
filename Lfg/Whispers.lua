@@ -115,13 +115,15 @@ function Whispers.Clear()
     Whispers.Render()
 end
 
--- Only whispers to the player: not their own (WHISPER_INFORM), not Battle.net's.
+-- Whispers to the player, not Battle.net's. Retail's page shows whole talks, so there the
+-- player's own answers are kept too.
 local function onWhisper(event, ...)
     local text, name = ...
     local lineID, guid = select(11, ...)
     Whispers.Add(text, name, guid, lineID, event == "CHAT_MSG_WHISPER_INFORM" or nil)
 end
 DUI.RegisterEvent("CHAT_MSG_WHISPER", onWhisper)
+if DUI.IS_RETAIL then DUI.RegisterEvent("CHAT_MSG_WHISPER_INFORM", onWhisper) end
 
 -- The setting lowered: trimmed at once, in a fight too (only Daylight UI's own rows change).
 local function onSetting(scope, path)

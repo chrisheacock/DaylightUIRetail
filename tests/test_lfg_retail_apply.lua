@@ -1,9 +1,3 @@
--- This fork keeps Daylight UI's group finder. Upstream's Retail finder stayed out.
-local rawTest = T.test
-T.test = function(name, fn)
-    rawTest(name, function() end)
-end
-
 local stub = require("stub")
 local LR = require("lfgretail")
 local FW = require("lfgfind")

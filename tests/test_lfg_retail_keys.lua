@@ -1,9 +1,3 @@
--- This fork keeps Daylight UI's group finder. Upstream's Retail finder stayed out.
-local rawTest = T.test
-T.test = function(name, fn)
-    rawTest(name, function() end)
-end
-
 local stub = require("stub")
 local LR = require("lfgretail")
 local KW = require("lfgkeys")
@@ -265,5 +259,6 @@ end)
 
 T.test("lfg retail keys: nothing of it on Forever", function()
     local DUI = stub.Load({})
+    if DaylightUI.Client.Retail() then return end
     T.eq(DUI.Lfg.Retail and DUI.Lfg.Retail.Keys, nil)
 end)

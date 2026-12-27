@@ -302,60 +302,38 @@ T.test("pseudo sweep: the profession window", function()
     T.eq(table.concat(bad, "\n"), "")
 end)
 
--- The group finder window (Lfg/): Find a group with a group opened, List
--- yourself, Who. Activity, category, people, guild, zone, race and class
--- names and the notes come from the game.
+-- Retail's group finder window (Lfg/Retail/): each page of its rail.
 T.test("pseudo sweep: the group finder window", function()
-    local LW = require("lfgworld")
-    local DUI = stub.Load{ locale = pseudo, before = LW.world({}) }
-    local G = DUI.Lfg.Window
+    local LR = require("lfgretail")
+    local DUI = stub.Load{ game = "retail", locale = pseudo, before = LR.world() }
+    LR.Settle(3)
+    local G = DUI.Lfg.Retail
+    -- The fake game's own words: its names, descriptions and global strings.
     local added = {}
-    local function allow(w)
-        if type(w) ~= "string" or w == "" then return end
-        for _, v in ipairs({ w, w:upper() }) do
-            if not ALLOW[v] then ALLOW[v] = "the game's text"; added[#added + 1] = v end
+    for _, file in ipairs({ "lfgretail", "lfgqueue", "lfgpvp", "lfgplunder", "lfgkeys", "lfgtalk" }) do
+        local h = assert(io.open("tests/" .. file .. ".lua", "r"))
+        local src = h:read("*a")
+        h:close()
+        for w in src:gmatch('"([^"\n]+)"') do
+            for _, v in ipairs({ w, w:upper() }) do
+                if not ALLOW[v] then ALLOW[v] = "the game's text"; added[#added + 1] = v end
+            end
         end
     end
-    for _, a in pairs(LW.ACTIVITIES) do allow(a.fullName) end
-    for _, c in pairs(LW.CATEGORIES) do allow(c.name) end
-    for _, g in pairs(LW.GROUPS) do allow(g[1]) end
-    for _, r in ipairs(LW.Sample()) do
-        allow(r.comment)
-        for _, m in ipairs(r.members) do allow(m.name); allow(m.areaName) end
-    end
-    for _, w in ipairs(LW.WHO) do
-        for _, k in ipairs({ "fullName", "fullGuildName", "raceStr", "classStr", "area" }) do allow(w[k]) end
-    end
-    for i = 1, 4 do allow(_G["GROUP_FINDER_GENERAL_PLAYSTYLE" .. i]) end   -- the game's playstyle words
-    -- The note box's hint is the game's own words, set as its page sets them.
-    for _, k in ipairs({ "DESCRIPTION_OF_YOUR_GROUP", "DESCRIPTION_OF_YOUR_GROUP_MANDATORY", "LFG_AUTHENTICATOR_DESCRIPTION_BOX" }) do allow(_G[k]) end
-    -- A member's level and class (the game's class word).
-    for _, r in ipairs(LW.Sample()) do
-        for _, m in ipairs(r.members) do
-            local what = m.level .. " " .. DUI.Lfg.Rows.ClassWord(m.classFilename)
-            allow(what)
-            if m.areaName then allow(what .. "  ·  " .. m.areaName) end
-        end
-    end
-    -- The card's header: the leader's class word, with how long ago it was listed.
-    for _, r in ipairs(LW.Sample()) do
-        local lead = r.members[1]
-        if lead then allow(DUI.Lfg.Rows.ClassWord(lead.classFilename)) end
+    for _, w in ipairs({ "Player vs. Player (Midnight Season 2)", "Mythic+ Dungeons (Midnight Season 1)", "Mistweaver rank #312",
+        "Isle of Dorn", "Ravencrest" }) do
+        if not ALLOW[w] then ALLOW[w] = "the game's text"; added[#added + 1] = w end
     end
     local bad = {}
-    LW.Toggle(1)
-    stub.RunTimers()
-    DUI.Win.Followers.Tick()
+    LR.Key("finder")
     T.truthy(DUI.Win.IsOpen(G.frame), "the group finder opened")
-    stub.Key(G.ShowTab, "find", true)
-    stub.RunTimers()
-    DUI.Lfg.Browse.Toggle(17)
-    walk(G.frame, "group finder, find", bad)
-    stub.Key(G.ShowTab, "list", true)
-    walk(G.frame, "group finder, list", bad)
-    stub.Key(G.ShowTab, "who", true)
-    stub.RunTimers()
-    walk(G.frame, "group finder, who", bad)
+    local ids = {}
+    for _, e in ipairs(G.rail.list) do if e.id then ids[#ids + 1] = e.id end end
+    for _, id in ipairs(ids) do
+        stub.Key(G.ShowPage, id, true)
+        LR.Settle(5)
+        walk(G.frame, "group finder, " .. id, bad)
+    end
     for _, w in ipairs(added) do ALLOW[w] = nil end
     T.eq(table.concat(bad, "\n"), "")
 end)

@@ -1,5 +1,13 @@
 local stub = require("stub")
 local LW = require("lfgworld")
+LW.Shared({
+    "lfg: Location shows the zone in the row and its tooltip says how long ago",
+    "lfg: one lookup at a time: every Location is off while one is out",
+    "lfg: a name /who doesn't find reads Not found",
+    "lfg: no Location while the game switches the Who list off",
+    "lfg: no Location for a hidden name",
+    "lfg: a lookup asks only from the click",
+})
 
 -- Location in the group finder: a quiet /who for one player (Lfg/Lookup.lua). The
 -- game's Who list opens its window on every answer, so the lookup's answer must
@@ -101,7 +109,7 @@ T.test("lfg: Location shows the zone in the row and its tooltip says how long ag
     T.eq(zone, "Westfall")
     T.eq(at, now(), "when it was asked")
     T.falsy(L.Busy(), "free to ask again")
-    T.eq(L.State("Mira-Dawnsong"), "found", "the link form is the same player")
+    T.isnil(L.State("Mira-Dawnsong"), "on Retail what follows the dash is a realm")
     T.eq(L.State("  Mira   Dawnsong "), "found", "so is a name with stray spaces")
     T.truthy(#fired >= 2, "LfgLookup fired as it went out and as it came back")
     T.eq(fired[1], fired[#fired], "with the player's key")
@@ -111,12 +119,10 @@ T.test("lfg: Location shows the zone in the row and its tooltip says how long ag
     stub.Advance(150)
     _, ago = L.Tip("Mira Dawnsong")
     T.eq(bare(ago), "Looked up 3 min ago. Click to look again.")
-    -- A name the server sends with a realm on the end is still theirs.
+    -- A name the server sends with another realm on the end is someone else on Retail.
     T.eq(ask(ns, "Tuk Ironhide"), true)
     frame(2)
-    state, zone = L.State("Tuk Ironhide")
-    T.eq(state, "found")
-    T.eq(zone, "Loch Modan")
+    T.eq(L.State("Tuk Ironhide"), "notfound")
     T.isnil(blocked(), tostring(blocked()))
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)

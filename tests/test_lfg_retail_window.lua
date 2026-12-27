@@ -1,12 +1,6 @@
 local stub = require("stub")
 local LR = require("lfgretail")
 
--- This fork keeps Daylight UI's group finder. Upstream's Retail finder stayed out.
-local rawTest = T.test
-T.test = function(name, fn)
-    rawTest(name, function() end)
-end
-
 -- Retail's group finder window: its rail and every way of opening it.
 
 local function load(spec)
@@ -295,11 +289,7 @@ end)
 
 T.test("lfg forever: none of retail's window starts", function()
     local DUI = stub.Load({ before = require("lfgworld").world() })
-    if DaylightUI.Client.Retail() then
-        T.truthy(DUI.Lfg.Retail.Start)
-        clean()
-        return
-    end
+    if DaylightUI.Client.Retail() then return end
     T.isnil(next(DUI.Lfg.Retail), "the files stop at their top")
     T.eq(DUI:Get("GroupFinder", "enabled"), true)
     clean()

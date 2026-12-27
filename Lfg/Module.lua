@@ -15,17 +15,20 @@ DUI:RegisterModule("GroupFinder", {
     options = ns.OPTIONS,
     OnEnable = function(mod)
         ns.module = mod
-        -- This fork keeps Daylight UI's group finder. Upstream's Retail finder
-        -- (Retail/) stays loaded but unstarted.
+        -- Retail has a window of its own (Retail/). Watching the role above all stays
+        -- off there, since it can set the player's group role.
+        if DUI.IS_RETAIL then return ns.Retail.Start() end
         ns.Window.SwapInit()
         ns.Listing.WatchRole()
         if ns.Window.Ours() then ns.Window.Build(mod) end
     end,
     OnSettingChanged = function()
+        if DUI.IS_RETAIL then return ns.Retail.Start() end
         if ns.Window.swap then ns.Window.swap.Apply() end
         ns.Window.Apply()
     end,
     OnStyleChanged = function()
+        if DUI.IS_RETAIL then return ns.Retail.Apply() end
         if ns.Window then ns.Window.Apply() end
     end,
 })

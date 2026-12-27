@@ -10,6 +10,11 @@ local function load(spec)
     stub.Load({ before = function()
         world()
         stub.units.player = { name = "Me", class = spec.class or "SHAMAN", isPlayer = true }
+        -- Retail reads the roles from the dungeon queue's.
+        _G.GetLFGRoles = function()
+            local r = C_LFGListRoles.GetRoles()
+            return false, r.tank, r.healer, r.dps
+        end
     end })
     return stub.lfg
 end
@@ -42,6 +47,12 @@ local function talents(ns, points, names)
         for i, p in ipairs(points) do trees[i] = { name = names[i], spent = p, index = i } end
         return { trees = trees }
     end
+    -- Retail reads the specialization instead.
+    local best, at = 0, nil
+    for i, n in ipairs(points) do if n > best then best, at = n, i end end
+    _G.C_SpecializationInfo = _G.C_SpecializationInfo or {}
+    C_SpecializationInfo.GetSpecialization = function() return at end
+    C_SpecializationInfo.GetSpecializationInfo = function(i) return i, names[i] end
     stub.Advance(2)   -- past the short memory a redrawing tooltip leans on
 end
 
@@ -222,16 +233,19 @@ T.test("lfg: every token fills from the player and the listing", function()
     ns.Data.Forget()
     ns.Data.activities[798] = nil
     local ok = pcall(function()
-        T.eq(ns.Say.Fill("%dungeon% / %dungeon_en%", r), "Flammenschlund / Ragefire Chasm")
+        -- The English names are Forever's activities, so Retail keeps the game's words.
+        T.eq(ns.Say.Fill("%dungeon% / %dungeon_en%", r), "Flammenschlund / Flammenschlund")
     end)
     LW.ACTIVITIES[798].shortName = ""
+    ns.Data.Forget()
+    ns.Data.activities[798] = nil
     T.truthy(ok, "the dungeon in the game's words and in English")
 
     -- Tree words: the game's own on an English client, the English word elsewhere.
     local locale = _G.GetLocale
     _G.GetLocale = function() return "deDE" end
     talents(ns, { 0, 2, 30 }, { "Elementar", "Verstärkung", "Wiederherstellung" })
-    T.eq(ns.Say.Fill("%talents%", r), "restoration")
+    T.eq(ns.Say.Fill("%talents%", r), "wiederherstellung", "Retail's spec in the game's words")
     _G.GetLocale = function() return "enUS" end
     talents(ns, { 0, 2, 30 })
     T.eq(ns.Say.Fill("%talents%", r), "restoration")
@@ -276,6 +290,10 @@ end)
 
 T.test("lfg: every dungeon the game offers has an English name", function()
     local ns = load()
+    if DaylightUI.Client.Retail() then
+        T.isnil(ns.Names.English(798), "Forever's activity ids aren't Retail's")
+        return
+    end
     local seen = 0
     for _, cat in ipairs(C_LFGList.GetAvailableCategories()) do
         if cat == 2 or cat == 114 then

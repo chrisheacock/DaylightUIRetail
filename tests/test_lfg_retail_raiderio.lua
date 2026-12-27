@@ -1,9 +1,3 @@
--- This fork keeps Daylight UI's group finder. Upstream's Retail finder stayed out.
-local rawTest = T.test
-T.test = function(name, fn)
-    rawTest(name, function() end)
-end
-
 local stub = require("stub")
 local LR = require("lfgretail")
 local FW = require("lfgfind")
@@ -213,5 +207,6 @@ end)
 
 T.test("raider.io: Forever never loads any of it", function()
     local DUI = stub.Load({ before = function() FW.Rio(FW.RIO) end })
+    if DaylightUI.Client.Retail() then return end
     T.falsy(DUI.Lfg.Retail.RaiderIO)
 end)
