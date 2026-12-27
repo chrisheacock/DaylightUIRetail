@@ -207,22 +207,20 @@ T.test("a party button made out of combat is dressed with the bindings", functio
 end)
 
 T.test("each talent set has its own bindings", function()
-    local sets = 2
+    local RW = require("retailworld")
     local _, ns, CC = login({ before = function()
-        _G.GetNumSpecGroups = function() return sets end
-        _G.C_SpecializationInfo = { GetActiveSpecGroup = function() return stub.activeSpec end }
-        stub.activeSpec = 1
+        RW.Player({ class = "PRIEST", spec = 1 })
     end })
     CC.Bind("shift", "LeftButton", 139, "Renew")
     stub.RunTimers()
-    stub.activeSpec = 2
-    stub.FireEvent("ACTIVE_TALENT_GROUP_CHANGED", 2, 1)
+    RW.SetSpec(2)
+    stub.FireEvent("ACTIVE_PLAYER_SPECIALIZATION_CHANGED", "player")
     stub.RunTimers()
     T.eq(#CC.List(), 0)
-    T.eq(clickOn(ns.frames.player, "LeftButton", "shift"), "target", "set 2 has nothing bound")
+    T.eq(clickOn(ns.frames.player, "LeftButton", "shift"), "target", "the other spec has nothing bound")
     CC.Bind("shift", "LeftButton", 774, "Rejuvenation")
-    stub.activeSpec = 1
-    stub.FireEvent("ACTIVE_TALENT_GROUP_CHANGED", 1, 2)
+    RW.SetSpec(1)
+    stub.FireEvent("ACTIVE_PLAYER_SPECIALIZATION_CHANGED", "player")
     stub.RunTimers()
     T.eq(select(2, clickOn(ns.frames.player, "LeftButton", "shift")), "Renew")
 end)

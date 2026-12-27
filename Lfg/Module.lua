@@ -10,11 +10,13 @@ DUI:RegisterModule("GroupFinder", {
     order = 129,
     section = "QoL", pageOrder = 133, windowCard = true,   -- a card on Extras > Windows
     ns = ns,
-    parts = { "Data", "Lookup", "Names", "Say", "Order", "Filters", "Rows", "Panel", "Browse", "Listing", "Who", "Whispers", "Window" },
+    parts = { "Data", "Lookup", "Names", "Say", "Order", "Filters", "Rows", "Panel", "Browse", "Listing", "Who", "Whispers", "Window", "Retail" },
     defaults = ns.DEFAULTS,
     options = ns.OPTIONS,
     OnEnable = function(mod)
         ns.module = mod
+        -- This fork already ships Daylight UI's group finder. Upstream's Retail
+        -- finder is still being made and would replace that window.
         ns.Window.SwapInit()
         ns.Listing.WatchRole()
         if ns.Window.Ours() then ns.Window.Build(mod) end

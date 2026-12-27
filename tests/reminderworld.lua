@@ -51,8 +51,9 @@ function RW.Names(BL)
     end
     for _, list in pairs(D.CLASS_BUFFS) do
         for _, buff in ipairs(list) do
-            for i, line in ipairs(buff.lines) do name(line, RW.CLASS_NAMES[buff.key][i] or buff.key) end
-            for i, line in ipairs(buff.also or {}) do name(line, "Greater " .. RW.CLASS_NAMES[buff.key][i]) end
+            local names = RW.CLASS_NAMES[buff.key]
+            for i, line in ipairs(buff.lines) do name(line, names and names[i] or buff.key) end
+            for i, line in ipairs(buff.also or {}) do name(line, "Greater " .. ((names and names[i]) or buff.key)) end
         end
     end
     for i, line in ipairs(D.MAGE_ARMORS) do name(line, RW.ARMOR_NAMES[i]) end

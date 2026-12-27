@@ -37,9 +37,18 @@ T.test("buffs reminder self: class buffs: each class's list with his on defaults
         for _, b in ipairs(list) do keys[#keys + 1] = class .. ":" .. b.key .. "=" .. tostring(b.on == true) end
     end
     table.sort(keys)
-    T.deq(keys, { "DRUID:thorns=false", "HUNTER:aspect=true", "HUNTER:trueshot=true", "PALADIN:blessing=true",
-                  "PALADIN:paladinaura=true", "PALADIN:rfury=false", "PRIEST:innerfire=true", "PRIEST:shadowform=false",
-                  "SHAMAN:shield=true", "WARLOCK:demonarmor=true" })
+    T.deq(keys, { "DRUID:moonkin=false", "DRUID:symbiotic=true", "DRUID:thorns=false",
+                  "EVOKER:scales=true", "EVOKER:sourcemagic=true", "EVOKER:timelessness=true", "EVOKER:weyrnstone=true",
+                  "HUNTER:aspect=true", "HUNTER:trueshot=true",
+                  "PALADIN:beacon=true", "PALADIN:beaconfaith=true", "PALADIN:blessing=true",
+                  "PALADIN:paladinaura=true", "PALADIN:rfury=false", "PALADIN:rite=true",
+                  "PRIEST:innerfire=true", "PRIEST:shadowform=false",
+                  "ROGUE:lethal=true", "ROGUE:nonlethal=true",
+                  "SHAMAN:earthally=false", "SHAMAN:earthliving=true", "SHAMAN:earthshield=true",
+                  "SHAMAN:flametongue=true", "SHAMAN:shield=true", "SHAMAN:thunderstrike=true",
+                  "SHAMAN:tidecaller=true", "SHAMAN:windfury=true",
+                  "WARLOCK:demon=true", "WARLOCK:demonarmor=true", "WARLOCK:sacrifice=true", "WARLOCK:soulstone=false",
+                  "WARRIOR:stance=true" })
 end)
 
 T.test("buffs reminder self: a click casts the highest rank you know; the label is his short name", function()
@@ -190,6 +199,17 @@ T.test("buffs reminder self: target tracking: a hostile beast target, Track Beas
     stub.units.target.creatureTypeID = 1
     stub.units.target.attackable = false
     T.isnil(entry(BL.Reminder.Collect(), "huntertracking"), "a friend: none")
+    stub.LeaveCombat()
+end)
+
+T.test("buffs reminder self: target tracking: the icon stays in sight for the whole fight", function()
+    local BL = hunterWorld({ 1494 })
+    stub.EnterCombat(); stub.RunTimers(); RW.Settle()
+    BL.Reminder.Refresh(); RW.Settle()
+    local t
+    for _, x in ipairs(BL.ReminderRow.active) do if x.key == "huntertracking" then t = x end end
+    T.truthy(t and t:IsShown(), "drawn")
+    T.truthy(t:GetAlpha() > 0.4, "alpha " .. tostring(t:GetAlpha()))
     stub.LeaveCombat()
 end)
 

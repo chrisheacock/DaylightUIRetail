@@ -30,7 +30,11 @@ local function fakeEncoding()
 end
 
 local function login()
-    local DUI = stub.Load({ module = true, before = fakeEncoding })
+    local DUI = stub.Load({ module = true, before = function()
+        fakeEncoding()
+        local RW = require("retailworld")
+        RW.Player({ class = "WARRIOR", spec = RW.spec or stub.activeSpec or 1 })
+    end })
     stub.RunTimers()
     return DUI
 end
@@ -133,9 +137,9 @@ end)
 
 
 -- Dual spec as the game has it: how many talent sets, and the one in use.
+-- On this Retail copy the same helper picks a warrior spec (Arms or Fury).
 local function talents(sets, active)
     _G.GetNumSpecGroups = function() return sets end
-    _G.C_SpecializationInfo = { GetActiveSpecGroup = function() return stub.activeSpec end }
     stub.activeSpec = active
 end
 
@@ -145,6 +149,8 @@ local function reload()
     local saved = DaylightUIDB
     local DUI = stub.Load({ module = true, before = function()
         fakeEncoding()
+        local RW = require("retailworld")
+        RW.Player({ class = "WARRIOR", spec = RW.spec or stub.activeSpec or 1 })
         DaylightUIDB = saved
     end })
     stub.RunTimers()
@@ -469,17 +475,18 @@ T.test("profiles: with dual spec each talent set has its own, and swapping asks 
     local P = DUI.Profiles
     P.AddPreset("DPS/Tank")
     P.Create("Healer")
-    P.Choose(1, "DPS/Tank")
-    P.Choose(2, "Healer")
+    P.Choose(71, "DPS/Tank")
+    P.Choose(72, "Healer")
     stub.Dismiss()
-    stub.activeSpec = 2
-    stub.FireEvent("ACTIVE_TALENT_GROUP_CHANGED", 2, 1)
+    require("retailworld").SetSpec(2)
+    stub.FireEvent("ACTIVE_PLAYER_SPECIALIZATION_CHANGED", "player")
     T.eq(stub.Asked(), "profile", "these talents' profile offered"); T.truthy(string.find(stub.AskText(), "Healer", 1, true))
-    T.truthy(string.find(stub.AskText(), "talents", 1, true))
+    T.truthy(string.find(stub.AskText(), "spec", 1, true))
     -- "Later": the next login picks it by the talents anyway.
     DUI = reload()
     T.eq(DUI.DB.ActiveName(), "Healer")
     stub.activeSpec = 1
+    require("retailworld").spec = 1
     DUI = reload()
     T.eq(DUI.DB.ActiveName(), "DPS/Tank")
 end)
@@ -937,9 +944,9 @@ T.test("profiles: if the talents weren't known at login, entering the world asks
     talents(2, nil)             -- not known yet at login: the last one stands in
     local DUI = login()
     DUI.Profiles.Create("Healer")
-    DUI.Profiles.Choose(2, "Healer")
+    DUI.Profiles.Choose(72, "Healer")
     stub.Dismiss()
-    stub.activeSpec = 2
+    require("retailworld").SetSpec(2)
     stub.FireEvent("PLAYER_ENTERING_WORLD")
     T.eq(stub.Asked(), "profile"); T.truthy(string.find(stub.AskText(), "Healer", 1, true))
     stub.Dismiss()
@@ -1617,16 +1624,15 @@ T.test("profiles: talent sets with their own profile keep it while the game coun
     P.AddPreset("DPS/Tank")
     P.Create("COGWHEEL")
     DUI.DB.Character().profile = "DPS/Tank"
-    P.Choose(1, "COGWHEEL")
-    P.Choose(2, "COGWHEEL")
+    P.Choose(71, "COGWHEEL")
+    P.Choose(72, "COGWHEEL")
     stub.Dismiss()
     DUI = reload()
     T.eq(DUI.DB.ActiveName(), "COGWHEEL")
-    -- The next login, the game says one talent set until it has loaded them.
-    _G.GetNumSpecGroups = function() return 1 end
+    -- The next login, the spec is not known until the game says so.
+    require("retailworld").SetSpec(1)
     DUI = reload()
-    T.eq(DUI.DB.ActiveName(), "COGWHEEL", "the talent sets' profile, not the character's old one")
-    _G.GetNumSpecGroups = function() return 2 end
-    stub.FireEvent("ACTIVE_TALENT_GROUP_CHANGED", 1, 1)
+    T.eq(DUI.DB.ActiveName(), "COGWHEEL", "the spec's profile, not the character's old one")
+    stub.FireEvent("ACTIVE_PLAYER_SPECIALIZATION_CHANGED", "player")
     T.isnil(stub.Asked(), "nothing to ask: it's already in use")
 end)

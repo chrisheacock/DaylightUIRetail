@@ -12,6 +12,15 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased" },
+    { version = "0.3.6", date = "2026-12-26", summary = "Folds upstream Daylight UI 3.2 into the Retail fork while Forever and Classic still never load it.", new = {
+        { "Upstream", "Spec icons on portraits, meters, nameplates and chat, a social window, a detailed Mythic+ timer, a battle res tracker, class missing-buff reminders, interrupt colors, a hearthstone travel menu, per-spec profiles and click-casts, talking heads, housing notice skins, and talking-head and keystone helpers from dayightt/DaylightUI", "retail" },
+        { "Upstream", "Options Undo, profile backup and restore, a portrait icon page, combat logging by place, and plugin spec icons from dayightt/DaylightUI", "both" },
+        { "Retail", "Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, First-Realm character keys, bank taint guards, and Forever-only paths gated off", "retail" },
+    }, changed = {
+        { "Reminders", "Retail class reminders sit beside the lists this fork already shipped", "retail" },
+    }, fixed = {
+        { "Upstream", "Bag right-click on hearthstones, recipes, pets and other usable items stays on the secure overlay; evoker charged casts, summon timers, Assisted Highlight, reputation bar, minimap difficulty badge, rogue shaman and paladin reminders, Mythic+ +2/+3 marks, missing enchants, Hearthstone click after login, tooltip tags, nameplate target glow, ready check and pull timer in instances, Cooldown Manager short buffs, another paladin's aura, and tracking a quest with the world map open", "both" },
+    } },
     { version = "0.3.5", date = "2026-12-25", summary = "Folds upstream Daylight UI 3.1 into the Retail fork while Forever and Classic still never load it.", new = {
         { "Upstream", "Class resources and a skyriding charges bar, boss frames, arena frames with trinkets and diminishing returns, Mythic+ and dungeon tracker rows, proc alerts for death knight, monk, demon hunter and evoker, inspect PvP ratings and guild card, vendor limited-stock glow, Always on a fading action bar, and the rest of 3.1 QOL from dayightt/DaylightUI", "retail" },
         { "Controller", "Bars height and Bars sideways move Daylight UI's controller bars together, Select empties a button while binding, and a panel sits behind the spell and pet wheels and the loot roll list", "both" },

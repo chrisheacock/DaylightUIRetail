@@ -96,7 +96,7 @@ Plugins need no permission, aren't held up by review, and keep working across up
 
 - One fix or feature per PR, with the smallest diff that does it.
 - Before and after screenshots for anything visible.
-- Run the tests (`luajit tests/run.lua --par`) and say what you checked in game.
+- Run the tests (`luajit tests/run.lua --par`) and say what you checked in game, and in which game. Having only one of the two is fine.
 - Fill in the PR checklist honestly. "Not applicable" is a fine answer.
 - Leave `CHANGELOG.md` and `PatchNotes.lua` alone. Release notes are written at release time.
 

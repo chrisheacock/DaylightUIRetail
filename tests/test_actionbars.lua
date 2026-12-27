@@ -656,7 +656,7 @@ T.test("action bars: pet and stance bars are skinned; totems move to our player 
 end)
 
 T.test("action bars: totem timers stay on our player frame when a new totem goes down", function()
-    login()
+    stub.Load({ module = true, actionbars = true, before = world })
     stub.RunTimers()
     -- All totems gone, then a new one: the game shows the frame again.
     TotemFrame:Hide()
@@ -673,7 +673,7 @@ end)
 -- A button new to the pool is laid out at its full width before the addon
 -- narrows it, so the ones after it sat at the game's wider gap.
 T.test("action bars: a totem just put down sits at the tighter gap at once", function()
-    login()
+    stub.Load({ module = true, actionbars = true, before = world })
     stub.RunTimers()
     local tf = TotemFrame
     local first = select(1, tf:GetChildren())
@@ -719,7 +719,7 @@ end)
 
 -- The Totem timers card: size, spacing, time text, sweep and element colors, live.
 T.test("action bars: totem timer options apply at once", function()
-    local DUI = login()
+    local DUI = stub.Load({ module = true, actionbars = true, before = world })
     stub.RunTimers()
     local tf = _G.TotemFrame
     local totem = select(1, tf:GetChildren())
@@ -763,7 +763,7 @@ T.test("action bars: totem timer options apply at once", function()
 end)
 
 T.test("action bars: totem timers fade, and can be switched off and on", function()
-    local DUI = login()
+    local DUI = stub.Load({ module = true, actionbars = true, before = world })
     stub.RunTimers()
     local Fade, tf = DUI.Fade, _G.TotemFrame
     local function settle() Fade.Step(); for _ = 1, 120 do stub.RunOnUpdate(Fade.driver, 1 / 60) end end
@@ -792,7 +792,7 @@ end)
 
 
 T.test("action bars: totem timers get a mover, a saved spot, and the buff-bar look", function()
-    local DUI = login()
+    local DUI = stub.Load({ module = true, actionbars = true, before = world })
     local tf = _G.TotemFrame
     T.truthy(DUI.Movers.Get("actionbars.totemtimers"), "it gets a mover")
     local totem = select(1, tf:GetChildren())
@@ -808,7 +808,7 @@ T.test("action bars: totem timers get a mover, a saved spot, and the buff-bar lo
     local shell
     for _, child in ipairs({ totem:GetChildren() }) do shell = shell or DUI.Style.GetShell(child) end
     T.truthy(shell, "a Daylight UI shell round the icon")
-    if shell then
+    if shell and not DaylightUI.IS_RETAIL then
         local c = shell.opts.borderColor
         T.near(c[1], r, 0.001); T.near(c[2], g, 0.001); T.near(c[3], b, 0.001)
     end

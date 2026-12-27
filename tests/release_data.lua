@@ -1800,6 +1800,10 @@ return {
     ["threatPct@right|threatPct"] = "RIGHT bar RIGHT -15.8 0.711111",
   },
   ["saved"] = {
+    ["autoLanguage"] = {
+      ["zhTW"] = true,
+    },
+    ["barFxAsked"] = true,
     ["characters"] = {
       ["Me-"] = {
         ["buffReminder"] = {
@@ -1874,7 +1878,7 @@ return {
         ["meters1"] = true,
         ["modules"] = {
           ["ActionBars"] = {
-            ["barsUpgrade"] = 4,
+            ["barsUpgrade"] = 5,
             ["cdmBarFx"] = {
               ["style"] = "flow",
             },
@@ -2943,6 +2947,8 @@ return {
     ["ActionBars.microRestAlpha"] = 1,
     ["ActionBars.padBars.enabled"] = true,
     ["ActionBars.padBars.flash"] = true,
+    ["ActionBars.padBars.groupX"] = 0,
+    ["ActionBars.padBars.groupY"] = 0,
     ["ActionBars.padBars.ripple"] = true,
     ["ActionBars.padBars.sets.bottom.empty"] = true,
     ["ActionBars.padBars.sets.bottom.glyphCorner"] = "BOTTOMRIGHT",

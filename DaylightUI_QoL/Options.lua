@@ -9,6 +9,17 @@ ns.CAMERA_SLIDER = setmetatable({ type = "slider", key = "cameraZoom", label = "
     desc = "How far the camera can zoom out. 100% is the game's normal limit; the far right end is as far as this client allows. At 100% the game's own setting is left alone." },
     { __index = function(_, k) if k == "max" then return ns.Camera.SliderTop() end end })
 
+local function onRetail() return DaylightUI.IS_RETAIL end
+local function onForever() return not DaylightUI.IS_RETAIL end
+local function logOff(get) return get("combatLog") ~= true end
+-- Rows of a part made for WoW: Forever alone, left off the options on retail.
+local function foreverOnly(items)
+    if DaylightUI.IS_RETAIL then
+        for _, item in ipairs(items) do item.hidden = function() return true end end
+    end
+    return items
+end
+
 -- Battleground timer rows do nothing while the whole feature is off.
 local function bgOff(get) return get("bgTimers") ~= true end
 local bgLook = DaylightUI.Options.LookRows("bgFrame", bgOff, "2.8")
@@ -127,6 +138,9 @@ ns.OPTIONS = { pages = {
               desc = "When auto loot is on, everything is picked up at once instead of one item at a time." },
             { type = "toggle", key = "lootSparkles", label = "Show quest item sparkles",
               desc = "Lootable quest objects sparkle, and so do quest givers (the game has no setting for one alone). Your outline mode and Self Highlight are left as you set them. Turning this off may leave the sparkle until you restart the game." },
+            { type = "toggle", key = "autoKeystone", hidden = onForever, since = "0.3.6", label = "Insert your keystone automatically",
+              search = "mythic key font of power slot",
+              desc = "Opening the font of power puts your keystone in, if it's the key for this dungeon. You still press the button to start. Never during a fight." },
         } },
         { switch = "cursorRing", label = "Cursor ring", items = {
             { type = "toggle", key = "cursorRing", label = "Ring around the cursor",
@@ -178,6 +192,12 @@ ns.OPTIONS = { pages = {
             { type = "toggle", key = "trainAll", label = "Train All button on the game's trainer",
               disabled = function() return DaylightUI.npcOwnTrainer == true end,
               desc = "A button on the game's class trainer window that learns every spell you can afford in one click. The Daylight UI style NPC window's trainer page has its own, so this is for the game's window (Game windows › NPC window, with Trainer window off)." },
+            { type = "toggle", key = "hideTalkingHead", hidden = onForever, invert = true, since = "0.3.6", label = "Talking heads",
+              search = "talking head hide npc dialog popup",
+              desc = "The box with an NPC's face and words at the bottom of the screen. When off, it never shows, and you still hear the NPC unless Talking head voices is off." },
+            { type = "toggle", key = "muteTalkingHead", hidden = onForever, invert = true, since = "0.3.6", label = "Talking head voices",
+              search = "talking head mute sound audio npc",
+              desc = "NPCs in talking heads speak out loud. When off, those lines are silent." },
         } },
         { label = "Level up, zone and reputation", items = {
             { type = "toggle", key = "levelUp", label = "Level-up animation",
@@ -277,6 +297,26 @@ ns.OPTIONS = { pages = {
               disabled = function(get) return bgOff(get) or get("bgChips") == false end },
         } },
         { label = "Battleground borders and background", items = bgLook },
+        { switch = "battleRes", label = "Battle res tracker", items = {
+            { type = "toggle", key = "battleRes", hidden = onForever, since = "0.3.6", label = "Battle res tracker",
+              search = "combat resurrection brez rebirth charges raid mythic key",
+              desc = "An icon with how many battle resurrections your group has left and the time until the next one. Gray when there are none. Shows in Mythic+ keys and raid boss fights. Unlock frames to move or resize it." },
+        } },
+        { switch = "combatLog", label = "Combat log", items = {
+            { type = "toggle", key = "combatLog", since = "0.3.6", label = "Automatic combat logging",
+              search = "warcraft logs combatlog log file parse",
+              desc = "Starts the game's combat log, the file sites like Warcraft Logs read, when you enter a place you picked, and stops it when you leave. A line in chat says so. A log you started yourself is never stopped." },
+            { type = "toggle", key = "combatLogDungeons", since = "0.3.6", label = "Log dungeons",
+              desc = "Starts the combat log in dungeons.", disabled = logOff },
+            { type = "toggle", key = "combatLogRaids", since = "0.3.6", label = "Log raids",
+              desc = "Starts the combat log in raids.", disabled = logOff },
+            { type = "toggle", key = "combatLogKeys", hidden = onForever, since = "0.3.6", label = "Log Mythic+ keys",
+              desc = "Starts the combat log when a keystone run begins.", disabled = logOff },
+            { type = "toggle", key = "combatLogBattlegrounds", since = "0.3.6", label = "Log battlegrounds",
+              desc = "Starts the combat log in battlegrounds.", disabled = logOff },
+            { type = "toggle", key = "combatLogArenas", hidden = onForever, since = "0.3.6", label = "Log arenas",
+              desc = "Starts the combat log in arenas.", disabled = logOff },
+        } },
         { label = "Error messages", items = {
             { type = "toggle", key = "quietErrors", label = "Quiet error messages",
               desc = "Hides the red text and voice line from pressing a button too soon: not enough rage, mana or energy, not ready yet, out of range, no target. The useful ones still show: bags full, interrupted, line of sight, quest messages." },
