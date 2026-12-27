@@ -4,7 +4,7 @@
 -- DAMAGE_TEXT_FONT (see GameFonts.lua), which the client reads once at login,
 -- so a change shows after a game restart.
 -- Motion: both Forever and Retail Midnight use the directional _v2 names
--- below. At a spread of 0 (the client default) numbers go straight up;
+-- below. At a spread of 0 (Forever's default) numbers go straight up;
 -- above 0 they burst out sideways from the target. A client that only has
 -- the older unsuffixed names gets those instead.
 
@@ -21,17 +21,18 @@ DT.CVARS = {
     spread = { "floatingCombatTextCombatDamageDirectionalScale_v2", "floatingCombatTextCombatDamageDirectionalScale" },
     height = { "floatingCombatTextCombatDamageDirectionalOffset_v2", "floatingCombatTextCombatDamageDirectionalOffset" },
 }
-DT.GAME = { size = 1, spread = 0, height = 1 } -- Forever's defaults, for when the client can't say
+DT.GAME = { size = 1, spread = DUI.ForGame(0, 1), height = 1 } -- the game's defaults, for when the client can't say
 DT.ORDER = { "size", "spread", "height" }
 
 -- A preset is just these values. Size isn't part of it (a preset keeps it). The Preset dropdown shows whichever one matches.
 DT.PRESETS = {
-    game = { spread = 0, height = 1 },
+    game = { spread = DT.GAME.spread, height = 1 },
     soft = { spread = 1, height = 1 },
     punchy = { spread = 3, height = 1.5 },
     clean = { spread = 0.6, height = 0.5 },
 }
-DT.PRESET_ORDER = { "game", "soft", "punchy", "clean" }
+-- Soft is what retail's own numbers do, so it isn't offered twice there.
+DT.PRESET_ORDER = DUI.ForGame({ "game", "soft", "punchy", "clean" }, { "game", "punchy", "clean" })
 
 -- The game's switches for which numbers show (stored by the game, not by Daylight UI).
 DT.SHOW = {

@@ -12,6 +12,19 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased" },
+    { version = "0.3.7", date = "2026-12-27", summary = "Folds upstream Daylight UI 3.3 into the Retail fork while Forever and Classic still never load it.", new = {
+        { "Group finder", "Queues, finding or starting a group, PvP, Mythic+, whispers and Who in one window. A button by the X brings back the game's", "retail" },
+        { "Group finder", "See the season's Mythic+ and raid progress of leaders and applicants, if you have the Raider.IO addon", "retail" },
+        { "Upstream", "The quest tracker follows the next campaign quest after a hand-in, and a small talking head under Quality of Life, from dayightt/DaylightUI", "retail" },
+        { "Upstream", "Hide buffs or debuffs that have no timer on each unit frame, from dayightt/DaylightUI", "both" },
+        { "Retail", "Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, First-Realm character keys, bank taint guards, and Forever-only paths gated off", "retail" },
+    }, changed = {
+        { "Bags", "Weapons and armor show their item level in your bags and bank. Turn it off with Show item level under Bags", "retail" },
+        { "Tooltips", "A player's class and spec are in their class color on Simple and Very simple tooltips too", "both" },
+    }, fixed = {
+        { "Upstream", "Extra action button and zone abilities, damage numbers bursting sideways, Transmogrify and Trading Post picks, delve rewards button, talking head layering and X, older gear item levels, and class resources staying faded out of combat", "retail" },
+        { "Upstream", "About 40% less background work, character window freeze, friendly levels white, incoming heal at full health, leave vehicle button position, Cooldown Manager glow with no charges, vendor currencies, reagent bag tutorial, Alt+Z and movie quest message, world map help button, and stuck button highlights", "both" },
+    } },
     { version = "0.3.6", date = "2026-12-26", summary = "Folds upstream Daylight UI 3.2 into the Retail fork while Forever and Classic still never load it.", new = {
         { "Upstream", "Spec icons on portraits, meters, nameplates and chat, a social window, a detailed Mythic+ timer, a battle res tracker, class missing-buff reminders, interrupt colors, a hearthstone travel menu, per-spec profiles and click-casts, talking heads, housing notice skins, and talking-head and keystone helpers from dayightt/DaylightUI", "retail" },
         { "Upstream", "Options Undo, profile backup and restore, a portrait icon page, combat logging by place, and plugin spec icons from dayightt/DaylightUI", "both" },

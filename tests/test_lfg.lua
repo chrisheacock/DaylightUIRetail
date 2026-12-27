@@ -1,5 +1,12 @@
 local stub = require("stub")
 local LW = require("lfgworld")
+LW.Shared({
+    "lfg: switched off, the game's window stays the game's",
+    "lfg: a secret or empty zone is left out",
+    "lfg places: open spots never come to more than the group's size",
+    "lfg places: a bigger group's spots stay role-less when the counts don't fit",
+    "lfg: a secret New player friendly on your listing is never compared",
+})
 
 -- The group finder window.
 

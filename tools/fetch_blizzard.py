@@ -71,10 +71,11 @@ FILES += [VIEWER + name for name in (
     "CooldownViewerSettingsConstants.lua", "CooldownViewerUtil.lua", "CooldownViewerSecure.lua",
     "CooldownViewerVisualAlertTarget.lua", "CooldownViewerAlert.lua", "CooldownViewerItemData.lua",
     "CooldownViewer.lua", "CooldownViewer.xml")]
-# Game windows only retail has, run by its tests (tests/headworld.lua, tests/lfgretail.lua).
+# Game windows only retail has, run by its tests (tests/headworld.lua, tests/lfgretail.lua, tests/transmogworld.lua).
 RETAIL_FILES = ["Interface/AddOns/Blizzard_FrameXML/" + name for name in ("TalkingHeadUI.lua", "TalkingHeadUI.xml")]
 RETAIL_FILES.append("Interface/AddOns/Blizzard_GroupFinder/Mainline/PVEFrame.lua")
 RETAIL_FILES.append("Interface/AddOns/Blizzard_LFGUtil/Shared/LFGUtilShared.lua")
+RETAIL_FILES.append("Interface/AddOns/Blizzard_Transmog/Blizzard_TransmogTemplates.lua")
 # wago.tools tables (product wowf) behind tests/cooldown_sets.lua.
 WAGO_URL = "https://wago.tools/db2/%s/csv?product=%s&fresh=%d"
 PRODUCT = "wowf"
@@ -101,21 +102,21 @@ def get(url):
     req = urllib.request.Request(url, headers={"User-Agent": "DaylightUI-tests"})
     delay = 1
     last = None
-    for attempt in range(5):
+    for attempt in range(8):
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
                 return r.read()
         except urllib.error.HTTPError as err:
             last = err
             err.close()
-            if err.code not in (429, 500, 502, 503, 504) or attempt == 4:
+            if err.code not in (429, 500, 502, 503, 504) or attempt == 7:
                 raise
         except urllib.error.URLError as err:
             last = err
-            if attempt == 4:
+            if attempt == 7:
                 raise
         time.sleep(delay)
-        delay *= 2
+        delay = min(delay * 2, 30)
     raise last
 
 

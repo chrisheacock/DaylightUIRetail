@@ -1,5 +1,13 @@
 local stub = require("stub")
 local LW = require("lfgworld")
+LW.Shared({
+    "lfg: only with a class hides a group whose members can't be read",
+    "lfg: a group whose role counts read secret passes the role filters",
+    "lfg: your own listing passes every filter",
+    "lfg: a filter read in a boss fight lets the listing through",
+    "lfg: a language the game has no word for reads in English, not its code",
+    "lfg: show all levels from the last release stays as each character had it",
+})
 
 -- Find a group's filter panel (Lfg/Panel.lua) and the filters' rules (Lfg/Filters.lua),
 -- matched against LFG Forever 2.12.0's (core/listpanel.lua, core/filterpanel*.lua).

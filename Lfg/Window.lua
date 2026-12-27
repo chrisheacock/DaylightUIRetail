@@ -221,7 +221,7 @@ local function onWho()
     Lfg.whoAt = GetTime()
     C_Timer.After(0, function() DUI.SafeCall(Lfg.FollowWho) end)
 end
-DUI.RegisterEvent("WHO_LIST_UPDATE", onWho)
+if not DUI.IS_RETAIL then DUI.RegisterEvent("WHO_LIST_UPDATE", onWho) end
 
 -- A /who answer the game's Who list couldn't hear (Location held its event): this
 -- window opens on Who, as the game's list would have opened the game's window
@@ -387,7 +387,7 @@ end
 local function onCVar(_, name)
     if name == Lfg.ALL_LEVELS and ns.module and followsGame() then Lfg.LevelsChanged() end
 end
-DUI.RegisterEvent("CVAR_UPDATE", onCVar)
+if not DUI.IS_RETAIL then DUI.RegisterEvent("CVAR_UPDATE", onCVar) end
 
 function Lfg.OptionsMenu(owner)
     local W = DUI.Widgets

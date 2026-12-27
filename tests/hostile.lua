@@ -161,6 +161,13 @@ end
 -- from the game's note box and taken down, the who list, the game's frame hidden,
 -- the addon's closed. The addon's window is used in fights too.
 local function pullLfg(DUI)
+    -- This world is Forever's fake game, which has none of Retail's finder data. Retail's
+    -- window only has to be built here; test_lfg_retail_* open its pages.
+    if DUI.IS_RETAIL then
+        local R = DUI.Lfg and DUI.Lfg.Retail
+        if not (R and R.frame) then error("the group finder window wasn't built") end
+        return
+    end
     local G = DUI.Lfg and DUI.Lfg.Window
     if not (G and G.frame) then error("the group finder window wasn't built") end
     LW.Toggle(1)

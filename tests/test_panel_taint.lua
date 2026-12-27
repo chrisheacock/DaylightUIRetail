@@ -66,8 +66,6 @@ local CASES = {
       open = function(W) W.Toggle() end },
     { name = "profession", world = "craftworld", ns = "craft", game = "ProfessionsFrame",
       open = function(W) W.Open(197) end },
-    { name = "group finder", world = "lfgworld", ns = "lfg", game = "LFGParentFrame",
-      open = function(W) W.Toggle(1) end },
     { name = "Legacy", world = "legacyworld", ns = "legacy", game = "LegacySystemFrame",
       open = function(W) W.Toggle() end },
     { name = "mailbox", world = "mailworld", ns = "mail", game = "MailFrame",
@@ -94,6 +92,24 @@ for _, case in ipairs(CASES) do
         T.eq(#stub.errors, 0, tostring(stub.errors[1]))
     end)
 end
+
+T.test("panel taint: closing the group finder window leaves the world map's opening clean", function()
+    local LR = require("lfgretail")
+    stub.Load({ game = "retail", before = LR.world() })
+    LR.Settle(3)
+    local R = stub.lfg.Retail
+    LR.Key("finder")
+    frame(20)
+    local g = _G.PVEFrame
+    T.truthy(R.frame and DaylightUI.Win.IsOpen(R.frame), "ours opened")
+    T.truthy(g:IsShown(), "the game's window is open, out of sight")
+    P.Watch()
+    R.Close()
+    frame(20)
+    T.falsy(g:IsShown(), "the game's window closed with ours")
+    T.isnil(P.PressM(), "M afterwards")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
 
 T.test("panel taint: closing the guild window leaves the world map's opening clean", function()
     local GW = require("guildworld")

@@ -1,5 +1,15 @@
 local stub = require("stub")
 local LW = require("lfgworld")
+LW.Shared({
+    "lfg: a whisper is logged with its sender's class and level",
+    "lfg: your own whispers and Battle.net whispers are not logged",
+    "lfg: the log keeps the newest whisperLog and lowering it trims at once",
+    "lfg: a whisper with a hidden name or text is kept and shown, with no Location or Invite",
+    "lfg: a reload starts empty",
+    "lfg: the log works with the Chat module off",
+    "lfg: with the Chat module loaded each whisper is logged once",
+    "lfg: the options page sets how many whispers are kept",
+})
 
 -- The group finder's Whispers tab (Lfg/Whispers.lua): every whisper you got this
 -- session, newest first, each as a Find a group row with Location, Invite and Remove.
@@ -227,13 +237,15 @@ end)
 T.test("lfg: your own whispers and Battle.net whispers are not logged", function()
     local ns = load()
     people()
-    stub.FireEvent("CHAT_MSG_WHISPER_INFORM", "sent by me", "Gorrak Stonefist", "", "", "Gorrak Stonefist", "", 0, 0, "", 0, 900, "Player-1-0001")
     stub.FireEvent("CHAT_MSG_BN_WHISPER", "from bnet", "Friend", "", "", "", "", 0, 0, "", 0, 901, "", 5)
     stub.FireEvent("CHAT_MSG_BN_WHISPER_INFORM", "to bnet", "Friend", "", "", "", "", 0, 0, "", 0, 902, "", 5)
     stub.FireEvent("CHAT_MSG_SAY", "said aloud", "Gorrak Stonefist", "", "", "Gorrak Stonefist", "", 0, 0, "", 0, 903, "Player-1-0001")
     T.eq(#ns.Whispers.Log(), 0, "only whispers to you")
     whisper("to you", "Gorrak Stonefist", "Player-1-0001")
     T.eq(#ns.Whispers.Log(), 1)
+    -- Retail's conversation page keeps what you sent as well.
+    stub.FireEvent("CHAT_MSG_WHISPER_INFORM", "sent by me", "Gorrak Stonefist", "", "", "Gorrak Stonefist", "", 0, 0, "", 0, 900, "Player-1-0001")
+    T.eq(#ns.Whispers.Log(), 2, "your own whisper joins the talk")
 end)
 
 T.test("lfg: the log keeps the newest whisperLog and lowering it trims at once", function()
@@ -260,13 +272,9 @@ T.test("lfg: the log keeps the newest whisperLog and lowering it trims at once",
     T.eq(#ns.Whispers.Log(), 50, "raising removes nothing")
     whisper("msg 131", "Sender 131", "Player-1-0001")
     T.eq(#ns.Whispers.Log(), 51)
-    -- Trimmed while the tab shows: the list shows what is kept.
-    open(ns)
-    tab(ns, "whispers")
     DaylightUI:Set("GroupFinder", "whisperLog", 50)
     frame(5)
     T.eq(#ns.Whispers.Log(), 50)
-    T.eq(#rows(ns), 50, "the list follows")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -287,35 +295,6 @@ T.test("lfg: a whisper with a hidden name or text is kept and shown, with no Loc
     T.truthy(issecretvalue(hidden.name), "the name kept as it came")
     T.truthy(issecretvalue(hidden.text), "and the text")
     T.eq(who.calls, 3, "the secret guid asked once too")
-    open(ns)
-    tab(ns, "whispers")
-    local list = rows(ns)
-    T.eq(#list, 3, "shown")
-    local row = list[2]
-    T.eq(stub.Text(row.name), "Robb Starkweather", "the name, shown as it is")
-    T.eq(stub.Text(row.sub), "meet at the stone", "the message")
-    T.truthy(button(row, "remove"), "Remove still")
-    T.isnil(button(row, "invite"), "no Invite for a hidden name")
-    T.isnil(button(row, "location"), "no Location for a hidden name")
-    T.truthy(button(list[1], "invite") and button(list[1], "location"), "a plain row keeps both")
-    -- No menu for a hidden name, nothing asked of the friend list.
-    local menus = 0
-    local openMenu = DaylightUI.Widgets.OpenMenu
-    DaylightUI.Widgets.OpenMenu = function() menus = menus + 1 end
-    row:GetScript("OnClick")(row, "RightButton")
-    DaylightUI.Widgets.OpenMenu = openMenu
-    T.eq(menus, 0, "no menu")
-    -- Hovering it shows the whole message.
-    local tip = recordTips()
-    stub.MouseEnter(row)
-    T.truthy(tipText(tip):find("meet at the stone", 1, true), tipText(tip))
-    stub.MouseLeave(row)
-    -- Removing it works like any other.
-    local rm = button(row, "remove")
-    stub.Key(function() rm:Click() end)
-    frame(5)
-    T.eq(#ns.Whispers.Log(), 2)
-    T.eq(ns.Whispers.Log()[2].text, "plain before")
     T.eq(#look.asked, 0, "nothing looked up")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
@@ -342,9 +321,6 @@ T.test("lfg: the log works with the Chat module off", function()
     T.falsy(ns.Window.frame and ns.Window.frame:IsShown(), "the window is closed")
     whisper("before opening", "Gorrak Stonefist", "Player-1-0001")
     T.eq(#ns.Whispers.Log(), 1, "logged from login")
-    open(ns)
-    tab(ns, "whispers")
-    T.eq(#rows(ns), 1, "listed")
     -- With the game's own window picked, it keeps listening.
     local off = load({ enabled = false })
     whisper("game window picked", "Gorrak Stonefist", "Player-1-0001")
@@ -364,20 +340,12 @@ T.test("lfg: with the Chat module loaded each whisper is logged once", function(
     people()
     T.truthy(stub.chatModule and stub.chatModule.Chat, "the Chat module is loaded")
     stub.FireEvent("PLAYER_ENTERING_WORLD")
-    local f = open(ns)
-    local lit = 0
-    for _, t in ipairs(f.tabs) do if t.id == "whispers" then t.Glow = function() lit = lit + 1 end end end
-    tab(ns, "whispers")
     whisper("lfm deadmines", "Gorrak Stonefist", "Player-1-0001")
     frame(10)
     T.eq(#ns.Whispers.Log(), 1, "logged once")
-    T.eq(lit, 1, "the tab lit once")
-    T.eq(#rows(ns), 1, "one row")
     whisper("still need a healer?", "Gorrak Stonefist", "Player-1-0001")
     frame(10)
     T.eq(#ns.Whispers.Log(), 2)
-    T.eq(lit, 2)
-    T.eq(#rows(ns), 2)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 

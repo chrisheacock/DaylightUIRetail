@@ -15,10 +15,11 @@ local function fakeCVars(defaults)
 end
 
 -- What Forever has, checked in game: no WorldText* motion, only the _v2 names. The
--- size is WorldTextScale_v2 (found in a player's Config.wtf).
+-- size is WorldTextScale_v2 (found in a player's Config.wtf). This copy is Retail,
+-- whose own spread is 1.
 local DEFAULTS = {
     WorldTextScale_v2 = "1",
-    floatingCombatTextCombatDamageDirectionalScale_v2 = "0", floatingCombatTextCombatDamageDirectionalOffset_v2 = "1",
+    floatingCombatTextCombatDamageDirectionalScale_v2 = "1", floatingCombatTextCombatDamageDirectionalOffset_v2 = "1",
     floatingCombatTextCombatDamage_v2 = "1", floatingCombatTextCombatHealing_v2 = "1",
     floatingCombatTextPetMeleeDamage_v2 = "1", floatingCombatTextPetSpellDamage_v2 = "1",
 }
@@ -92,6 +93,38 @@ T.test("damage numbers: an untouched player keeps their own game settings", func
     clear()
 end)
 
+-- Retail's own numbers burst out sideways, so its default spread is 1.
+local RETAIL = {}
+for k, v in pairs(DEFAULTS) do RETAIL[k] = v end
+RETAIL[SPREAD] = "1"
+
+T.test("damage numbers: an untouched retail player keeps the game's own spread", function()
+    local cvars, writes = fakeCVars(RETAIL)
+    local DUI = stub.Load({ game = "retail" })
+    stub.RunTimers()
+    T.eq(#writes, 0, "nothing written at login")
+    T.eq(tonumber(cvars[SPREAD]), 1)
+    T.eq(DUI.DamageText.Preset(), "game")
+    DUI.DamageText.SetPreset("punchy")
+    stub.RunTimers()
+    T.near(tonumber(cvars[SPREAD]), 3, 0.001)
+    DUI.DamageText.SetPreset("game")
+    stub.RunTimers()
+    T.near(tonumber(cvars[SPREAD]), 1, 0.001, "back to the game's own")
+    clear()
+end)
+
+-- An earlier version flattened retail's spread to 0 at login and kept it there.
+T.test("damage numbers: a retail player whose numbers were flattened gets the game's own back", function()
+    local cvars = fakeCVars(RETAIL)
+    cvars[SPREAD] = "0.00"
+    local DUI = stub.Load({ game = "retail", before = function() _G.DaylightUIDB = { damageTextSet = true } end })
+    stub.RunTimers()
+    T.near(tonumber(cvars[SPREAD]), 1, 0.001)
+    T.isnil(DUI.DB.Root().damageTextSet, "and nothing more is written")
+    clear()
+end)
+
 -- Another addon (or the console) left the numbers flying wide. Daylight UI never
 -- changed them, so its own values already match "Game default": picking it must
 -- still put the game's settings back, or the page can't undo the fling.
@@ -102,7 +135,7 @@ T.test("damage numbers: picking Game default resets spread left by something els
     stub.RunTimers()
     DUI.DamageText.SetPreset("game")
     stub.RunTimers()
-    T.near(tonumber(cvars[SPREAD]), 0, 0.001, "straight up, the game's own")
+    T.near(tonumber(cvars[SPREAD]), 1, 0.001, "the game's own spread")
     T.near(tonumber(cvars[START]), 1, 0.001)
     T.isnil(DUI.DB.Root().damageTextSet, "back at the defaults, so nothing more is written")
     clear()
@@ -130,7 +163,7 @@ T.test("damage numbers: a preset writes the game's spread settings, after combat
 
     DT.SetPreset("game")
     stub.RunTimers()
-    T.near(tonumber(cvars[SPREAD]), 0, 0.001, "straight up again, the game's own")
+    T.near(tonumber(cvars[SPREAD]), 1, 0.001, "the game's own spread again")
     T.near(tonumber(cvars[START]), 1, 0.001)
     T.isnil(DUI.DB.Root().damageTextSet, "and we stop writing")
     clear()
@@ -211,6 +244,7 @@ T.test("damage numbers: start distance is dimmed while the numbers go straight u
         end
     end
     T.truthy(start and start.disabled, "the start distance row can dim")
+    DUI:Set("general", "damage.spread", 0)
     T.eq(start.disabled(get), true, "dimmed at spread 0")
     DUI:Set("general", "damage.spread", 1)
     T.eq(start.disabled(get), false, "usable once the numbers spread")

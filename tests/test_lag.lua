@@ -23,8 +23,8 @@ local DRIVERS = {
     ["DaylightUI_InfoPanel/Panel.lua"] = { 1, "hover over the panel's parts, each Panel.HOVER_EVERY" },
     ["Options/Widgets.lua"] = { 1, "a shown list's scroll bar: a look each poll (hover, a new range)" },
 }
--- Lua instructions per idle frame, about 20% over the last measure (solo 1550, fight 3101).
-local BUDGET = { solo = 1550, fight = 3700 }
+-- Lua instructions per idle frame, about 20% over the last measure (solo 820, fight 2230).
+local BUDGET = { solo = 1000, fight = 2700 }
 local FASTEST_TICKER = 0.1
 
 local ALL = { module = true, actionbars = true, buffs = true, skins = true, bags = true, nameplates = true,
@@ -131,21 +131,19 @@ T.test("idle in a fight with meter windows out: no new per-frame work, within th
     stub.SetGroup(false)
 end)
 
--- A whisper lights the group finder's Whispers tab for about 2 s. Before any whisper
--- and once the light has faded, it leaves nothing running.
-T.test("idle: the Whispers tab's glow costs nothing when no whisper comes", function()
-    local LW = require("lfgworld")
+-- A whisper marks the group finder's Whispers page. Before any whisper and once that
+-- has settled, it leaves nothing running.
+T.test("idle: the group finder's whispers cost nothing when no whisper comes", function()
+    local LR = require("lfgretail")
     -- The core alone, where the group finder lives: with the Chat module a whisper is
     -- also one more chat line, whose fade is the chat's own cost.
-    local DUI = stub.Load({ before = LW.world() })
+    local DUI = stub.Load({ game = "retail", before = LR.world() })
     stub.FireEvent("PLAYER_ENTERING_WORLD")
-    LW.Toggle(4)
+    LR.Settle(3)
+    LR.Key("finder")
     settle()
-    local f = DUI.Lfg.Window.frame
-    T.truthy(f, "the group finder is built")
-    local tab
-    for _, t in ipairs(f.tabs) do if t.id == "whispers" then tab = t end end
-    T.falsy(tab.glow, "nothing made before a whisper")
+    local R = DUI.Lfg.Retail
+    T.truthy(R.frame and DUI.Win.IsOpen(R.frame), "the group finder is open")
     local function counted()
         local n = {}
         for _, d in ipairs(drivers()) do n[#n + 1] = d.src .. ":" .. d.line end
@@ -154,15 +152,14 @@ T.test("idle: the Whispers tab's glow costs nothing when no whisper comes", func
     end
     if jit then jit.off(); jit.flush() end
     local quiet, before = frames(120, 1 / 60, true), counted()
-    stub.FireEvent("CHAT_MSG_WHISPER", "lfm?", "Gorrak Stonefist", "", "", "Gorrak Stonefist", "", 0, 0, "", 0, 1, "")
-    T.truthy(tab.glow and tab.glow:IsShown(), "the whisper lights the tab")
-    settle()   -- it rises, then rests on a timer
-    settle()   -- and fades
-    T.falsy(tab.glow:IsShown(), "faded out and hidden")
+    stub.FireEvent("CHAT_MSG_WHISPER", "lfm?", "Gorrak", "", "", "Gorrak", "", 0, 0, "", 0, 1, "")
+    T.eq(#DUI.Lfg.Whispers.Log(), 1, "the whisper was heard")
+    settle()
+    settle()
     local after, now = frames(120, 1 / 60, true), counted()
     if jit then jit.on() end
-    T.eq(now, before, "no frame left running after the glow")
-    T.truthy(after <= quiet * 1.05 + 20, string.format("idle work after the glow %d, before %d", after, quiet))
+    T.eq(now, before, "no frame left running after the whisper")
+    T.truthy(after <= quiet * 1.05 + 20, string.format("idle work after the whisper %d, before %d", after, quiet))
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
@@ -195,7 +192,7 @@ end
 -- The fade ticker runs ten times a second for every area, so at rest it should
 -- cost little: an area's settings only change when the player changes them.
 -- It was about 17,900 instructions a tick before the settings were kept between changes.
-local FADE_TICK_BUDGET = 9500
+local FADE_TICK_BUDGET = 8500
 
 T.test("idle: the fade ticker's work per tick stays within its budget", function()
     local DUI = stub.Load(ALL)
@@ -279,4 +276,78 @@ T.test("idle, mouse away from the map: the drawer and map buttons only ask about
     T.eq(cal.goal, 0, "the calendar goes once the mouse leaves")
     rawset(g, "IsMouseOver", nil)
     Map.PaintButton = paint
+end)
+
+-- Skipping work at rest must never make anything react later.
+for _, game in ipairs({ "forever", "retail" }) do
+    T.test("a parked game window that opens is seen on that same frame (" .. game .. ")", function()
+        local DUI = stub.Load({ game = game == "retail" and "retail" or nil })
+        stub.FireEvent("PLAYER_ENTERING_WORLD")
+        local Follow = DUI.Win.Followers
+        local seen = {}
+        local game1 = CreateFrame("Frame", "LagParkedWindow", UIParent)
+        game1:Hide()
+        local def = DUI.Win.Follow({ key = "lagtest", frames = { lagtest = function() return game1 end },
+            changed = function(_, shown) seen[#seen + 1] = shown end })
+        stub.RunTimers()
+        local step = Follow.watcher:GetScript("OnUpdate")
+        for _ = 1, 30 do step(Follow.watcher, 1 / 160) end
+        T.truthy(Follow.Parked(def, "lagtest"), "parked")
+        T.eq(#seen, 0, "nothing to say while it is closed")
+        game1:Show()
+        step(Follow.watcher, 1 / 160)
+        T.eq(seen[1], true, "open: told on the very next frame")
+        game1:Hide()
+        step(Follow.watcher, 1 / 160)
+        T.eq(seen[2], false, "closed: told on the very next frame")
+        -- Handed to the game and closed again: parked again shortly after.
+        T.truthy(Follow.Hand(def, "lagtest"), "handed over")
+        for _ = 1, 20 do step(Follow.watcher, 1 / 160) end
+        stub.RunTimers()
+        T.truthy(Follow.Parked(def, "lagtest"), "parked again once it is closed")
+    end)
+end
+
+T.test("a fade picked for an area at rest starts on the next check", function()
+    local DUI = stub.Load(ALL)
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    settle()
+    local f = CreateFrame("Frame", nil, UIParent)
+    DUI:Set("ActionBars", "bars.main.fade.mode", "never")
+    DUI.Fade.Register({ key = "Lag.area", scope = "ActionBars", path = "bars.main.fade", frames = function() return { f } end })
+    for _ = 1, 30 do stub.Advance(0.1); DUI.Fade.Step(); DUI.Fade.Animate(0.1) end
+    T.eq(f:GetAlpha(), 1, "at rest, shown")
+    for k, v in pairs({ mode = "always", alpha = 0.2, delay = 0, mouseover = false }) do
+        DUI:Set("ActionBars", "bars.main.fade." .. k, v)
+    end
+    stub.Advance(0.1)
+    DUI.Fade.Step()
+    DUI.Fade.Animate(0.1)
+    T.truthy(f:GetAlpha() < 1, "already on its way out")
+end)
+
+T.test("a chat tab that starts pulsing pulses on the next frame", function()
+    stub.Load(ALL)
+    stub.FireEvent("PLAYER_ENTERING_WORLD")
+    settle()
+    local ns = stub.chatModule
+    local b
+    for _, l in pairs(ns.Box.Labels()) do if not l.picked then b = b or l end end
+    if not b then for _, l in pairs(ns.Box.Labels()) do b = l; l.picked = false; break end end
+    T.truthy(b, "a tab to light: the check went hollow")
+    b:Show()
+    b.hover = false
+    ns.Feel.Step(1 / 60)
+    ns.Feel.Step(1 / 60)
+    T.falsy(ns.Feel.pulsing, "nothing pulses, nothing is looked at")
+    ns.Box.Alert(b, true)
+    local painted = 0
+    local set = b.text.SetTextColor
+    b.text.SetTextColor = function(...) painted = painted + 1; return set(...) end
+    ns.Feel.Step(1 / 60)
+    ns.Feel.Step(1 / 60)
+    T.truthy(painted >= 2, "painted every frame while it pulses")
+    ns.Box.Alert(b, false)
+    ns.Feel.Step(1 / 60)
+    T.falsy(ns.Feel.pulsing, "read: it rests again")
 end)
