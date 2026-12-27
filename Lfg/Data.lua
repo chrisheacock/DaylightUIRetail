@@ -27,13 +27,15 @@ local plain = Data.Plain
 local function api() return type(C_LFGList) == "table" and C_LFGList or nil end
 
 -- Guarded call to C_LFGList[name]; returns everything, or nil.
+-- Passed on as they came: a table of them could end at a nil in the middle.
+local function answer(ok, ...)
+    if ok then return ... end
+end
 function Data.Ask(name, ...)
     local L = api()
     local fn = L and L[name]
     if type(fn) ~= "function" then return nil end
-    local res = { pcall(fn, ...) }
-    if not res[1] then return nil end
-    return select(2, unpack(res))
+    return answer(pcall(fn, ...))
 end
 local ask = Data.Ask
 

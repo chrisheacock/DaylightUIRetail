@@ -219,6 +219,17 @@ T.test("sign up: declined while the card is open", function()
     clean()
 end)
 
+T.test("sign up: a guarded read keeps the values after a nil", function()
+    local R = open({ G(1, {}) })
+    C_LFGList.GetApplicationInfo = function(id) return id, "applied", nil, 125, "TANK" end
+    local s = R.Groups.State({ id = 1 })
+    T.truthy(s.ends, "the clock after the empty pending state")
+    T.eq(s.role, "TANK")
+    C_LFGList.GetApplicationInfo = function() error("no") end
+    T.isnil(DaylightUI.Lfg.Data.Ask("GetApplicationInfo", 1))
+    clean()
+end)
+
 T.test("sign up: two invites and a queue, each row says its own state", function()
     local R, page = open({ G(1, {}), G(2, {}), G(3, {}), G(4, {}) }, { queue = { queued = { [2747] = true }, since = 100 },
         apps = { [1] = { "invited", nil, 60 }, [2] = { "invited", nil, 50 }, [3] = { "applied", nil, 125 } } })
