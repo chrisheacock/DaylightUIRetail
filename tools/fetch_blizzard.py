@@ -102,21 +102,21 @@ def get(url):
     req = urllib.request.Request(url, headers={"User-Agent": "DaylightUI-tests"})
     delay = 1
     last = None
-    for attempt in range(5):
+    for attempt in range(8):
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
                 return r.read()
         except urllib.error.HTTPError as err:
             last = err
             err.close()
-            if err.code not in (429, 500, 502, 503, 504) or attempt == 4:
+            if err.code not in (429, 500, 502, 503, 504) or attempt == 7:
                 raise
         except urllib.error.URLError as err:
             last = err
-            if attempt == 4:
+            if attempt == 7:
                 raise
         time.sleep(delay)
-        delay *= 2
+        delay = min(delay * 2, 30)
     raise last
 
 
