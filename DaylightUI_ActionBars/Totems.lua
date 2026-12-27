@@ -776,6 +776,18 @@ local function fitStand()
     return r - l, t - b
 end
 
+-- Puts the game's bar exactly where the stand-in is. The game hangs its first
+-- buttons back on the bar on every update, in a fight too, so with the two apart
+-- the buttons jumped until the stand-in could take them back.
+-- Forever only: this fork's classic totem bar stays centered in its holder.
+local function forever() return DUI.Client.Forever() end
+local function placeBar(mc, holder)
+    local x, y = 0, 0
+    if forever() then x, y = Totems.standX or 0, Totems.standY or 0 end
+    Totems.Plain(mc, "ClearAllPoints")(mc)
+    Totems.Plain(mc, "SetPoint")(mc, "CENTER", holder, "CENTER", x, y)
+end
+
 -- The totem kind: the game's totem bar itself goes in Daylight UI's holder, centered and
 -- scaled, and LayoutBar spaces and orients its buttons. Whether it shows stays the
 -- game's call (only with totems known). It has no buttons of its own for Bars.lua;
@@ -785,15 +797,29 @@ Totems.KIND = {
         local mc = _G.MultiCastActionBarFrame
         if type(mc) ~= "table" or not Totems.IsShaman() then return {} end
         mc:SetParent(holder)
-        -- The game fills its slots on these, so the unlock handle and the bar's
-        -- panel (only for a bar in use) follow.
-        for _, event in ipairs({ "UPDATE_MULTI_CAST_ACTIONBAR", "PLAYER_ENTERING_WORLD" }) do
-            DUI.RegisterEvent(event, function()
+        -- The game shows, hides and places its buttons only on these
+        -- (MultiCastActionBarFrame_Update). Until it has, all six count as shown and a
+        -- bar laid out at login has room for every one. So it's laid out again the
+        -- frame after, and the unlock handle and the bar's panel follow.
+        local function fit()
+            -- The rows of every totem set follow these events on their own.
+            if not ns.TotemSets.Holding() then ns.Bars.LayoutBar(def) end
+        end
+        local refit = DUI.Soon(function()
+            DUI.AfterCombat(function() DUI.SafeCall(fit) end, "totems:fit")
+            DUI.Movers.Recheck(ns.Bars.MoverKey(def))
+            ns.Bars.PaintBacksSoon()
+        end)
+        if not forever() then
+            refit = function()
                 C_Timer.After(0, function()
                     DUI.Movers.Recheck(ns.Bars.MoverKey(def))
                     ns.Bars.PaintBacksSoon()
                 end)
-            end)
+            end
+        end
+        for _, event in ipairs({ "UPDATE_MULTI_CAST_ACTIONBAR", "PLAYER_ENTERING_WORLD" }) do
+            DUI.RegisterEvent(event, refit)
         end
         ns.TotemSets.Setup(holder)
         pin(mc, function()
@@ -806,8 +832,7 @@ Totems.KIND = {
             -- A load in a fight can't put the bar in its holder, and something else may
             -- move it out later. Outside the holder the bar's fade never reaches it.
             if mc:GetParent() ~= holder then mc:SetParent(holder) end
-            Totems.Plain(mc, "ClearAllPoints")(mc)
-            Totems.Plain(mc, "SetPoint")(mc, "CENTER", holder, "CENTER", 0, 0)
+            placeBar(mc, holder)
             Totems.Hold(mc, holder)
         end)
         return {}
@@ -834,8 +859,7 @@ Totems.KIND = {
         end
         if mc:GetParent() ~= holder then
             mc:SetParent(holder)
-            Totems.Plain(mc, "ClearAllPoints")(mc)
-            Totems.Plain(mc, "SetPoint")(mc, "CENTER", holder, "CENTER", 0, 0)
+            placeBar(mc, holder)
         end
         local s = cfg.size / 100
         Totems.Plain(mc, "SetScale")(mc, s)
@@ -844,6 +868,7 @@ Totems.KIND = {
         if not InCombatLockdown() then
             Totems.Hold(mc, holder)
             w, h = fitStand()
+            if forever() then placeBar(mc, holder) end
         end
         if w then
             w, h = w * s, h * s

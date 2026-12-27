@@ -494,6 +494,32 @@ T.test("character window: a crowded header (big text, one more tab) widens the w
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
+T.test("character window: a tab that never measures the same twice can't lay the window out forever", function()
+    local W, ns = win()
+    local f = ns.window
+    local tab, wide = f.tabs[#f.tabs], 900
+    tab.FitWidth = function()
+        wide = wide + 1
+        tab:SetWidth(wide)
+    end
+    local apply, passes = W.Apply, 0
+    W.Apply = function(...)
+        passes = passes + 1
+        if passes > 50 then error("laid out over and over") end
+        return apply(...)
+    end
+    f:Hide()
+    W.LayoutTabs()
+    f:Show()
+    T.truthy(passes >= 1 and passes <= 3, "a few passes at most: " .. passes)
+    T.truthy(f:IsShown(), "the window opens")
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+    -- The next change still fits it.
+    tab.FitWidth = function() tab:SetWidth(950) end
+    W.LayoutTabs()
+    T.eq(W.extra, W.wantExtra, "a steady tab is fitted again")
+end)
+
 T.test("character window: the header says who you are", function()
     local W, ns = win()
     W.PaintHeader()
@@ -920,9 +946,9 @@ T.test("character slots: an enchant shows as a third line, read once per link", 
     T.eq(head.enchant:GetText(), "+1% Dodge")
     T.eq(head.enchant:IsShown(), true)
     T.eq(legs.enchant:IsShown(), false, "no enchant: two lines as before")
-    T.eq(CW.tipReads, 1, "an item with no enchant id reads no tooltip")
+    T.eq(CW.tipReads, 3, "each item's level and the one enchant")
     S.Paint(head, ns.Gear.Read("Head", 0.25), { itemLevel = true })
-    T.eq(CW.tipReads, 1, "the same link is read once")
+    T.eq(CW.tipReads, 4, "the same link's enchant is read once; only its level again")
     local _, rel = head.enchant:GetPoint(1)
     T.eq(rel, head.line, "stacked under the item level line")
     S.Layout(head, S.ICON, false)

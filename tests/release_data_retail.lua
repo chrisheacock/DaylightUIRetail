@@ -1812,7 +1812,6 @@ return {
         ["druidForms"] = {
         },
         ["guid"] = "Player-1-0000TEST",
-        ["lastSpec"] = 1,
         ["ledger"] = {
           ["days"] = {
           },
@@ -1855,13 +1854,14 @@ return {
     },
     ["damageFont"] = "Interface\\AddOns\\DaylightUI\\Media\\fonts\\ExpresswayFree.ttf",
     ["lastVersion"] = "test",
-    ["notesSeen"] = "0.3.5",
+    ["notesSeen"] = "0.3.6",
     ["oneStandard"] = true,
     ["profileData"] = {
       ["DPS/Tank"] = {
         ["ahDisenchant1"] = true,
         ["backs1"] = true,
         ["bgTimersOff1"] = true,
+        ["classReminders1"] = true,
         ["general"] = {
           ["fadeEngine"] = 8,
           ["frameAnchors"] = {
@@ -2389,7 +2389,7 @@ return {
           ["Social"] = {
           },
           ["Tooltip"] = {
-            ["tipUpgrade"] = 2,
+            ["tipUpgrade"] = 3,
           },
           ["UnitFrames"] = {
             ["arena"] = {
@@ -2447,7 +2447,7 @@ return {
                 },
               },
             },
-            ["groupFrames"] = 33,
+            ["groupFrames"] = 34,
             ["party"] = {
               ["barFx"] = {
                 ["health"] = {
@@ -2568,8 +2568,10 @@ return {
         },
         ["procsOff1"] = true,
         ["questDone1"] = true,
+        ["socialRetail1"] = true,
         ["tagLetters1"] = true,
         ["tipStyle1"] = true,
+        ["travelMenu1"] = true,
         ["xpEmpty1"] = true,
         ["xpStops1"] = true,
       },
@@ -3523,6 +3525,7 @@ return {
     ["Buffs.settings.reminder.self.sacrifice"] = false,
     ["Buffs.settings.reminder.self.sound"] = "none",
     ["Buffs.settings.reminder.self.treasure"] = false,
+    ["Buffs.settings.reminder.self.wantDemon"] = "auto",
     ["Buffs.settings.reminder.self.weaponBelow"] = 1,
     ["Buffs.settings.reminder.shape"] = "none",
     ["Buffs.settings.reminder.size"] = 40,
@@ -3844,6 +3847,7 @@ return {
     ["InfoPanel.data.fade.target"] = false,
     ["InfoPanel.data.fade.targetEnemy"] = false,
     ["InfoPanel.data.goldChars"] = "all",
+    ["InfoPanel.data.hearthClick"] = "menu",
     ["InfoPanel.data.labels"] = true,
     ["InfoPanel.data.numberColor"] = "accent",
     ["InfoPanel.data.numberCustom.1"] = 1,
@@ -4629,6 +4633,7 @@ return {
     ["Nameplates.castHeight"] = 14,
     ["Nameplates.castIcon"] = false,
     ["Nameplates.castIconPos"] = "outleft",
+    ["Nameplates.castKickColor"] = false,
     ["Nameplates.castKickMark"] = false,
     ["Nameplates.castSpell.color.1"] = 1,
     ["Nameplates.castSpell.color.2"] = 1,
@@ -5104,6 +5109,8 @@ return {
     ["Professions.skillUps"] = false,
     ["QoL.afkScreen"] = true,
     ["QoL.autoDelete"] = true,
+    ["QoL.autoKeystone"] = false,
+    ["QoL.battleRes"] = false,
     ["QoL.bgBurst"] = true,
     ["QoL.bgChipHeight"] = 32,
     ["QoL.bgChipSeconds"] = false,
@@ -5162,6 +5169,12 @@ return {
     ["QoL.campfireAll"] = true,
     ["QoL.campfireChat"] = true,
     ["QoL.campfireRest"] = 10,
+    ["QoL.combatLog"] = false,
+    ["QoL.combatLogArenas"] = false,
+    ["QoL.combatLogBattlegrounds"] = false,
+    ["QoL.combatLogDungeons"] = true,
+    ["QoL.combatLogKeys"] = true,
+    ["QoL.combatLogRaids"] = true,
     ["QoL.cursorRing"] = false,
     ["QoL.cursorRingAlpha"] = 0.8,
     ["QoL.cursorRingCast"] = true,
@@ -5235,6 +5248,7 @@ return {
     ["QoL.flightWelcomeSize"] = 30,
     ["QoL.flightWidth"] = 320,
     ["QoL.forgeScene"] = true,
+    ["QoL.hideTalkingHead"] = false,
     ["QoL.hideTutorials"] = false,
     ["QoL.keepTracking"] = true,
     ["QoL.lastLight"] = true,
@@ -5305,6 +5319,7 @@ return {
     ["QoL.lootFeedTextSize"] = 13,
     ["QoL.lootFeedTogether"] = false,
     ["QoL.lootSparkles"] = false,
+    ["QoL.muteTalkingHead"] = false,
     ["QoL.questAccept"] = false,
     ["QoL.questTurnIn"] = false,
     ["QoL.quietErrors"] = true,
@@ -5495,6 +5510,8 @@ return {
     ["Quests.journalTextSize"] = 13,
     ["Quests.journalTipBeside"] = true,
     ["Quests.journalZoneCaps"] = true,
+    ["Quests.keyDetails"] = true,
+    ["Quests.logZone"] = false,
     ["Quests.mapQuests.tooltip"] = true,
     ["Quests.matchMap"] = true,
     ["Quests.maxHeight"] = 560,
@@ -5663,6 +5680,7 @@ return {
     ["Skins.windows.guildbank"] = true,
     ["Skins.windows.help"] = true,
     ["Skins.windows.housing"] = true,
+    ["Skins.windows.housingtoast"] = true,
     ["Skins.windows.iconpickers"] = true,
     ["Skins.windows.inspect"] = true,
     ["Skins.windows.itemupgrade"] = true,
@@ -5697,6 +5715,7 @@ return {
     ["Skins.windows.stable"] = true,
     ["Skins.windows.stacksplit"] = true,
     ["Skins.windows.tabard"] = true,
+    ["Skins.windows.talkinghead"] = true,
     ["Skins.windows.trade"] = true,
     ["Skins.windows.tradingpost"] = true,
     ["Skins.windows.trainer"] = true,
@@ -5868,6 +5887,7 @@ return {
     ["Tooltip.questBars"] = true,
     ["Tooltip.scale"] = 1,
     ["Tooltip.showIDs"] = false,
+    ["Tooltip.showSpec"] = true,
     ["Tooltip.showTarget"] = true,
     ["Tooltip.smallSize"] = 11,
     ["Tooltip.stackSize"] = false,
@@ -6824,6 +6844,7 @@ return {
     ["UnitFrames.casts.interrupted.1"] = 0.52,
     ["UnitFrames.casts.interrupted.2"] = 0.17,
     ["UnitFrames.casts.interrupted.3"] = 0.15,
+    ["UnitFrames.casts.kickColor"] = false,
     ["UnitFrames.casts.kickMark"] = false,
     ["UnitFrames.casts.kickStyle"] = "blade",
     ["UnitFrames.casts.kickedBy"] = true,
@@ -9874,7 +9895,7 @@ return {
     ["UnitFrames.playerText.name"] = 12,
     ["UnitFrames.playerText.percent"] = 11,
     ["UnitFrames.playerText.power"] = 0,
-    ["UnitFrames.portraits.icons"] = "daylight",
+    ["UnitFrames.portraits.icons"] = "daylightspec",
     ["UnitFrames.portraits.npc"] = true,
     ["UnitFrames.portraits.npcLook"] = "daylight",
     ["UnitFrames.pull.enabled"] = true,
@@ -13736,5 +13757,5 @@ return {
     ["general.windowTintColor.2"] = 0.078,
     ["general.windowTintColor.3"] = 0.09,
   },
-  ["version"] = "0.3.5",
+  ["version"] = "0.3.6",
 }

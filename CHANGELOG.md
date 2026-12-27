@@ -1,3 +1,30 @@
+# DaylightUI 0.3.7
+
+Folds upstream Daylight UI 3.3 into the Retail fork while Forever and Classic still never load it.
+
+## Retail only
+
+### New
+- Upstream: The quest tracker follows the next campaign quest after a hand-in, and a small talking head under Quality of Life, from dayightt/DaylightUI
+- Retail: Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, First-Realm character keys, bank taint guards, this fork's group finder, and Forever-only paths gated off
+
+### Changed
+- Bags: Weapons and armor show their item level in your bags and bank. Turn it off with Show item level under Bags
+
+### Fixed
+- Upstream: Extra action button and zone abilities, damage numbers bursting sideways, Transmogrify and Trading Post picks, delve rewards button, talking head layering and X, older gear item levels, and class resources staying faded out of combat
+
+## Both games
+
+### New
+- Upstream: Hide buffs or debuffs that have no timer on each unit frame, from dayightt/DaylightUI
+
+### Changed
+- Tooltips: A player's class and spec are in their class color on Simple and Very simple tooltips too
+
+### Fixed
+- Upstream: About 40% less background work, character window freeze, friendly levels white, incoming heal at full health, leave vehicle button position, Cooldown Manager glow with no charges, vendor currencies, reagent bag tutorial, Alt+Z and movie quest message, world map help button, and stuck button highlights
+
 # DaylightUI 0.3.6
 
 Folds upstream Daylight UI 3.2 into the Retail fork while Forever and Classic still never load it.

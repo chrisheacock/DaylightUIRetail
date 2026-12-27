@@ -114,7 +114,8 @@ end
 
 -- Class and tree words stay English, like the default messages they fill.
 local CLASS_WORD = { WARRIOR = "warrior", PALADIN = "paladin", HUNTER = "hunter", ROGUE = "rogue", PRIEST = "priest",
-    SHAMAN = "shaman", MAGE = "mage", WARLOCK = "warlock", DRUID = "druid" }
+    SHAMAN = "shaman", MAGE = "mage", WARLOCK = "warlock", DRUID = "druid",
+    DEATHKNIGHT = "death knight", MONK = "monk", DEMONHUNTER = "demon hunter", EVOKER = "evoker" }
 local TREE_WORD = {
     WARRIOR = { "arms", "fury", "protection" },
     PALADIN = { "holy", "protection", "retribution" },

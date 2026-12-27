@@ -2217,7 +2217,7 @@ T.test("bags: the Comprehend Scroll button: shown to those who know it, beside D
     C_Spell.GetSpellTexture = getTex
 end)
 
-T.test("bags: gear's item level in the bottom left corner, off by default; the bank follows", function()
+T.test("bags: gear's item level in the bottom left corner, on by default on Retail; the bank follows", function()
     local ns = login()
     local instant, detailed = C_Item.GetItemInfoInstant, C_Item.GetDetailedItemLevelInfo
     C_Item.GetItemInfoInstant = function(link)
@@ -2225,16 +2225,17 @@ T.test("bags: gear's item level in the bottom left corner, off by default; the b
         return 1, "Misc", "Junk", "", 1, 15, 0
     end
     C_Item.GetDetailedItemLevelInfo = function(link) if link == "|Hitem:4|h" then return 17.6 end end
+    DaylightUI:Set("Bags", "showLevel", false)
     open(ns)
     local Items = ns.Items
     local gloves, other = ns.Bags.buttons[0][4], ns.Bags.buttons[0][1]
-    T.falsy(Items.Parts(gloves).level:IsShown(), "off by default")
+    T.falsy(Items.Parts(gloves).level:IsShown(), "turned off")
     DaylightUI:Set("Bags", "showLevel", true)
     stub.RunTimers()
     T.truthy(Items.Parts(gloves).level:IsShown())
     T.eq(Items.Parts(gloves).level:GetText(), "18", "rounded")
     T.falsy(Items.Parts(other).level:IsShown(), "not gear: nothing")
-    T.eq(ns.DEFAULTS.bank.showLevel, false, "the bank has its own copy, off too")
+    T.eq(ns.DEFAULTS.bank.showLevel, true, "the bank has its own copy, on too")
     T.truthy(ns.BANK_SHARED.showLevel, "and follows the bags unless it has its own look")
     C_Item.GetItemInfoInstant, C_Item.GetDetailedItemLevelInfo = instant, detailed
 end)
@@ -5793,4 +5794,88 @@ T.test("bags: retail's gear that is Warbound until equipped says WuE", function(
     T.eq(ns.Items.Parts(btn).bind:GetText(), "BoE", "the others as before")
     ns.Items.Details(btn, nil, 0, 7)
     T.eq(ns.Items.Parts(btn).bind:GetText(), "", "an empty slot")
+end)
+
+-- Item levels on gear: on for everyone on retail, off on Forever until turned on.
+T.test("bags: item levels are on for a new retail profile", function()
+    for _, game in ipairs({ "retail" }) do
+        local on = game == "retail"
+        local DUI = stub.Load({ bags = true, game = on and "retail" or nil, before = setup })
+        stub.RunTimers()
+        for _, key in ipairs({ "showLevel", "bank.showLevel", "viewer.showLevel" }) do
+            T.eq(DUI:Get("Bags", key), on, game .. " " .. key)
+        end
+        DUI.Profiles.Create("Fresh")
+        DUI.DB.Init()
+        local bags = DUI.DB.Fill(DaylightUIDB.profileData.Fresh).modules.Bags
+        T.eq(bags.showLevel, on, game .. ": a profile made later, after a reload")
+        T.falsy(bags.bank.ownLook, game .. ": the bank still follows the bags")
+    end
+end)
+
+T.test("bags: item levels come on for retail players from before too, and a saved off stays off", function()
+    local Check = require("release_check")
+    local KEYS = { "showLevel", "bank.showLevel", "viewer.showLevel" }
+    local function load(saved, game)
+        local DUI = stub.Load({ bags = true, game = game, before = function() setup(); _G.DaylightUIDB = saved end })
+        stub.RunTimers()
+        return DUI
+    end
+    for game, from in pairs({ retail = "release_data_retail" }) do
+        local on = game == "retail"
+        local DUI = load(Check.Copy(require(from).saved), on and "retail" or nil)
+        for _, key in ipairs(KEYS) do T.eq(DUI:Get("Bags", key), on, game .. " " .. key) end
+        T.falsy(DUI:Get("Bags", "bank.ownLook"), game .. ": the bank still follows the bags")
+        DUI:Set("Bags", "showLevel", not on)
+        stub.FireEvent("PLAYER_LOGOUT")
+        DUI = load(Check.Copy(_G.DaylightUIDB), on and "retail" or nil)
+        T.eq(DUI:Get("Bags", "showLevel"), not on, game .. ": the player's own pick stays")
+    end
+end)
+
+-- An older cloak on retail: its link still gives the level from before the game scaled
+-- old gear down (541), the item itself is 79, as its tooltip says.
+T.test("bags: a retail item shows the level its tooltip says, not the one in its link", function()
+    local LINK = "|Hitem:4|h"
+    local lines, reads = nil, 0
+    local ns
+    local DUI = stub.Load({ bags = true, game = "retail", before = function()
+        setup()
+        _G.ItemLocation = { CreateFromBagAndSlot = function(_, bag, slot) return { bag = bag, slot = slot } end }
+        C_Item.DoesItemExist = function() return true end
+        C_Item.IsBoundToAccountUntilEquip = function() return false end
+        C_Item.GetItemInfoInstant = function(link)
+            if link == LINK or link == 4 then return 4, "Armor", "Cloth", "INVTYPE_CLOAK", 1, 4, 1 end
+            return 1, "Misc", "Junk", "", 1, 15, 0
+        end
+        C_Item.GetDetailedItemLevelInfo = function(link) if link == LINK then return 541, false, 541 end end
+        C_Item.GetCurrentItemLevel = function(at) if at.bag == 0 and at.slot == 4 then return 80 end end
+        _G.C_TooltipInfo = { GetBagItem = function(bag, slot)
+            if bag == 0 and slot == 4 then reads = reads + 1; return lines and { lines = lines } end
+        end }
+    end })
+    stub.RunTimers()
+    ns = stub.bags
+    local info = world.items[0][4]
+    local btn = CreateFrame("Button", nil, UIParent)
+    ns.Items.Dress(btn)
+    local function shown() ns.Items.Details(btn, info, 0, 4); return ns.Items.Parts(btn).level:GetText() end
+    T.eq(shown(), "80", "no tooltip yet: the item in the slot is asked, not its link")
+    lines = { { type = 22, leftText = "Swarmcaller's Shroud" }, { type = 31, leftText = "|cffffd100Item Level 79 (541)|r" } }
+    T.eq(shown(), "79", "the tooltip's own number")
+    T.eq(ns.Search.Facts(0, 4, info).itemLevel, 79, "searching and sorting go by it too")
+    local n = reads
+    shown()
+    T.eq(reads, n, "read once per item")
+    lines = { { type = 31, leftText = "Item Level 81" } }
+    stub.FireEvent("PLAYER_LEVEL_UP", 81)
+    T.eq(shown(), "81", "a new level: asked again")
+    -- Saved for the other characters' view, where only the link would be left.
+    ns.Saved.SaveBags()
+    local rec
+    for _, c in ipairs(DUI.DB.Character().inventory.bags) do
+        for _, r in pairs(c.items) do if r[1] == LINK then rec = r end end
+    end
+    T.eq(rec and rec[6], 81, "the saved copy keeps the real level")
+    _G.C_TooltipInfo = nil
 end)

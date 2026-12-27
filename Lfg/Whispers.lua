@@ -83,10 +83,10 @@ local function senderInfo(guid)
 end
 
 -- Logs one whisper. text, name and guid may be secret; lineID never is (the chat line,
--- for Report).
-function Whispers.Add(text, name, guid, lineID)
+-- for Report). me: the player's own words, to that name.
+function Whispers.Add(text, name, guid, lineID, me)
     local class, level = senderInfo(guid)
-    local e = { text = text, name = name, guid = guid, lineID = plainNumber(lineID), class = class, level = level, at = GetTime() }
+    local e = { text = text, name = name, guid = guid, lineID = plainNumber(lineID), class = class, level = level, at = GetTime(), me = me }
     table.insert(log, 1, e)
     Whispers.Trim()
     DUI.Fire("LfgWhisper")
@@ -116,11 +116,10 @@ function Whispers.Clear()
 end
 
 -- Only whispers to the player: not their own (WHISPER_INFORM), not Battle.net's.
--- None are kept on retail, where the window that lists them is never made.
-local function onWhisper(_, ...)
+local function onWhisper(event, ...)
     local text, name = ...
     local lineID, guid = select(11, ...)
-    Whispers.Add(text, name, guid, lineID)
+    Whispers.Add(text, name, guid, lineID, event == "CHAT_MSG_WHISPER_INFORM" or nil)
 end
 DUI.RegisterEvent("CHAT_MSG_WHISPER", onWhisper)
 
@@ -225,7 +224,8 @@ end
 -- built with W.OpenMenu rather than the game's player menu.
 local function social() return DUI.Social and DUI.Social.Data end
 
-function Whispers.Menu(owner, e, name)
+-- more: what else a page offers, { { key, words, fn }, ... }, at the end.
+function Whispers.Menu(owner, e, name, more)
     if not name then return end
     local keys, values = {}, {}
     local function add(k, v) keys[#keys + 1] = k; values[k] = v end
@@ -238,6 +238,8 @@ function Whispers.Menu(owner, e, name)
     if report == "Chat" then add("report", REPORT_CHAT or L["Report chat"])
     elseif report then add("report", REPORT_IN_WORLD_PLAYER or L["Report player"]) end
     add("copy", COPY_CHARACTER_NAME or L["Copy character name"])
+    local fns = {}
+    for _, m in ipairs(more or {}) do add(m[1], m[2]); fns[m[1]] = m[3] end
     DUI.Widgets.OpenMenu(owner, keys, values, nil, function(k)
         local S = social()
         if k == "whisper" then data().Whisper(name)
@@ -245,7 +247,8 @@ function Whispers.Menu(owner, e, name)
         elseif k == "friend" and S then S.AddFriend(name)
         elseif k == "ignore" and S then S.Ignore(name)
         elseif k == "report" and S then S.ReportWhisper(name, e.guid, e.lineID)
-        elseif k == "copy" and S then S.CopyName(name) end
+        elseif k == "copy" and S then S.CopyName(name)
+        elseif fns[k] then fns[k]() end
     end, nil, { atCursor = true, whisper = { whisper = { name = name } } })
 end
 

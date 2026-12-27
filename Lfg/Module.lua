@@ -15,8 +15,8 @@ DUI:RegisterModule("GroupFinder", {
     options = ns.OPTIONS,
     OnEnable = function(mod)
         ns.module = mod
-        -- This fork already ships Daylight UI's group finder. Upstream's Retail
-        -- finder is still being made and would replace that window.
+        -- This fork keeps Daylight UI's group finder. Upstream's Retail finder
+        -- (Retail/) stays loaded but unstarted.
         ns.Window.SwapInit()
         ns.Listing.WatchRole()
         if ns.Window.Ours() then ns.Window.Build(mod) end
