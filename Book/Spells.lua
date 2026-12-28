@@ -57,7 +57,7 @@ local function color(fs, c, a) DUI.Palette.Paint(fs, "SetTextColor", c, a or 1) 
 -- New spell glow
 -- ---------------------------------------------------------------------
 
-local function seenKey(cell) return cell.spellID or cell.name end
+local function seenKey(cell) return cell.baseID or cell.spellID or cell.name end
 
 -- The very first read only records what's there, so nothing glows.
 function Spells.Seen()
@@ -72,8 +72,14 @@ end
 
 function Spells.IsNew(cell)
     local seen = Spells.Seen()
+    -- A group glows as long as a spell inside it does.
+    if cell.members and not cell.offSpec then
+        local new = false
+        for _, inside in ipairs(cell.members) do new = Spells.IsNew(inside) or new end
+        return new
+    end
     -- Lower ranks are never new, even if they only now appear in the list.
-    if not seen or cell.passive or cell.future or cell.low then return false end
+    if not seen or cell.passive or cell.future or cell.low or cell.offSpec or cell.flyout then return false end
     local key = seenKey(cell)
     if key == nil then return false end
     if Spells.seeding then seen[key] = true; return false end
@@ -84,6 +90,20 @@ function Spells.MarkSeen(cell)
     local seen = Spells.Seen()
     local key = cell and seenKey(cell)
     if seen and key ~= nil then seen[key] = true end
+end
+
+-- Groups were skipped before, so their spells were never seen: the first read
+-- with groups records them, and only later ones glow.
+function Spells.SeedGroups(data)
+    local char = DUI.DB and DUI.DB.Character and DUI.DB.Character()
+    if not char or char.spellGroupsSeen or #data.sections == 0 then return end
+    char.spellGroupsSeen = true
+    if not char.spellsSeen then return end
+    for _, section in ipairs(data.sections) do
+        for _, cell in ipairs(section.spells) do
+            for _, inside in ipairs(cell.members or {}) do Spells.MarkSeen(inside) end
+        end
+    end
 end
 
 -- ---------------------------------------------------------------------
@@ -152,10 +172,46 @@ local function makeCell(parent)
     b:SetScript("OnLeave", function(self) Spells.Leave(self) end)
     b:SetScript("OnDragStart", function(self) if not Spells.binding then Spells.Drag(self) end end)
     b:SetScript("OnClick", function(self, button)
-        if Spells.binding then Spells.BindClick(self, button)
+        local cell = self.cell
+        if cell and cell.flyout and button == "LeftButton" and not Spells.frozen
+            and not IsModifiedClick("CHATLINK") and not IsModifiedClick("PICKUPACTION") then
+            ns.Groups.Toggle(self)
+        elseif Spells.binding then Spells.BindClick(self, button)
         else Spells.Modified(self, button) end
     end)
     return b
+end
+Spells.MakeCell = makeCell   -- a group's tray holds the same cells (Groups.lua)
+
+-- Every spell cell showing in the list.
+function Spells.Cells()
+    local out = {}
+    for _, p in ipairs(Spells.page and Spells.page.stack.used or {}) do
+        for _, b in ipairs(p.cells or {}) do if b:IsShown() and b.cell then out[#out + 1] = b end end
+    end
+    return out
+end
+
+-- Where a cell sits: x and y from the top left of what the list shows, its width,
+-- its column k and how many columns n there are.
+function Spells.BoxOf(cell)
+    local stack = Spells.page.stack
+    for _, p in ipairs(stack.used) do
+        for k, b in ipairs(p.cells or {}) do
+            if b == cell and p.cw and type(p.stackY) == "number" then
+                return { x = (k - 1) * (p.cw + Spells.COL_GAP), y = p.stackY - stack:Scrolled(), cw = p.cw, k = k, n = p.n or 2 }
+            end
+        end
+    end
+end
+
+-- How much of the list shows, top to bottom: the page's made or saved size while
+-- the client hasn't laid the list out yet.
+function Spells.View()
+    local h = Spells.page.stack.scroll:GetHeight()
+    if type(h) == "number" and h > 0 then return h end
+    local _, ht = ns.Window.PageSize("spells")
+    return ht - (Win.HEADER + 1) - Spells.TOP - Spells.FOOT
 end
 
 -- How many columns fit in width w.
@@ -172,6 +228,7 @@ local function layPair(pair, w)
         b:ClearAllPoints()
         b:SetPoint("TOPLEFT", pair, "TOPLEFT", (k - 1) * (cw + Spells.COL_GAP), 0)
         b:SetSize(cw, Spells.ROW)
+        b.lastColumn = k == n   -- a group's tray opens to the left there
     end
 end
 
@@ -205,7 +262,7 @@ function Spells.PaintCell(b, cell)
     b.icon:ClearAllPoints()
     b.icon:SetPoint("TOPLEFT", b.well, "TOPLEFT", t, -t)
     b.icon:SetPoint("BOTTOMRIGHT", b.well, "BOTTOMRIGHT", -t, t)
-    local off = cell.future
+    local off = cell.future or cell.offSpec
     b.icon:SetDesaturated(off and true or false)
     b.icon:SetAlpha(1)
     b.name:SetText(cell.name)
@@ -228,6 +285,7 @@ function Spells.PaintCell(b, cell)
     Spells.PaintCooldown(b)
     Spells.PaintAutocast(b)
     Spells.PaintBars(b)
+    if ns.Groups then ns.Groups.PaintArrow(b) end
 end
 
 -- A spell not yet hovered glows in the accent.
@@ -253,10 +311,25 @@ function Spells.PaintAutocast(b)
     end
 end
 
+-- Whether a row's spell is one that belongs on a bar and is on none. A group
+-- counts as one button, so only its own row can be missing.
+function Spells.Missing(cell)
+    if cell.pet or cell.future or cell.passive or cell.offSpec or cell.inFlyout then return false end
+    if cell.flyout then
+        local A = C_ActionBar
+        if type(A) ~= "table" or type(A.FindFlyoutActionButtons) ~= "function" then return false end
+        local sets = Enum and Enum.ActionBarSet
+        local set = sets and ((DUI.Pad and DUI.Pad.On() and sets.Gamepad) or sets.Mkb) or nil
+        local slots = A.FindFlyoutActionButtons(cell.flyout, set)
+        return not (type(slots) == "table" and #slots > 0)
+    end
+    return Spells.OffBars(cell.spellID)
+end
+
 -- Whether this row's spell is on no bar, for the sheen (Spells.Sheen).
 function Spells.PaintBars(b)
     local cell = b.cell
-    b.offBars = cell ~= nil and not (cell.pet or cell.future or cell.passive) and Spells.OffBars(cell.spellID) or nil
+    b.offBars = cell ~= nil and Spells.Missing(cell) or nil
     if not b.offBars then b.sheen:Hide() end
 end
 
@@ -317,7 +390,7 @@ function Spells.SubLine(cell)
     end
     if cell.rank then return cell.rank end
     if cell.passive then return SPELL_PASSIVE or L["Passive"] end
-    return ""
+    return cell.groupName or ""
 end
 
 -- True when the spell sits on no action bar, so the tooltip can say so as the
@@ -345,6 +418,10 @@ end
 -- The tooltip line for a spell that's on no bar, in the accent like any hint.
 function Spells.BarLine(Tips, spellID)
     if not Spells.OffBars(spellID) then return false end
+    return Spells.OffLine(Tips)
+end
+
+function Spells.OffLine(Tips)
     Tips.Text(TALENT_BUTTON_TOOLTIP_NOT_ON_ACTION_BAR or L["This ability is not on your action bars."], { Style.Accent() })
     return true
 end
@@ -357,30 +434,34 @@ function Spells.Enter(b)
     local cell = b.cell
     if not cell then return end
     DUI.Win.Parts.Light(b.hover, true)
-    if b.new then
+    if b.new and not cell.members then
         b.new = nil
         b.glow:Hide()
         Spells.MarkSeen(cell)
+        local group = b.inTray and ns.Groups.row
+        if group then Spells.PaintNew(group) end
     end
     Spells.hovered = b
     Spells.Tip(b)
-    Spells.Mark(not (cell.pet or cell.future or cell.passive) and cell.spellID or nil)
+    local lit = not (cell.pet or cell.future or cell.passive or cell.offSpec)
+    Spells.Mark(lit and (cell.baseID or cell.spellID) or nil, lit and (cell.flyout or cell.inFlyout) or nil)
 end
 
 -- Tells the action bars which spell to light on them while it's hovered here
 -- (the game's book marks its own bars: UpdateOnBarHighlightMarksBySpell); nil
 -- takes the light off. Only colors change on the bars. Sent a frame later:
 -- the cast button laid over a row makes the row leave and enter again at once.
-function Spells.Mark(spellID)
-    Spells.wantMark = spellID
+-- `group` is a group that pops out: its button lights too.
+function Spells.Mark(spellID, group)
+    Spells.wantMark, Spells.wantGroup = spellID, group
     if Spells.markPending then return end
     Spells.markPending = true
     C_Timer.After(0, function()
         Spells.markPending = nil
-        local want = Spells.wantMark
-        if Spells.marked == want then return end
-        Spells.marked = want
-        DUI.Fire("BookSpellHover", want)
+        local want, inside = Spells.wantMark, Spells.wantGroup
+        if Spells.marked == want and Spells.markedGroup == inside then return end
+        Spells.marked, Spells.markedGroup = want, inside
+        DUI.Fire("BookSpellHover", want, inside)
     end)
 end
 
@@ -399,10 +480,10 @@ function Spells.Tip(b)
     end
     local Tips = DUI.Tips   -- appended under the spell's own lines
     Tips.Clear()
-    local any = not (cell.pet or cell.future) and Spells.BarLine(Tips, cell.spellID)
+    local any = Spells.Missing(cell) and Spells.OffLine(Tips)
     if InCombatLockdown() and not cell.passive then
         -- When frozen, Fight.lua's buttons still cast; only dragging is blocked.
-        Tips.Text(Spells.frozen and L["Dragging spells to your bars works out of combat."]
+        Tips.Text((Spells.frozen or cell.offSpec or cell.flyout) and L["Dragging spells to your bars works out of combat."]
             or L["Clicking and dragging work out of combat."], Tips.WARN)
         any = true
     end
@@ -436,7 +517,8 @@ function Spells.Modified(b, button)
     local cell = b.cell
     if not cell or button ~= "LeftButton" or type(IsModifiedClick) ~= "function" then return end
     if not IsModifiedClick("CHATLINK") then
-        if IsModifiedClick("PICKUPACTION") then Spells.Pickup(cell) end
+        if IsModifiedClick("PICKUPACTION") then Spells.Pickup(cell)
+        elseif b.inTray and not cell.offSpec and not Spells.frozen then ns.Groups.Close() end   -- it was cast
         return
     end
     local insert = DUI.InsertLink
@@ -641,6 +723,9 @@ function Spells.Build(page)
     page.search = box
     page.chips = {}
     page.stack = Win.Parts.Stack(page, { top = Spells.TOP, bottom = Spells.FOOT })
+    page.stack.scroll:HookScript("OnVerticalScroll", function()
+        if DUI.IS_RETAIL and not Spells.filling then ns.Groups.Scrolled() end
+    end)
     page.switch = makeSwitch(page, "hideLowRanks", L["Hide lower ranks"])
     page.passives = makeSwitch(page, "hidePassives", L["Hide passives"])
     page.bind = makeBind(page)
@@ -696,6 +781,9 @@ function Spells.Cooldowns()
     if not (page and page:IsVisible()) then return end
     for _, b in ipairs(page.stack.used) do
         if b.cells then for _, c in ipairs(b.cells) do if c:IsShown() and c.cell then Spells.PaintCooldown(c) end end end
+    end
+    if DUI.IS_RETAIL then
+        for _, c in ipairs(ns.Groups.Tiles()) do Spells.PaintCooldown(c) end
     end
     -- The hovered spell's tooltip shows its cooldown: draw it again, as the game's book does.
     local over = Spells.hovered
@@ -860,6 +948,10 @@ function Spells.Render(page, ease)
                 for _, low in ipairs(cell.lows) do if matches(low, want) then lows[#lows + 1] = low end end
                 if matches(cell, want) or #lows > 0 then cells[#cells + 1] = cell end
                 for _, low in ipairs(lows) do cells[#cells + 1] = low end
+                -- A search reaches into a group and lists what it finds there.
+                for _, inside in ipairs(want and cell.members or {}) do
+                    if matches(inside, want) then cells[#cells + 1] = inside end
+                end
             end
         end
         if #cells > 0 then
@@ -1020,6 +1112,7 @@ function Spells.Fill(page, keep, ease)
     local at = keep and page.stack:Scrolled() or 0
     Spells.descs = {}
     Spells.data = ns.SpellData.Read(ns.Setting("hideLowRanks") == false)
+    Spells.SeedGroups(Spells.data)
     layoutChips(page)
     page.switch:SetShown(Spells.data.anyLow)
     paintSwitch(page.switch)
@@ -1034,9 +1127,13 @@ function Spells.Fill(page, keep, ease)
     Spells.filter = nil
     local t = page.search:GetText() or ""
     if t ~= "" then Spells.filter = string.lower(t) end
+    -- The list goes to its top and back here: that isn't the player scrolling.
+    Spells.filling = true
     Spells.Render(page, ease)
     Spells.renderUnit = DUI.Pixel.Px(page, 1)
     page.stack:ScrollTo(at)
+    Spells.filling = nil
+    if DUI.IS_RETAIL then ns.Groups.Refresh() end
     Spells.TryJumpPet()
 end
 
@@ -1075,6 +1172,7 @@ function Spells.Search(text)
     local page = Spells.page
     if not (page and Spells.data) then return end
     if Spells.frozen then Spells.dirty = true; return end
+    if DUI.IS_RETAIL then ns.Groups.Close() end
     Spells.filter = (type(text) == "string" and text ~= "") and string.lower(text) or nil
     Spells.Render(page)
 end
@@ -1100,7 +1198,8 @@ function Spells.Prepare(f)
 end
 
 -- Every castable row with its box in list coordinates (x, y from the top, w, h)
--- and what it casts (attrs).
+-- and what it casts (attrs). A group casts nothing: it carries its cell (group) and
+-- what its tray is placed by, and Fight.lua gives it a button that opens the tray.
 function Spells.Rows(page)
     local out = {}
     local cast = ns.Cast
@@ -1109,9 +1208,10 @@ function Spells.Rows(page)
             for k = 1, p.n or 2 do
                 local b = p.cells[k]
                 local attrs = b and b:IsShown() and b.cell and cast and cast.Attributes(b.cell)
-                if attrs then
+                local group = b and b:IsShown() and b.cell and b.cell.members and #b.cell.members > 0 and b.cell or nil
+                if attrs or group then
                     out[#out + 1] = { row = b, x = (k - 1) * (p.cw + Spells.COL_GAP), y = p.stackY, w = p.cw, h = Spells.ROW,
-                        attrs = attrs }
+                        attrs = attrs or {}, group = group, cw = p.cw, k = k, n = p.n or 2 }
                 end
             end
         end
@@ -1137,6 +1237,7 @@ function Spells.Freeze(on)
         if M then M.Fade(c, from, to, M.FAST) else c:SetAlpha(to) end
         c:EnableMouse(not on)
     end
+    if DUI.IS_RETAIL then ns.Groups.Close() end   -- a tray belongs to the fight or to the time out of it
     if on and page.search.ClearFocus then page.search:ClearFocus() end
     page.stack.bar.Lock(on)
     if not on and Spells.dirty and page:IsVisible() then Spells.Fill(page, true) end

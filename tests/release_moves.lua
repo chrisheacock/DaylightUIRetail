@@ -15,13 +15,11 @@ return {
         ["Bags.showLevel"] = "item levels in the bags are on for every retail player; one turned off stays off",
         ["Bags.bank.showLevel"] = "item levels in the bags are on for every retail player; one turned off stays off",
         ["Bags.viewer.showLevel"] = "item levels in the bags are on for every retail player; one turned off stays off",
+        ["Nameplates.castTarget"] = "enemy cast bars name who the spell is aimed at, on for every retail player with the other plate cues",
     },
     frames = {},
     plates = {},
     retail = { values = {
-        ["general.damage.spread"] = "retail's own damage numbers burst out sideways, and Daylight UI flattened them",
-        ["Bags.showLevel"] = "item levels in the bags are on for every retail player; one turned off stays off",
-        ["Bags.bank.showLevel"] = "item levels in the bags are on for every retail player; one turned off stays off",
-        ["Bags.viewer.showLevel"] = "item levels in the bags are on for every retail player; one turned off stays off",
+        ["Nameplates.castTarget"] = "enemy cast bars name who the spell is aimed at, on for every retail player with the other plate cues",
     }, frames = {}, plates = {} },
 }

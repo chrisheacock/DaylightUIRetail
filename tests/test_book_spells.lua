@@ -72,7 +72,7 @@ T.test("book spells: a section per skill line the game lists, shouldHide left ou
     T.truthy(d.anyLow)
 end)
 
-T.test("book spells: no pop-out spells in Classic: the Stances flyout is skipped, its spells listed one by one", function()
+T.test("book spells: a flyout with no known spells is skipped, and loose spells stay listed", function()
     local ns = load()
     local d = ns.SpellData.Read(false)
     T.deq(sectionNames(d), { "General", "Arms", "Fury", "Protection" })
@@ -214,19 +214,16 @@ T.test("book spells: two ranks of a spell the game doesn't call low: only the hi
         "Blessing of Might Rank 2", "Blessing of Might Rank 1" })
 end)
 
--- A player's Paladin: the Blessings are a flyout in Retribution, its spells listed
--- loose highest rank first, with no low-rank flag.
+-- A player's Paladin: the Blessings listed highest rank first, with no low-rank flag.
 T.test("book spells: the Paladin's Blessings are listed one by one, lower ranks under the highest", function()
     local book = BW.MageBook()
-    local blessings = { 20217, 19838, 19835, 19740, 19850, 19742 }
-    table.insert(book.lines[2].items, { name = "Blessings", flyout = blessings, flyoutID = 2 })
     local loose = {
         { "Blessing of Kings", nil, 20217 }, { "Blessing of Might", "Rank 3", 19838 },
         { "Blessing of Might", "Rank 2", 19835 }, { "Blessing of Might", "Rank 1", 19740 },
         { "Blessing of Wisdom", "Rank 2", 19850 }, { "Blessing of Wisdom", "Rank 1", 19742 },
     }
     for _, l in ipairs(loose) do
-        table.insert(book.lines[2].items, { name = l[1], sub = l[2], spellID = l[3], icon = 23, loose = true })
+        table.insert(book.lines[2].items, { name = l[1], sub = l[2], spellID = l[3], icon = 23 })
     end
     local ns = load({ book = book })
     local page = openBook(ns)
@@ -238,16 +235,18 @@ T.test("book spells: the Paladin's Blessings are listed one by one, lower ranks 
         "Blessing of Wisdom Rank 2", "Blessing of Wisdom Rank 1" })
 end)
 
--- The mage's Portal flyout: the game's book here shows only its spells, so does ours.
-T.test("book spells: Portal's spells are rows of their own, dragged from their own book slots", function()
+-- The mage's Portal flyout is one row holding its spells.
+T.test("book spells: Portal is one row with its spells inside, dragged from its own book slot", function()
     local book = BW.MageBook()
     table.insert(book.lines[2].items, { name = "Portal", icon = 31, flyout = { 11417, 11418 }, flyoutID = 3 })
     table.insert(book.lines[2].items, { name = "Portal: Orgrimmar", spellID = 11417, icon = 32, loose = true })
     table.insert(book.lines[2].items, { name = "Portal: Undercity", spellID = 11418, icon = 33, loose = true })
     local ns = load({ book = book })
     local page = openBook(ns)
-    T.deq(names(page), { "Attack", "Fireball Rank 3", "Fire Blast Rank 1", "Portal: Orgrimmar", "Portal: Undercity" })
-    local b = cellOf(page, "Portal: Orgrimmar")
+    T.deq(names(page), { "Attack", "Fireball Rank 3", "Fire Blast Rank 1", "Portal" })
+    local b = cellOf(page, "Portal")
+    T.eq(#b.cell.members, 2)
+    T.eq(b.cell.members[1].spellID, 11417)
     b:GetScript("OnDragStart")(b)
     local up = BW.Calls("PickupSpellBookItem")
     T.eq(#up, 1)

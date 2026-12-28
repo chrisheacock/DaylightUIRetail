@@ -212,7 +212,7 @@ T.test("forever character: ranged and ammo slots, six stat groups and every page
     T.truthy(ns.Slots.frames.Ranged ~= nil); T.truthy(ns.Slots.frames.Ammo ~= nil)
     T.eq(table.concat(ns.Gear.BOTTOM, " "), "MainHand SecondaryHand Ranged")
     T.eq(table.concat(ns.Stats.GROUPS, " "), "attributes attack ranged spell defense resistances")
-    T.isnil(ns.Stats.ROWS.enhancements, "this fork never used the two-group sheet")
+    T.truthy(ns.Stats.ROWS.hero and ns.Stats.ROWS.enhancements, "the Stats tab's rows sit beside them")
     local pages = {}
     for _, p in ipairs(ns.Window.PAGES) do pages[#pages + 1] = p.id end
     T.eq(table.concat(pages, " "), "character pet reputation skills pvp currency statistics")
@@ -221,28 +221,29 @@ T.test("forever character: ranged and ammo slots, six stat groups and every page
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
--- The right column: the game's three side tabs as chips (PAPERDOLL_SIDEBARS).
-T.test("retail sidebar: three chips, Stats picked on open", function()
+-- The right column: the game's three side tabs (PAPERDOLL_SIDEBARS).
+local function plain(fs) return ((fs:GetText() or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+T.test("retail sidebar: three tabs, Stats picked on open", function()
     local _, ns = open({ class = "PALADIN", specIndex = 2 })
     local S = ns.Sidebar
     T.eq(table.concat(S.PANES, " "), "stats titles sets")
-    for _, id in ipairs(S.PANES) do T.truthy(S.chips[id] and S.chips[id]:IsShown(), id .. " chip") end
+    for _, id in ipairs(S.PANES) do T.truthy(S.tabs[id] and S.tabs[id]:IsShown(), id .. " tab") end
     T.eq(S.current, "stats")
-    T.truthy(S.chips.stats.on); T.falsy(S.chips.titles.on)
+    T.truthy(S.tabs.stats.picked); T.falsy(S.tabs.titles.picked)
     T.eq(ns.window.pages.character.stats:IsShown(), true)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
 
-T.test("retail sidebar: a chip swaps the pane, and the stats come back", function()
+T.test("retail sidebar: a tab swaps the pane, and the stats come back", function()
     local _, ns = open({ class = "PALADIN", specIndex = 2 })
     local S, page = ns.Sidebar, ns.window.pages.character
-    S.chips.titles:Click(); stub.RunTimers()
+    S.tabs.titles:Click(); stub.RunTimers()
     T.eq(S.current, "titles")
     T.eq(page.stats:IsShown(), false); T.eq(S.level:IsShown(), false)
     T.eq(S.panes.titles.frame:IsShown(), true)
-    S.chips.sets:Click(); stub.RunTimers()
+    S.tabs.sets:Click(); stub.RunTimers()
     T.eq(S.panes.titles.frame:IsShown(), false); T.eq(S.panes.sets.frame:IsShown(), true)
-    S.chips.stats:Click(); stub.RunTimers()
+    S.tabs.stats:Click(); stub.RunTimers()
     T.eq(page.stats:IsShown(), true); T.eq(S.level:IsShown(), true)
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
 end)
@@ -254,10 +255,10 @@ T.test("retail sidebar: the footer's Equipment sets button opens the Sets pane, 
     T.truthy(ns.Sets.IsOpen(), "this fork still opens its sets panel")
 end)
 
-T.test("character: this Retail fork keeps the sidebar chips", function()
+T.test("character: this Retail fork keeps the sidebar tabs", function()
     local _, ns = open({ class = "PALADIN", specIndex = 2 })
     T.truthy(ns.Sidebar)
-    T.truthy(ns.Sidebar.chips.stats)
+    T.truthy(ns.Sidebar.tabs.stats)
     T.truthy(string.find(ns.window.pages.character.foot.level:GetText() or "", "Item level", 1, true), "the footer keeps its item level")
 end)
 
@@ -269,13 +270,13 @@ T.test("retail stats: the item level leads the column, with what's in the bags",
     local S = ns.Sidebar
     local shown, overall, equipped = ns.Gear.Levels()
     T.eq(shown, math.floor(CW.state.stats.avg)); T.eq(overall, math.floor(CW.state.stats.avg + 1)); T.eq(equipped, CW.state.stats.avg)
-    T.eq(S.level.num:GetText(), tostring(shown))
-    T.eq((select(2, S.level.num:GetFont())), 26)
+    T.eq(plain(S.level.num), tostring(shown))
+    T.eq((select(2, S.level.num:GetFont())), 62)
     T.truthy(string.find(S.level.sub:GetText(), tostring(overall) .. " in bags", 1, true), S.level.sub:GetText())
     T.truthy(string.find(ns.window.pages.character.foot.level:GetText() or "", "Item level", 1, true), "the footer still shows the item level")
     CW.state.retail.minLevel = shown + 30
     stub.FireEvent("PLAYER_AVG_ITEM_LEVEL_UPDATE"); stub.RunTimers()
-    T.eq(S.level.num:GetText(), tostring(shown + 30))
+    T.eq(plain(S.level.num), tostring(shown + 30))
     T.falsy(string.find(S.level.sub:GetText(), "in bags", 1, true), "nothing better in the bags than what shows")
 end)
 
@@ -297,8 +298,46 @@ T.test("retail stats: mastery sits under Attributes on this fork's sheet", funct
     T.eq(ns.Stats.Text(rowOf(ns.Stats.Read("attributes"), "mastery")), "31.25%")
 end)
 
+T.test("retail stats: a percent knows its rating, none where the game has none", function()
+    local _, ns = open({ class = "PALADIN", specIndex = 2 })
+    local S = ns.Stats
+    CW.state.retail.ratings = { [18] = 1840, [26] = 3310, [29] = 720, [9] = 2940 }
+    local rows = S.Read("enhancements")
+    T.eq(rowOf(rows, "haste").rating, 1840)
+    T.eq(rowOf(rows, "mastery").rating, 3310)
+    T.eq(rowOf(rows, "versatility").rating, 720)
+    T.eq(rowOf(rows, "crit").rating, 2940)
+    T.isnil(rowOf(rows, "speed").rating, "no rating: no number")
+    T.isnil(rowOf(rows, "dodge").rating)
+    ns.Window.Refresh(); stub.RunTimers()
+    local page = ns.window.pages.character
+    local found
+    for _, r in ipairs(page.stats.groups.enhancements.rows) do
+        if r.row and r.row.id == "haste" then found = r end
+    end
+    T.eq(found.value:GetText(), "12.4%", "one decimal: the hover has the rest")
+end)
+
 T.test("retail stats: a spec switch still redraws, no error", function()
     local _, ns = open({ class = "PALADIN", specIndex = 2 })
+    CW.state.retail.ratings = { [18] = 1840 }
+    T.eq(rowOf(ns.Stats.Read("enhancements"), "haste").rating, 1840)
+    CW.state.secret = true
+    T.eq(rowOf(ns.Stats.Read("enhancements"), "haste").rating, 1840)
+    ns.Window.Refresh(); stub.RunTimers()
+    T.eq(#stub.errors, 0, tostring(stub.errors[1]))
+end)
+
+T.test("retail stats: speed repaints on its own event, a spec switch too", function()
+    local _, ns = open({ class = "PALADIN", specIndex = 2 })
+    CW.state.retail.speed = 9.3
+    stub.FireEvent("SPEED_UPDATE"); stub.RunTimers()
+    local page = ns.window.pages.character
+    local seen
+    for _, r in ipairs(page.stats.small) do
+        if r:IsShown() and r.row.id == "speed" then seen = r.value:GetText() end
+    end
+    T.eq(seen, "9%")
     CW.state.specIndex = 1
     stub.FireEvent("ACTIVE_TALENT_GROUP_CHANGED"); stub.RunTimers()
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
@@ -311,7 +350,7 @@ local TITLES = { { name = "Private ", known = true }, { name = "Corporal", known
 local function openPane(id, spec)
     spec.class, spec.specIndex = spec.class or "PALADIN", spec.specIndex or 2
     local DUI, ns = open(spec)
-    ns.Sidebar.chips[id]:Click(); stub.RunTimers()
+    ns.Sidebar.tabs[id]:Click(); stub.RunTimers()
     return ns, DUI
 end
 
@@ -569,9 +608,11 @@ end)
 T.test("retail stats: each row's hover is the game's text", function()
     local _, ns = open({ class = "PALADIN", specIndex = 2 })
     local made, asked = {}, {}
-    for _, group in ipairs(ns.Stats.GROUPS) do
-        for _, r in ipairs(ns.window.pages.character.stats.groups[group].rows) do
-            if r:IsShown() and r.row and r.row.game then
+    local stats = ns.window.pages.character.stats
+    local lists = { stats.groups.attributes.rows, stats.groups.enhancements.rows, stats.small }
+    for _, list in ipairs(lists) do
+        for _, r in ipairs(list) do
+            if r:IsShown() and r.row then
                 T.eq(type(r.row.game), "string", r.row.id .. " knows the game's function")
                 if not _G[r.row.game] then
                     made[#made + 1] = r.row.game
@@ -582,9 +623,9 @@ T.test("retail stats: each row's hover is the game's text", function()
         end
     end
     _G.PaperDollStatTooltip = function(f) GameTooltip:SetOwner(f, "ANCHOR_RIGHT"); GameTooltip:SetText(f.tooltip); GameTooltip:Show() end
-    for _, group in ipairs(ns.Stats.GROUPS) do
-        for _, r in ipairs(ns.window.pages.character.stats.groups[group].rows) do
-            if r:IsShown() and r.row and r.row.game then ns.CharacterPage.StatTip(r); T.truthy(asked[r.row.game], r.row.id) end
+    for _, list in ipairs(lists) do
+        for _, r in ipairs(list) do
+            if r:IsShown() and r.row then ns.CharacterPage.StatTip(r); T.truthy(asked[r.row.game], r.row.id) end
         end
     end
     for _, name in ipairs(made) do _G[name] = nil end

@@ -594,7 +594,7 @@ end)
 
 T.test("nameplates: the cast bar names who the cast is aimed at, in their class color, secret names and all", function()
     local NP = login()
-    T.eq(NP.DEFAULTS.castTarget, false, "off as shipped")
+    T.eq(NP.DEFAULTS.castTarget, true, "on as shipped")
     DaylightUI:Set("Nameplates", "castTarget", true)
     stub.RunTimers()
     -- The client always answers these secret.
@@ -894,6 +894,8 @@ local function plain(v) while type(v) == "table" do v = stub.Plain(v) end return
 
 T.test("nameplates: cast bar text left as shipped looks as it always did", function()
     local NP = login()
+    -- Retail names the cast's target beside the time; this is the layout without it.
+    DaylightUI:Set("Nameplates", "castTarget", false); stub.RunTimers()
     local p = added("nameplate1")
     local c = p.cast
     T.eq(NP.DEFAULTS.castSpell.show, true)
@@ -1072,12 +1074,11 @@ local function interrupt(on)
 end
 
 -- What the player sees: is a layer over the fill showing?
-local function shows(tex)
-    return tex ~= nil and tex:IsShown() == true and (stub.Plain(tex:GetAlpha()) or 0) > 0.99
+local function shows(p, tex)
+    return tex ~= nil and stub.Drawn(tex, p.cast) > 0.99
 end
-local function blue(p) return p.cast.look ~= nil and shows(p.cast.look.wait) end
-local function gray(p) return p.cast.look ~= nil and shows(p.cast.look.lock) end
-local function padlock(p) return p.cast.look ~= nil and shows(p.cast.look.icon) end
+local function blue(p) return p.cast.look ~= nil and shows(p, p.cast.look.wait) end
+local function gray(p) return p.cast.look ~= nil and shows(p, p.cast.look.lock) end
 
 for _, retail in ipairs({ false, true }) do
     local game = retail and "retail" or "Forever"
@@ -1090,7 +1091,6 @@ for _, retail in ipairs({ false, true }) do
         cast(p, true)
         T.isnil(p.cast.look and p.cast.look.wait, "no blue layer made")
         T.isnil(p.cast.look and p.cast.look.lock, "no gray layer made")
-        T.falsy(padlock(p))
     end)
 
     T.test("interrupt colors, " .. game .. ": usual color while ready, blue while it cools down, back at once", function()
@@ -1153,7 +1153,7 @@ for _, retail in ipairs({ false, true }) do
         stub.FireEvent("SPELL_UPDATE_COOLDOWN")
         cast(p, true)
         stub.FireEvent("UNIT_SPELLCAST_INTERRUPTED", "nameplate1", 1, 1, "Player-1")
-        T.falsy(blue(p)); T.falsy(gray(p)); T.falsy(padlock(p))
+        T.falsy(blue(p)); T.falsy(gray(p))
         interrupt(false)
         interrupt(true)
         T.falsy(blue(p), "a cooldown change doesn't paint over the red")
@@ -1166,7 +1166,7 @@ T.test("interrupt colors, Forever: the game's 'can't interrupt' flag is never sh
     login(false)
     local p = added("nameplate1")
     cast(p, true)
-    T.falsy(gray(p)); T.falsy(padlock(p))
+    T.falsy(gray(p))
     cd.on = true
     stub.FireEvent("SPELL_UPDATE_COOLDOWN")
     cast(p, true)
@@ -1174,18 +1174,18 @@ T.test("interrupt colors, Forever: the game's 'can't interrupt' flag is never sh
     T.falsy(p:IsEventRegistered("UNIT_SPELLCAST_NOT_INTERRUPTIBLE"))
 end)
 
-T.test("interrupt colors, retail: gray with a lock when nobody can interrupt it", function()
+T.test("interrupt colors, retail: gray when nobody can interrupt it", function()
     login(true)
     local p = added("nameplate1")
     cast(p, true)
-    T.truthy(gray(p), "gray"); T.truthy(padlock(p), "and the lock")
+    T.truthy(gray(p), "gray")
     cd.on = true
     stub.FireEvent("SPELL_UPDATE_COOLDOWN")
     cast(p, true)
     T.truthy(gray(p), "gray wins over blue")
     T.truthy(select(2, p.cast.look.lock:GetDrawLayer()) > select(2, p.cast.look.wait:GetDrawLayer()), "it lies on top")
     cast(p, false)
-    T.falsy(gray(p)); T.falsy(padlock(p)); T.truthy(blue(p))
+    T.falsy(gray(p)); T.truthy(blue(p))
     -- A shield dropping mid-cast.
     cast(p, true)
     stub.units.nameplate1.cast.notInterruptible = false
@@ -1203,11 +1203,9 @@ T.test("interrupt colors, retail: in a boss fight, flag and cooldown secret, sti
     stub.SetRestriction("Encounter", true)
     cd.secret = true
     cast(p, stub.Secret(true))
-    T.truthy(gray(p)); T.truthy(padlock(p))
-    T.eq(stub.Plain(p.cast.look.room:GetValue()), 1, "the name makes room for the lock")
+    T.truthy(gray(p))
     cast(p, stub.Secret(false))
-    T.falsy(gray(p)); T.falsy(padlock(p))
-    T.eq(stub.Plain(p.cast.look.room:GetValue()), 0, "no lock: no room")
+    T.falsy(gray(p))
     interrupt(true)
     T.truthy(blue(p), "used in the fight: blue")
     cast(p, stub.Secret(true))
@@ -1221,7 +1219,7 @@ T.test("interrupt colors, retail: in a boss fight, flag and cooldown secret, sti
     stub.LeaveCombat()
 end)
 
-T.test("interrupt colors, retail: the spell name moves right only where there is a lock to clear", function()
+T.test("interrupt colors, retail: gray is all there is, no icon, and the spell name stays put", function()
     login(true, { off = true })
     local p = added("nameplate1")
     cast(p, true)
@@ -1230,7 +1228,12 @@ T.test("interrupt colors, retail: the spell name moves right only where there is
     DaylightUI:Set("Nameplates", "castKickColor", true)
     stub.RunTimers()
     _, rel = p.cast.text:GetPoint(1)
-    T.eq(rel, p.cast.look.room:GetStatusBarTexture(), "on: after the lock's room")
+    T.eq(rel, p.cast.bar, "on: the same spot")
+    cast(p, true)
+    T.truthy(gray(p))
+    for _, r in ipairs({ p.cast.over:GetRegions() }) do
+        T.falsy(tostring(r.GetTexture and r:GetTexture()):find("ui%-lock"), "no lock on the bar")
+    end
 end)
 
 T.test("interrupt colors: a cooldown event that changes nothing repaints nothing", function()
@@ -1249,6 +1252,8 @@ end)
 T.test("interrupt colors: the preview shows each state its chips pick", function()
     for _, retail in ipairs(DaylightUI.Client.Retail() and { true } or { false, true }) do
         local NP = login(retail, { off = true })
+        for _, k in ipairs({ "importantGlow", "youGlow", "youText" }) do DaylightUI:Set("Nameplates", k, false) end
+        stub.RunTimers()
         local s = NP.Sample.New("cast", UIParent)
         s.Refresh(400, 200)
         T.eq(#s.Views(), 0, "off: no chips")
@@ -1261,7 +1266,7 @@ T.test("interrupt colors: the preview shows each state its chips pick", function
         T.falsy(blue(s.p))
         if retail then
             s.SetView("kicklocked", true); s.Refresh(400, 200)
-            T.truthy(gray(s.p)); T.truthy(padlock(s.p))
+            T.truthy(gray(s.p))
         end
         T.eq(#stub.errors, 0, tostring(stub.errors[1]))
     end

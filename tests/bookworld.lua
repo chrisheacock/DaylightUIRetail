@@ -676,7 +676,9 @@ function BW.WarriorBook()
     return { lines = {
         { name = "General", icon = 1, items = {
             { name = "Attack", spellID = 6603, icon = 11 },
-            { name = "Stances", flyout = { 2457, 71 } },
+            -- No known members, so the stances stay rows of their own here.
+            -- Groups that pop out are tested in test_book_groups.lua.
+            { name = "Stances", flyout = {} },
             { name = "Battle Stance", spellID = 2457, icon = 12, loose = true },
             { name = "Defensive Stance", spellID = 71, icon = 13, loose = true },
             { name = "Blood Fury", sub = "Racial", spellID = 20572, icon = 14 },
