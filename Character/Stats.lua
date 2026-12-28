@@ -350,6 +350,85 @@ DUI.WithLanguage(function()
             buff = overBase }
     end
 
+    -- Retail's Stats tab (StatColumn.lua): the rows of the game's own sheet, in its
+    -- order (PAPERDOLL_STATCATEGORIES). A main stat shows only for a spec that uses
+    -- it, tank and healer rows only for those roles, and its hideAt rows drop out at 0.
+    -- They sit beside this fork's own groups, which stay as they are.
+    if DUI.IS_RETAIL then
+        local function notRole(want) return function() return (specInfo()) ~= want end end
+        local function notMain(index)
+            return function()
+                local _, primary = specInfo()
+                return primary ~= nil and primary ~= index
+            end
+        end
+        local function main(index, id, label)
+            return { id = id, label = label, fmt = "%.0f", show = 1, game = "PaperDollFrame_SetStat", gameArg = index, skip = notMain(index),
+                read = function() local _, total, plus, minus = call("UnitStat", "player", index); return total, plus, minus end,
+                buff = function(_, plus, minus) return buffOf(plus, minus) end }
+        end
+        local stamina = main(3, "sta", SPELL_STAT3_NAME or L["Stamina"])
+        stamina.skip = nil
+        -- The sheet's one critical strike number: the best of melee, ranged and
+        -- the spell school with the least.
+        local function critParts()
+            local out = { call("GetCritChance"), call("GetRangedCritChance") }
+            for school = 2, 7 do out[#out + 1] = call("GetSpellCritChance", school) end
+            return unpack(out, 1, 8)
+        end
+        local function bestCrit(melee, ranged, ...)
+            local spell
+            for i = 1, select("#", ...) do
+                local v = select(i, ...)
+                if type(v) == "number" then spell = math.min(spell or v, v) end
+            end
+            return math.max(melee or 0, ranged or 0, spell or 0)
+        end
+        -- scaled: its second number is what a spec gets for each percent from rating.
+        local function percent(id, label, fn, game, rating, scaled)
+            return { id = id, label = label, fmt = "%.2f%%", show = 1, game = game, hideAt = 0, rating = rating, scaled = scaled,
+                     read = function() return call(fn) end }
+        end
+        Stats.ROWS.hero = {
+            main(1, "str", SPELL_STAT1_NAME or L["Strength"]),
+            main(2, "agi", SPELL_STAT2_NAME or L["Agility"]),
+            main(4, "int", SPELL_STAT4_NAME or L["Intellect"]),
+            stamina,
+            { id = "armor", label = STAT_ARMOR or L["Armor"], fmt = "%.0f", show = 1, game = "PaperDollFrame_SetArmor",
+              read = function() local base, eff = call("UnitArmor", "player"); return eff, base end, buff = overBase },
+            { id = "stagger", label = STAT_STAGGER or L["Stagger"], fmt = "%.2f%%", show = 1, game = "PaperDollFrame_SetStagger", hideAt = 0,
+              skip = notRole("TANK"),
+              read = function()
+                  local P = C_PaperDollInfo
+                  if type(P) == "table" and type(P.GetStaggerPercentage) == "function" then return P.GetStaggerPercentage("player") end
+              end },
+            { id = "regen", label = MANA_REGEN or L["Mana regen"], fmt = L["%.0f every 5 s"], game = "PaperDollFrame_SetManaRegen",
+              read = function() return call("GetManaRegen") end,
+              compute = function(_, casting) return math.floor((casting or 0) * 5) end, skip = notRole("HEALER") },
+        }
+        Stats.ROWS.enhancements = {
+            { id = "crit", label = STAT_CRITICAL_STRIKE or L["Critical strike"], fmt = "%.2f%%", game = "PaperDollFrame_SetCritChance", hideAt = 0,
+              read = critParts, compute = bestCrit, rating = CR_CRIT_MELEE or 9 },
+            percent("haste", STAT_HASTE or L["Haste"], "GetHaste", "PaperDollFrame_SetHaste", CR_HASTE_MELEE or 18),
+            percent("mastery", STAT_MASTERY or L["Mastery"], "GetMasteryEffect", "PaperDollFrame_SetMastery", CR_MASTERY or 26, true),
+            { id = "versatility", label = STAT_VERSATILITY or L["Versatility"], fmt = "%.2f%%", game = "PaperDollFrame_SetVersatility", hideAt = 0,
+              rating = CR_VERSATILITY_DAMAGE_DONE or 29,
+              read = function()
+                  local cr = CR_VERSATILITY_DAMAGE_DONE or 29
+                  return call("GetCombatRatingBonus", cr), call("GetVersatilityBonus", cr)
+              end, compute = sum },
+            percent("leech", STAT_LIFESTEAL or L["Leech"], "GetLifesteal", "PaperDollFrame_SetLifesteal", CR_LIFESTEAL or 17),
+            percent("avoidance", STAT_AVOIDANCE or L["Avoidance"], "GetAvoidance", "PaperDollFrame_SetAvoidance", CR_AVOIDANCE or 21),
+            percent("speed", STAT_SPEED or L["Speed"], "GetSpeed", "PaperDollFrame_SetSpeed", CR_SPEED or 14),
+            { id = "dodge", label = STAT_DODGE or L["Dodge"], fmt = "%.2f%%", game = "PaperDollFrame_SetDodge", skip = notRole("TANK"),
+              read = function() return call("GetDodgeChance") end },
+            { id = "parry", label = STAT_PARRY or L["Parry"], fmt = "%.2f%%", game = "PaperDollFrame_SetParry", hideAt = 0, skip = notRole("TANK"),
+              read = function() return call("GetParryChance") end },
+            { id = "block", label = STAT_BLOCK or L["Block"], fmt = "%.2f%%", game = "PaperDollFrame_SetBlock", hideAt = 0,
+              read = function() return call("GetBlockChance") end,
+              skip = function() return not (C_PaperDollInfo and C_PaperDollInfo.OffhandHasShield and C_PaperDollInfo.OffhandHasShield()) end },
+        }
+    end
 end)
 
 -- Row id -> its last plain sum, kept per character so a window first opened in a
@@ -386,12 +465,18 @@ function Stats.Row(def)
         for i = 1, (def.show or n) do row.values[i] = raw[i] end
     end
     if not secret and def.buff then row.buff = def.buff(unpack(raw, 1, n)) end
-    -- The rating a percent comes from. A fight hides it: the last one read stays.
+    -- The rating behind a percent, how much of the percent it gives and what a spec
+    -- makes of that. A fight hides them: the last ones read stay.
     if def.rating then
-        local key = def.id .. "_rating"
-        local v = call("GetCombatRating", def.rating)
-        if type(v) == "number" and not isSecret(v) then last[key] = v > 0 and v or nil end
-        row.rating = last[key]
+        local function keep(what, v)
+            local key = def.id .. "_" .. what
+            if not isSecret(v) and type(v) == "number" then last[key] = v end
+            return last[key]
+        end
+        local rating = keep("rating", call("GetCombatRating", def.rating))
+        row.rating = rating and rating > 0 and rating or nil
+        row.gear = keep("gear", call("GetCombatRatingBonus", def.rating))
+        if def.scaled then row.scale = keep("scale", raw[2]) end
     end
     return row
 end
@@ -403,7 +488,7 @@ function Stats.Remember()
     if DUI.Restricted() then return end
     for _, defs in pairs(Stats.ROWS or {}) do
         for _, def in ipairs(defs) do
-            if def.compute and not (def.skip and def.skip()) and (def.unit ~= "pet" or UnitExists("pet")) then
+            if (def.compute or def.rating) and not (def.skip and def.skip()) and (def.unit ~= "pet" or UnitExists("pet")) then
                 Stats.Row(def)
             end
         end

@@ -5,6 +5,7 @@ local CW = require("charworld")
 local function load(spec, opts)
     opts = opts or {}
     opts.character = true
+    opts.plainCharacter = true   -- the Retail gear rows and Stats tab are in test_retail_gear.lua
     local world = CW.world(spec)
     local before = opts.before
     opts.before = function() world(); if before then before() end end
@@ -451,6 +452,7 @@ T.test("character window: icons only is narrower; the scale is the setting's", f
     DUI:Set("Character", "names", false)
     T.eq(W.Width(), 780)
     T.eq(ns.window:GetWidth(), 780)
+    UIParent:SetSize(1920, 1080)   -- Retail's window shrinks to fit a small screen
     DUI:Set("Character", "scale", 1.2)
     T.eq(ns.window:GetScale(), 1.2)
 end)

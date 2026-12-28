@@ -161,6 +161,11 @@ T.test("buffs reminder items: Well Fed: no food in the bags: display only; show 
     T.near(entry(BL.Reminder.Collect(), "wellfed").expireAt, now + 120, 0.01, "3 minutes of Show Below")
 end)
 
+T.test("buffs reminder items: Well Fed: Forever's other names stay off on retail", function()
+    local BL = foodWorld()
+    T.eq(#BL.ReminderData.WELL_FED_ALSO, 0)
+end)
+
 -- ---------------------------------------------------------------------
 -- The Arcane Censer
 -- ---------------------------------------------------------------------

@@ -3,9 +3,9 @@
 -- skill line, then Pet if the pet has a spellbook. No spell lists of its own.
 --
 -- Lower ranks (IsSpellBookItemLowRank) are nested under the top rank with the
--- same name in the same section. The book also holds flyouts (warrior stances,
--- Portal, Summon Demon), but Classic has no pop-out spells: like the game's book
--- here, a flyout is skipped and its spells are listed one by one.
+-- same name in the same section. A flyout (Hero's Path, portals, Call Pet) is one
+-- row with its spells in `members`, which pop out beside it (Groups.lua). The
+-- loose copies of those spells are left out, since they come with the group.
 
 local _, DUI = ...
 DUI.Book = DUI.Book or {}   -- the book window's own namespace
@@ -55,13 +55,47 @@ function SD.RankOf(e)
     return e.slot or 0
 end
 
+-- The spells in a group: yours, or a spec's own for a group of another spec
+-- (SpellFlyoutMixin:Toggle).
+local function readGroup(group, specID)
+    local spells = {}
+    local _, _, count = call(GetFlyoutInfo, group.flyout)
+    for i = 1, type(count) == "number" and count or 0 do
+        local base, now, known, name, slotSpec = call(GetFlyoutSlotInfo, group.flyout, i)
+        local show
+        if group.offSpec then show = slotSpec == specID else show = known end
+        if show and type(base) == "number" then
+            now = type(now) == "number" and now or base
+            spells[#spells + 1] = { bank = group.bank, spellID = now, baseID = base,
+                name = call(C_Spell.GetSpellName, now) or name or "", rank = rankText(call(C_Spell.GetSpellSubtext, now)),
+                icon = call(C_Spell.GetSpellTexture, now), passive = false, future = false, pet = false, lows = {},
+                offSpec = group.offSpec, inFlyout = group.flyout, groupName = group.name }
+        end
+    end
+    return spells
+end
+
 -- Read a range of book slots into section.spells. Lower ranks nest under
 -- their top rank; one with no top rank in the section gets its own row.
-local function readRange(section, bank, first, count, showLow, data)
+local function readRange(section, bank, first, count, showLow, data, specID)
     local tops, lows = {}, {}
+    local groups = {}
     for slot = first, first + count - 1 do
         local info = C_SpellBook.GetSpellBookItemInfo(slot, bank)
-        if type(info) == "table" then
+        if type(info) == "table" and info.itemType == TYPE("Flyout", 4) and type(info.actionID) == "number" then
+            local e = entry(slot, bank, info)
+            e.flyout, e.spellID = info.actionID, nil
+            e.offSpec = info.isOffSpec == true or nil
+            e.members = readGroup(e, specID)
+            if #e.members > 0 then groups[slot] = e end
+        end
+    end
+    local grouped = next(groups) ~= nil
+    for slot = first, first + count - 1 do
+        local info = C_SpellBook.GetSpellBookItemInfo(slot, bank)
+        if groups[slot] then
+            tops[#tops + 1] = groups[slot]
+        elseif type(info) == "table" and not (grouped and call(C_SpellBook.IsSpellBookItemLooseFlyoutMember, slot, bank)) then
             if info.itemType ~= TYPE("Flyout", 4) then
                 local e = entry(slot, bank, info)
                 if e.passive then data.anyPassive = true end
@@ -79,8 +113,10 @@ local function readRange(section, bank, first, count, showLow, data)
     -- a section, keep only the highest rank on top.
     local byName, kept = {}, {}
     for _, e in ipairs(tops) do
-        local have = byName[e.name]
-        if have then
+        local have = not e.flyout and byName[e.name]
+        if e.flyout then
+            kept[e] = true
+        elseif have then
             local top, low = have, e
             if SD.RankOf(e) >= SD.RankOf(have) then top, low = e, have end
             low.low = true
@@ -127,7 +163,7 @@ function SD.Read(showLow)
         local line = C_SpellBook.GetSpellBookSkillLineInfo(i)
         if type(line) == "table" and not line.shouldHide then
             local section = { name = line.name or "", icon = line.iconID }
-            readRange(section, bank, (line.itemIndexOffset or 0) + 1, line.numSpellBookItems or 0, showLow, data)
+            readRange(section, bank, (line.itemIndexOffset or 0) + 1, line.numSpellBookItems or 0, showLow, data, line.specID)
             if #section.spells > 0 then data.sections[#data.sections + 1] = section end
         end
     end

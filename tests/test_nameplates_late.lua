@@ -217,7 +217,11 @@ local function drawCost(root)
 end
 
 T.test("nameplates: a plate stays light: the border has no masks, the fill one", function()
-    login()
+    -- The glows Retail ships on are measured apart from the plate itself.
+    login(function()
+        _G.DaylightUIDB = { modules = { Nameplates = { importantGlow = false, youGlow = false, youText = false,
+            focusLook = false, refreshGlow = false } } }
+    end)
     local p = added("nameplate1")
     stub.RunTimers()
     -- Before the lean rebuild this was 41 shown, 24 masked (59 / 37 casting),
@@ -505,6 +509,8 @@ T.test("nameplates: a fight's events do little work (health, flags, combat)", fu
     crowd()
     for i = 3, 10 do added("nameplate" .. i) end
     local ns = stub.nameplates
+    -- Dulling idle mobs repaints them as a fight starts; this counts the rest.
+    DaylightUI:Set("Nameplates", "dullIdle", false); stub.RunTimers()
     local P, M = ns.Plate, ns.Manager
     local p = M.byUnit.nameplate3
     -- Health: the heal and absorb amounts have their own events.

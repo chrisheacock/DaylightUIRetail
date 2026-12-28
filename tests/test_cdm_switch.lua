@@ -91,7 +91,7 @@ local function world(opts)
     opts = opts or {}
     for _, name in ipairs(NAMES) do keep[name] = { rawget(_G, name) } end
     local encode
-    _G.DaylightUITestDUI = stub.Load({ actionbars = true, login = false, before = function()
+    _G.DaylightUITestDUI = stub.Load({ game = opts.game, actionbars = true, login = false, before = function()
         encode = fakeGame()
         stub.units.player = { isPlayer = true, name = "Tester", class = "WARRIOR" }
     end })
@@ -108,9 +108,15 @@ local function world(opts)
         local own = stub.actionbars.CdmOwn
         own.AuraOf = function(sid) return opts.learned[sid] end
     end
-    if opts.placed then
+    -- Retail switches on only placed buffs, so the shared cases place the hidden ones.
+    local placed = {}
+    for _, id in ipairs(opts.placed or {}) do placed[#placed + 1] = id end
+    if not opts.game then
+        for _, id in ipairs(opts.placed and { 31, 33, 41 } or { 31, 32, 33, 41 }) do placed[#placed + 1] = id end
+    end
+    if #placed > 0 then
         local pieces = {}
-        for _, id in ipairs(opts.placed) do pieces[id] = { x = 0, y = 0, shape = "icon" } end
+        for _, id in ipairs(placed) do pieces[id] = { x = 0, y = 0, shape = "icon" } end
         stub.actionbars.CdmData.NewProfile("Mine", "WARRIOR", { pieces = pieces, chains = {} })
     end
     stub.FireEvent("PLAYER_LOGIN")
@@ -151,7 +157,7 @@ T.test("cdm switch: nothing is written while the saved layout hasn't arrived", f
 end)
 
 T.test("cdm switch: a saved layout keeps everything the player set; only buffs with no entry are added", function()
-    local S = world({ saved = function(encode)
+    local S = world({ placed = { 31 }, saved = function(encode)
         return encode({ 5, { [TAG] = 3, [21] = 0 }, {
             [TAG] = {
                 [3] = { { 34, 31, 11 }, { [-2] = { 32 }, [3] = { 31 }, [0] = { 11 } }, { [31] = { "an alert" } } },
@@ -171,7 +177,7 @@ T.test("cdm switch: a saved layout keeps everything the player set; only buffs w
     T.deq(mine[2][3], { 31, 41 }, "a buff the player made a bar stays one; the hidden bar joins its row")
     T.deq(mine[2][2], { 33 }, "only the buff with no entry is switched on")
     T.deq(mine[2][0], { 11 })
-    T.deq(t[3][TAG][4][2][2], { 31, 32, 33 }, "the tag's other layout gets them too, for when the player switches")
+    T.deq(t[3][TAG][4][2][2], { 31, 33 }, "the tag's other layout gets them too, for when the player switches")
     T.deq(t[3][21], { [9] = { { 500 }, { [1] = { 500 } } } }, "another class's layout untouched")
     -- Nothing left to do: the next look writes nothing.
     T.eq(S.Run(), 0)
@@ -363,5 +369,53 @@ T.test("cdm switch: the game's own Cooldown Manager is switched on at login, and
     done()
     world({ cvar = "0", off = true })
     T.eq(game.cvar, "0", "Daylight UI's Cooldown Manager off: the player's choice stands")
+    done()
+end)
+
+-- Retail shows most of its buffs already, so there only the ones placed in a Daylight
+-- UI layout are switched on.
+T.test("cdm switch: retail switches on the placed hidden buffs and nothing else", function()
+    world({ game = "retail", placed = { 31, 34, 41 } })
+    local t = saved()
+    T.truthy(t, "written at login")
+    local rows = t[3][TAG][t[2][TAG]][2]
+    T.deq(rows[2], { 31 }, "not 32 and 33, which nobody placed; 34 shows already")
+    T.deq(rows[3], { 41 })
+    T.deq(DaylightUI.DB.Character().cdmSwitched, { [31] = 2, [41] = 3 })
+    done()
+end)
+
+T.test("cdm switch: retail's game layout is left alone with no hidden buff placed", function()
+    world({ game = "retail" })
+    T.eq(game.writes, 0, "nothing placed")
+    done()
+    world({ game = "retail", placed = { 34 } })
+    T.eq(game.writes, 0, "placed, and shown by the game already: no layout made for it")
+    done()
+    world({ game = "retail", placed = { 31 }, off = true })
+    T.eq(game.writes, 0, "Daylight UI's Cooldown Manager is off")
+    done()
+    world({ game = "retail", placed = { 31 }, arrived = false })
+    T.eq(game.writes, 0, "the saved layouts haven't arrived")
+    done()
+end)
+
+T.test("cdm switch: retail keeps what the player set, and puts a buff back once it's no longer placed", function()
+    local mine = { [1] = { 34, 32 }, [2] = { [2] = { 34 }, [-2] = { 31 } }, [3] = { "alert" } }
+    local Switch = world({ game = "retail", placed = { 31, 41 }, saved = function(encode)
+        return encode({ 5, { [TAG] = 3 }, { [TAG] = { [3] = mine }, [12] = { [1] = { [2] = { [-2] = { 77 } } } } }, { [3] = "Raid", [1] = "Fury" } })
+    end })
+    local t = saved()
+    T.deq(t[3][TAG][3], { [1] = { 34, 32 }, [2] = { [2] = { 34, 31 }, [3] = { 41 } }, [3] = { "alert" } }, "31 is out of Not displayed, the rest as it was")
+    T.deq(t[3][12], { [1] = { [2] = { [-2] = { 77 } } } }, "the other spec's layout")
+    T.deq(t[4], { [3] = "Raid", [1] = "Fury" }, "no layout added")
+    -- The next login's look at it writes nothing more.
+    local n = game.writes
+    Switch.Run(); T.eq(game.writes, n)
+    -- Taken off the layout: both go back where they were as the UI goes down.
+    local D = stub.actionbars.CdmData
+    for _, e in ipairs(D.Profiles()) do local p = D.Profile(e.id); p.set.pieces[31], p.set.pieces[41] = nil, nil end
+    stub.FireEvent("PLAYER_LOGOUT")
+    T.deq(saved()[3][TAG][3], { [1] = { 34, 32 }, [2] = { [2] = { 34 }, [-2] = { 31 } }, [3] = { "alert" } }, "as the player had it")
     done()
 end)
