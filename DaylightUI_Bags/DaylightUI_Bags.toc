@@ -12,7 +12,7 @@
 ## Notes-deDE: Alle Taschen in einem Fenster, samt Berufstasche und Schlüsselbund: Suche, Sortieren, Taschenplätze, freie Plätze und Geld im DaylightUI-Look.
 ## Author: Daylight
 ## Category: DaylightUI
-## Version: 0.3.8
+## Version: 0.3.9
 ## IconTexture: Interface\AddOns\DaylightUI\Media\logo-64.png
 ## Dependencies: DaylightUI
 
@@ -25,7 +25,6 @@ ItemTree.lua
 Categories.lua
 Junk.lua
 QuestNeed.lua
-Repair.lua
 Bags.lua
 Layout.lua
 Stack.lua
