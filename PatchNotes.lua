@@ -12,6 +12,24 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased" },
+    { version = "0.3.10", date = "2026-12-31", summary = "Folds upstream Daylight UI 3.5.1 and 3.5.2 into the Retail fork while Forever and Classic still never load it.", new = {
+        { "Flight timer", "The flight timer now works on retail: where you're going and the time left while you fly, and how long a flight takes when you point at it on the flight map. Many times come from players of the InFlight addon (thanks LudiusMaximus). Minimap and info > Flight timer", "retail" },
+        { "World map", "Show unexplored areas now works on retail: the parts of a zone you haven't been to yet show dimmed. Off until you turn it on under Window Skins > World map", "retail" },
+        { "Controller", "With Extra buttons on, LB and RB with a trigger held are extra buttons too, six more in all. You can put Autorun and Ping on any extra button, and hide the game's round class buttons. Controller > Action Bars (thanks lethevimlet)", "both" },
+        { "Translations", "Everything that was still in English in Traditional Chinese (thanks johannjahng), the action bar options in Korean (thanks jSeunge) and the latest texts in Simplified Chinese (thanks Levis)", "both" },
+        { "Retail", "Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, First-Realm character keys, bank taint guards, and Forever-only paths gated off", "retail" },
+    }, changed = {
+        { "Tooltips", "In the Rich look, item tooltips are tidier at the top: a big item level on the right, and one quiet line under the name instead of a pile of tags. The upgrade track, like Myth 6/6, sits under the item level in the same color as this fork's character window", "retail" },
+        { "Tooltips", "In the Rich look, toys say whether you have them already", "retail" },
+    }, fixed = {
+        { "Action bars", "Spells you pick from a pop-up on your bars, like poisons and portals, cast again instead of being blocked. The pop-up now has Daylight UI's look", "both" },
+        { "Action bars", "The scroll wheel turns things again while you edit your house, if you had it bound to a pop-up of spells on your bars", "retail" },
+        { "Mail", "Searching your mail finds an item anywhere in a letter, not only the first one", "both" },
+        { "Unit frames", "Druids outside cat form no longer have an empty gap between the target and its buffs", "both" },
+        { "Tooltips", "In the Rich look, a gem in an item shows with its picture and name instead of looking like one of the item's own stats, and empty sockets stand out", "retail" },
+        { "Controller", "With Extra buttons on, pressing the left stick autoruns in a fight too (thanks lethevimlet)", "both" },
+        { "Controller", "The controller bars show the new page as soon as you change it, and a button no longer lights up when your press went to a window or a spell wheel (thanks lethevimlet)", "both" },
+    } },
     { version = "0.3.9", date = "2026-12-30", summary = "Folds upstream Daylight UI 3.5 into the Retail fork while Forever and Classic still never load it.", new = {
         { "Fishing", "Immersive fishing: your buffs, minimap, info panel, quest tracker and chat fade away too while your line is in the water. Off until you turn it on under Automations > Scenes (thanks johannjahng)", "both" },
         { "Controller", "Extra buttons: press the left or right stick in for two more buttons on every set. Off until you turn it on under Controller > Action Bars (thanks lethevimlet)", "both" },
