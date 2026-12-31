@@ -3044,12 +3044,13 @@ T.test("skins: the map's top stays the game's when the map isn't skinned", funct
     T.eq(anchor(f.ScrollContainer, "TOPLEFT")[5], 0)
 end)
 
--- The world map's unexplored areas (MapReveal.lua). The game's own map pieces
--- (MapRevealData) minus the ones the client says are explored, drawn the game's
--- way on an addon frame over the canvas.
+-- The world map's unexplored areas (MapReveal.lua). Retail's map pieces
+-- (MapRevealArt, by the art the map wears) minus the ones the client says are
+-- explored, drawn the game's way on an addon frame over the canvas.
 T.test("skins: unexplored areas show dimmed on the map, from the game's pieces less the explored ones", function()
     local f
     local mapSet = {}
+    local art = 8
     login(function()
         -- The game's EventRegistry: callbacks get their owner first.
         _G.EventRegistry = { RegisterCallback = function(_, event, fn, owner)
@@ -3058,16 +3059,16 @@ T.test("skins: unexplored areas show dimmed on the map, from the game's pieces l
         f = window("WorldMapFrame")
         f.ScrollContainer = CreateFrame("ScrollFrame", nil, f)
         f.ScrollContainer.Child = CreateFrame("Frame", nil, f.ScrollContainer)
-        f.mapID = 1411   -- Durotar
+        f.mapID = 1411
         f.pinFrameLevelsManager = { definitions = { PIN_FRAME_LEVEL_MAP_EXPLORATION = { startLevel = 2002 } } }
-        -- Its first piece explored (C_MapExplorationInfo's shape).
-        _G.C_MapExplorationInfo = { GetExploredMapTextures = function(id)
-            if id == 1411 then return { { textureWidth = 256, textureHeight = 256, offsetX = 427, offsetY = 78, fileDataIDs = { 8073637 } } } end
-            return {}
-        end }
         _G.C_Map = _G.C_Map or {}
+        C_Map.GetMapArtID = function() return art end
         C_Map.GetMapArtLayers = function() return { { tileWidth = 256, tileHeight = 256 } } end
-    end)
+        -- Its first piece explored (C_MapExplorationInfo's shape).
+        _G.C_MapExplorationInfo = { GetExploredMapTextures = function()
+            return { { textureWidth = 218, textureHeight = 192, offsetX = 226, offsetY = 220, fileDataIDs = { 272181 } } }
+        end }
+    end, "retail")
     T.eq(#stub.errors, 0, tostring(stub.errors[1]))
     local R = stub.skins.MapReveal
     f:Show()
@@ -3077,11 +3078,10 @@ T.test("skins: unexplored areas show dimmed on the map, from the game's pieces l
     T.eq(R.frame:IsShown(), true)
     T.eq(R.frame:GetParent(), f.ScrollContainer.Child, "over the map's canvas")
     T.eq(R.frame:GetFrameLevel(), 2001, "just under the game's exploration level")
-    -- Every Durotar tile but the explored piece's one.
     local want = 0
-    for _, piece in ipairs(stub.skins.MapRevealData[1411]) do
+    for _, piece in ipairs(stub.skins.MapRevealArt[art]) do
         local w, h, x, y, ids = piece:match("^(%d+):(%d+):(%d+):(%d+):(.+)$")
-        if not (x == "427" and y == "78") then for _ in ids:gmatch("%d+") do want = want + 1 end end
+        if not (x == "226" and y == "220") then for _ in ids:gmatch("%d+") do want = want + 1 end end
     end
     local shown, first = 0, nil
     for _, r in ipairs({ R.frame:GetRegions() }) do
@@ -3091,17 +3091,14 @@ T.test("skins: unexplored areas show dimmed on the map, from the game's pieces l
     T.truthy(want > 0)
     local cr = first:GetVertexColor()
     T.near(cr, 0.6, 0.001, "dimmed")
-    -- A piece 512 wide: two full tiles side by side at its offset.
-    local p, rel, rp, x, y = first:GetPoint(1)
+    local p, rel = first:GetPoint(1)
     T.eq(p, "TOPLEFT"); T.eq(rel, R.frame)
-    -- Another map is redrawn for it when the game's canvas announces it, with
-    -- nothing polled per frame.
     T.isnil(R.frame:GetScript("OnUpdate"), "no per-frame watcher")
-    f.mapID = 947        -- Azeroth: no pieces
-    for _, fn in ipairs(mapSet) do fn(947) end
+    art = nil
+    for _, fn in ipairs(mapSet) do fn(1411) end
     shown = 0
     for _, r in ipairs({ R.frame:GetRegions() }) do if r:IsShown() then shown = shown + 1 end end
-    T.eq(shown, 0)
+    T.eq(shown, 0, "no art, nothing drawn")
     DaylightUI:Set("Skins", "mapReveal", false)
     stub.RunTimers()
     T.eq(R.frame:IsShown(), false)
@@ -3129,15 +3126,13 @@ T.test("skins: unexplored areas always draw under the game's explored pieces, on
                  PIN_FRAME_LEVEL_WOW_LABS_AREA = { startLevel = 2001, range = 1 },
                  PIN_FRAME_LEVEL_MAP_EXPLORATION = { startLevel = 2002, range = 1 } }
         f.pinFrameLevelsManager = { definitions = defs }
-        _G.C_MapExplorationInfo = { GetExploredMapTextures = function(id)
-            -- The Twilight Grove explored; its neighbors' art overlaps it.
-            if id == 1431 then return { { textureWidth = 384, textureHeight = 512, offsetX = 298, offsetY = 79,
-                fileDataIDs = { 8061711, 8061712, 8061713, 8061714 } } } end
-            return {}
+        _G.C_MapExplorationInfo = { GetExploredMapTextures = function()
+            return { { textureWidth = 218, textureHeight = 192, offsetX = 226, offsetY = 220, fileDataIDs = { 272181 } } }
         end }
         _G.C_Map = _G.C_Map or {}
+        C_Map.GetMapArtID = function() return 8 end
         C_Map.GetMapArtLayers = function() return { { tileWidth = 256, tileHeight = 256 } } end
-    end)
+    end, "retail")
     local R = stub.skins.MapReveal
     -- The game's own pieces: its detail layer (the map's art) and its exploration
     -- pin, as MapCanvasMixin and MapExplorationPinMixin:ApplyFrameLevel place them.
@@ -5225,8 +5220,9 @@ T.test("openmap: unexplored areas step aside on its stitched map", function()
         f.mapID = 1411
         _G.C_MapExplorationInfo = { GetExploredMapTextures = function() return {} end }
         _G.C_Map = _G.C_Map or {}
+        C_Map.GetMapArtID = function() return 8 end
         C_Map.GetMapArtLayers = function() return { { tileWidth = 256, tileHeight = 256 } } end
-    end)
+    end, "retail")
     local R = stub.skins.MapReveal
     local function shown()
         local n = 0
