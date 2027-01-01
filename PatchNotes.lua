@@ -12,6 +12,28 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased" },
+    { version = "0.3.11", date = "2027-01-01", summary = "Folds upstream Daylight UI 3.5.3 into the Retail fork while Forever and Classic still never load it.", new = {
+        { "Translations", "The info panel and damage meter options in Korean (thanks jSeunge) and the latest controller texts in Simplified Chinese (thanks Levis)", "both" },
+        { "Retail", "Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, First-Realm character keys, bank taint guards, and Forever-only paths gated off", "retail" },
+    }, changed = {
+        { "Performance", "Logging in and reloading take less time, and there is less of a hitch after a loading screen", "both" },
+        { "Performance", "Less work for your computer in fights: picking a new target, Cooldown Manager icons, nameplates in big pulls, buff reminders, totems and the boss timeline only update what changed", "both" },
+        { "Bags", "Fewer little hitches while you sell, loot or put things in the bank, even with many bank tabs and characters", "both" },
+        { "Guild", "A big guild no longer slows the game down while its window is closed", "both" },
+        { "Auction House", "The prices it remembers take about half the memory. Your saved prices come along by themselves", "both" },
+        { "Quests", "Fewer little hitches while you quest in a group, loot or gain reputation", "both" },
+        { "Spellbook and professions", "Fewer little hitches when you change forms or level a profession", "both" },
+    }, fixed = {
+        { "Group finder", "The Dungeons page opens again on a character with no random dungeon to queue for, instead of an error (thanks sam-coodu)", "retail" },
+        { "Housing", "The scroll wheel turns decor and your house again while you edit your house. The last version only fixed this for some players", "retail" },
+        { "Social", "If the game has its social window switched off, Daylight UI's Social window opens in place of the old friends window", "retail" },
+        { "Bags", "Items you have to use for a quest no longer fade with a check mark as if no quest needs them", "both" },
+        { "Click-casting", "A spell on an Alt click goes to the party or raid member you click, not to yourself", "both" },
+        { "Chat", "Pressing Up in the chat box no longer brings back /outfit and /ginvite, which the game then blocked when you sent them", "both" },
+        { "Chat", "The name of the game's own chat tab no longer shows over Daylight UI's tabs", "both" },
+        { "Cooldown Manager", "Polymorph, Sap and spells like them show their time as a bar even when the enemy isn't your target", "both" },
+        { "Controller", "Closing the world map with the controller no longer gives an error about a blocked action", "both" },
+    } },
     { version = "0.3.10", date = "2026-12-31", summary = "Folds upstream Daylight UI 3.5.1 and 3.5.2 into the Retail fork while Forever and Classic still never load it.", new = {
         { "Flight timer", "The flight timer now works on retail: where you're going and the time left while you fly, and how long a flight takes when you point at it on the flight map. Many times come from players of the InFlight addon (thanks LudiusMaximus). Minimap and info > Flight timer", "retail" },
         { "World map", "Show unexplored areas now works on retail: the parts of a zone you haven't been to yet show dimmed. Off until you turn it on under Window Skins > World map", "retail" },

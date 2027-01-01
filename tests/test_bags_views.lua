@@ -439,7 +439,7 @@ local function categoryWorld()
     world.items[1][2] = { iconFileID = 109, stackCount = 2, quality = 1, hyperlink = "|Hitem:9|h", itemID = 9, itemName = "Apple" }
     C_Item.GetItemInfoInstant = function(id)
         local itemID = type(id) == "number" and id or tonumber(string.match(tostring(id), "item:(%d+)"))
-        return itemID, "", "", "", 0, world.class[itemID], 0
+        return itemID, "", "", "", 0, world.class and world.class[itemID], 0
     end
     local getInfo = C_Item.GetItemInfo
     C_Item.GetItemInfo = function(link)

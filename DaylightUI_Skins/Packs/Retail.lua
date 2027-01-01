@@ -628,6 +628,12 @@ end
 
 local SKIP_LFG = { "LFGListFrame.ApplicationViewer", "LFGListFrame.SearchPanel.ScrollBox" }
 
+-- The old friends window while Daylight UI's social window stands in for it.
+local function socialCovered()
+    local S = DUI.Social and DUI.Social.Window
+    return type(S) == "table" and type(S.Covers) == "function" and S.Kind() == "friends" and S.Covers() == true
+end
+
 local WINDOWS = {
     -- Finding a group
     { "PVEFrame", "pve", after = groupFinder, auto = { skip = SKIP_LFG } },
@@ -668,7 +674,7 @@ local WINDOWS = {
     { "AuctionHouseMultisellProgressFrame", "auction", addon = "Blizzard_AuctionHouseUI", bare = true, auto = { bars = true } },
     { "TokenFramePopup", "currency", addon = "Blizzard_TokenUI", dialog = true, auto = { skip = { ".CurrencyTransferToggleButton" } } },
     -- People
-    { "FriendsFrame", "friends", drag = true },
+    { "FriendsFrame", "friends", drag = true, skip = socialCovered },
     { "FriendsFriendsFrame", "friends", dialog = true },
     { "AddFriendFrame", "friends", addon = "Blizzard_AddFriend", dialog = true },
     { "BattleNetInviteFrame", "friends", addon = "Blizzard_AddFriend", dialog = true },
@@ -857,7 +863,7 @@ for _, w in ipairs(WINDOWS) do
     if w.bare then window = false elseif window == nil then window = { keep = w.keep } end
     local after = w.after
     Engine.Window({ key = key, pack = "retail", addon = w.addon, frame = name, inside = w.inside,
-        window = window, auto = w.auto, light = w.light, watch = true, quiet = true,
+        window = window, auto = w.auto, light = w.light, watch = true, quiet = true, skip = w.skip,
         after = function(Kit, f, again)
             if w.dialog then dialog(Kit, f) end
             if after then after(Kit, f, again) end

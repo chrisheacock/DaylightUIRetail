@@ -13,6 +13,7 @@ local function setup(opts)
         sizes = { [0] = 16, [1] = 12, [2] = 0, [3] = 0, [4] = 0, [5] = 4 },
         items = { [0] = {}, [1] = {}, [5] = {} },
         open = false, closeAll = 0, searched = nil, sorted = 0, keyring = opts.keyring, keyringSize = opts.keyringSize,
+        class = {},
     }) do world[k] = v end
     world.items[0][1] = { iconFileID = 101, stackCount = 5, quality = 3, hyperlink = "|Hitem:1|h" }
     world.items[0][2] = { iconFileID = 102, stackCount = 1, quality = 0, hyperlink = "|Hitem:2|h" }
@@ -279,7 +280,7 @@ local function categoryWorld()
     world.items[1][2] = { iconFileID = 109, stackCount = 2, quality = 1, hyperlink = "|Hitem:9|h", itemID = 9, itemName = "Apple" }
     C_Item.GetItemInfoInstant = function(id)
         local itemID = type(id) == "number" and id or tonumber(string.match(tostring(id), "item:(%d+)"))
-        return itemID, "", "", "", 0, world.class[itemID], 0
+        return itemID, "", "", "", 0, world.class and world.class[itemID], 0
     end
     local getInfo = C_Item.GetItemInfo
     C_Item.GetItemInfo = function(link)
