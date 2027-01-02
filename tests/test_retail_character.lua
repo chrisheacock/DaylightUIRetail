@@ -651,12 +651,12 @@ end
 
 T.test("retail options: all six stat header colors stay on this fork", function()
     local DUI, ns = open({ class = "PALADIN", specIndex = 2 })
-    T.eq(colorsShown(DUI, ns), "Attributes Attack Ranged Spell Defense Resistances")
+    T.eq(colorsShown(DUI, ns), "Attributes Attack Ranged Spell@@stats Defense Resistances")
 end)
 
 T.test("forever options: all six stat header colors stay", function()
     local DUI, ns = load({ class = "WARRIOR" }, { game = "forever" })
-    T.eq(colorsShown(DUI, ns), "Attributes Attack Ranged Spell Defense Resistances")
+    T.eq(colorsShown(DUI, ns), "Attributes Attack Ranged Spell@@stats Defense Resistances")
 end)
 
 -- Reputation's extras (ReputationFrame.lua, Mainline).

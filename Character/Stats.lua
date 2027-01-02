@@ -16,7 +16,7 @@ ns.Stats = Stats
 
 Stats.GROUPS = { "attributes", "attack", "ranged", "spell", "defense", "resistances" }
 DUI.WithLanguage(function()
-    Stats.LABEL = { attributes = L["Attributes"], attack = L["Attack"], ranged = L["Ranged"], spell = L["Spell"],
+    Stats.LABEL = { attributes = L["Attributes"], attack = L["Attack"], ranged = L["Ranged"], spell = L["Spell@@stats"],
         defense = L["Defense"], resistances = L["Resistances"] }
 end)
 
@@ -264,7 +264,7 @@ DUI.WithLanguage(function()
     end
     -- Each school's row, right under Spell power (2 holy .. 7 arcane).
     Stats.SCHOOLS = { { 2, "holy", L["Holy"] }, { 3, "fire", L["Fire"] }, { 4, "nature", L["Nature"] }, { 5, "frost", L["Frost"] },
-        { 6, "shadow", L["Shadow"] }, { 7, "arcane", L["Arcane"] } }
+        { 6, "shadow", L["Shadow@@magic school"] }, { 7, "arcane", L["Arcane"] } }
     for i, sc in ipairs(Stats.SCHOOLS) do
         local school = sc[1]
         table.insert(Stats.ROWS.spell, 1 + i, { id = "sp_" .. sc[2], label = sc[3], fmt = "%.0f", indent = true,
@@ -285,7 +285,7 @@ DUI.WithLanguage(function()
         read = function() return call("GetAvoidance") end }
     A[#A + 1] = moveSpeed("player")
 
-    local RESIST = { { 2, "fire", L["Fire"] }, { 3, "nature", L["Nature"] }, { 4, "frost", L["Frost"] }, { 5, "shadow", L["Shadow"] }, { 6, "arcane", L["Arcane"] } }
+    local RESIST = { { 2, "fire", L["Fire"] }, { 3, "nature", L["Nature"] }, { 4, "frost", L["Frost"] }, { 5, "shadow", L["Shadow@@magic school"] }, { 6, "arcane", L["Arcane"] } }
     for i, r in ipairs(RESIST) do
         Stats.ROWS.resistances[i] = { id = "res_" .. r[2], label = r[3], fmt = "%.0f", show = 1, game = "PaperDollFrame_SetResistance", gameArg = r[1],
             read = function()   -- base, real, effective, bonus

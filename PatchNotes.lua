@@ -12,6 +12,27 @@ local _, DUI = ...
 
 DUI.PatchNotes = {
     { version = "Unreleased" },
+    { version = "0.3.12", date = "2027-01-02", summary = "Folds upstream Daylight UI 3.6 into the Retail fork while Forever and Classic still never load it.", new = {
+        { "Look", "Classic theme: painted bronze frames on dark brown, with rubies on the portrait rings. Turn it on under Look > Appearance; your sizes, shapes and settings stay", "both" },
+        { "Nameplates", "Show other players' debuffs too, after your own. Off until you pick it under Nameplates > Auras", "both" },
+        { "Auras", "Buffs and debuffs at an outside corner of a frame or nameplate can grow back over it, or from the middle", "both" },
+        { "Mail", "Right-click a name under To to remove it, like an old character you deleted", "both" },
+        { "Translations", "Nearly all of Daylight UI in Russian (thanks thorgnir), and more nameplate options in Korean (thanks jSeunge)", "both" },
+        { "Retail", "Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, First-Realm character keys, bank taint guards, and Forever-only paths gated off", "retail" },
+    }, fixed = {
+        { "Group finder", "Dungeons you tick on the Dungeons page stay ticked", "retail" },
+        { "Action bars", "The One-Button Assistant no longer gives an error about a blocked action", "retail" },
+        { "Unit frames", "A new warrior without a stance gets Daylight UI's player and target frames again with Rage color by stance on", "retail" },
+        { "Action bars", "Action Bar 1 no longer turns into a copy of another bar, which kept rogues from seeing their Stealth buttons", "both" },
+        { "Chat", "Loot, money, reputation, experience and similar messages no longer go missing when they're off in the game's own chat settings", "both" },
+        { "Buffs", "A 90 minute Well Rested says 90m instead of 1h", "both" },
+        { "Proc Alerts", "Alerts no longer sit too far out because of a talent you don't have", "both" },
+        { "NPC window", "A quest shows its level the first time you see it", "both" },
+        { "Professions", "A material no longer stays without its name when the game is slow to load it", "both" },
+        { "Profiles", "Adding a ready-made profile no longer brings along bar spots from the one you were on", "both" },
+        { "Tooltips", "In the Rich look, an unfriendly creature says Unfriendly instead of Hostile (thanks doc-miasma)", "both" },
+        { "Battlegrounds", "A hit on an enemy's pet no longer gives an error (thanks Rumurs)", "both" },
+    } },
     { version = "0.3.11", date = "2027-01-01", summary = "Folds upstream Daylight UI 3.5.3 into the Retail fork while Forever and Classic still never load it.", new = {
         { "Translations", "The info panel and damage meter options in Korean (thanks jSeunge) and the latest controller texts in Simplified Chinese (thanks Levis)", "both" },
         { "Retail", "Keeps the 0.x version line, Midnight continuous Class|Hero|Spec talents layout, bags secure use/hand-over, First-Realm character keys, bank taint guards, and Forever-only paths gated off", "retail" },
