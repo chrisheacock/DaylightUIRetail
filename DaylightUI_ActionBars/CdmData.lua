@@ -348,7 +348,7 @@ function Data.NewProfile(name, class, set, g)
     root.cdmNextProfile = n
     local id = "p" .. n
     name = trim(name)
-    if name == "" then name = DUI.L["Layout"] end
+    if name == "" then name = DUI.L["Layout@@saved layout"] end
     list[id] = { name = Data.FreeName(name, class), class = class,
         set = type(set) == "table" and set or emptySet() }
     Data.Changed()

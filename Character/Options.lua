@@ -110,7 +110,7 @@ ns.OPTIONS = { pages = {
             groupColor("attributes", "Attributes"),
             groupColor("attack", "Attack"),
             groupColor("ranged", "Ranged"),
-            groupColor("spell", "Spell"),
+            groupColor("spell", "Spell@@stats"),
             groupColor("defense", "Defense"),
             groupColor("resistances", "Resistances"),
             color("head", "Custom header color", { key = "head", mode = "custom" }, "Every header in this color, when Header colors is One color."),
